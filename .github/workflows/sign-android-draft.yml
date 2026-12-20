@@ -3,16 +3,8 @@ name: Sign Android APK in a private draft
 'on':
   workflow_dispatch:
     inputs:
-      release_id:
-        description: Numeric ID of the private draft Release
-        required: true
-        type: string
       release_tag:
         description: Exact tag shown on the draft Release
-        required: true
-        type: string
-      unsigned_asset_id:
-        description: Numeric asset ID of the aligned unsigned APK on that draft
         required: true
         type: string
       unsigned_sha256:
@@ -32,7 +24,7 @@ name: Sign Android APK in a private draft
 # to this workflow on main through repository rules; its code may access the key.
 permissions: {}
 concurrency:
-  group: android-draft-sign-${{ inputs.release_id }}
+  group: android-draft-sign-${{ inputs.release_tag }}
   cancel-in-progress: false
 
 jobs:
@@ -53,9 +45,7 @@ jobs:
       CERT_FINGERPRINT: 89954babdd42f82ac205c5faf5461e0f9c37358586f68f17ffcd02fe45217d72
       APP_VERSION: ${{ inputs.version_name }}
       APP_VERSION_CODE: ${{ inputs.version_code }}
-      DRAFT_ID: ${{ inputs.release_id }}
       DRAFT_TAG: ${{ inputs.release_tag }}
-      UNSIGNED_ID: ${{ inputs.unsigned_asset_id }}
       UNSIGNED_SHA: ${{ inputs.unsigned_sha256 }}
 
     steps:
@@ -63,8 +53,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$DRAFT_ID" =~ ^[1-9][0-9]{0,14}$ ]]
-          [[ "$UNSIGNED_ID" =~ ^[1-9][0-9]{0,14}$ ]]
           [[ "$DRAFT_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]]
           [[ "$UNSIGNED_SHA" =~ ^[0-9a-fA-F]{64}$ ]]
           [[ "$APP_VERSION" =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$ ]]
@@ -93,7 +81,7 @@ jobs:
             '.private == true and .full_name == $repo' > /dev/null
           gh api "/repos/$GH_REPO/releases/$DRAFT_ID" > "$WORK/draft.json"
           jq -e --arg tag "$DRAFT_TAG" --arg id "$DRAFT_ID" '
-            .draft == true and .published_at == null and .tag_name == $tag
+            .draft == true and .tag_name == $tag
             and (.id | tostring) == $id
           ' "$WORK/draft.json" > /dev/null
           gh api --paginate "/repos/$GH_REPO/releases/$DRAFT_ID/assets?per_page=100" | jq --slurp "." > "$WORK/assets.json"
@@ -144,6 +132,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh api "/repos/$GH_REPO" | jq -e --arg repo "$GH_REPO" '.private == true and .full_name == $repo' > /dev/null
+          DRAFT_ID="$(gh api --paginate "/repos/$GH_REPO/releases?per_page=100" | jq -ser --arg tag "$DRAFT_TAG" '
+            [ .[][] | select(.draft == true and .tag_name == $tag) | .id | tostring ]
+            | select(length == 1) | .[0] | select(test("^[1-9][0-9]{0,14}$"))
+          ')"
+          UNSIGNED_ID="$(gh api --paginate "/repos/$GH_REPO/releases/$DRAFT_ID/assets?per_page=100" | jq -ser --arg name "$UNSIGNED_NAME" --arg digest "sha256:${UNSIGNED_SHA,,}" '
+            [ .[][] | select(.name == $name and .state == "uploaded" and (.digest == null or .digest == $digest)) | .id | tostring ]
+            | select(length == 1) | .[0] | select(test("^[1-9][0-9]{0,14}$"))
+          ')"
+          export DRAFT_ID UNSIGNED_ID
+          printf 'DRAFT_ID=%s\nUNSIGNED_ID=%s\n' "$DRAFT_ID" "$UNSIGNED_ID" >> "$GITHUB_ENV"
           bash "$WORK/check-draft.sh"
           # gh uses GitHub API octet-stream download (direct or a CDN redirect).
           gh api -H 'Accept: application/octet-stream' "/repos/$GH_REPO/releases/assets/$UNSIGNED_ID" > "$WORK/unsigned.apk"
