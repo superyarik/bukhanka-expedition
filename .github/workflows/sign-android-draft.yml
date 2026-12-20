@@ -1,0 +1,239 @@
+name: Sign Android APK in a private draft
+
+'on':
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: Numeric ID of the private draft Release
+        required: true
+        type: string
+      release_tag:
+        description: Exact tag shown on the draft Release
+        required: true
+        type: string
+      unsigned_asset_id:
+        description: Numeric asset ID of the aligned unsigned APK on that draft
+        required: true
+        type: string
+      unsigned_sha256:
+        description: Trusted 64-character SHA-256 of the aligned unsigned APK
+        required: true
+        type: string
+      version_name:
+        description: Exact Android versionName, for example 0.24.0
+        required: true
+        type: string
+      version_code:
+        description: Exact Android versionCode
+        required: true
+        type: string
+
+# Configure the android-signing environment to allow only main. Restrict changes
+# to this workflow on main through repository rules; its code may access the key.
+permissions: {}
+concurrency:
+  group: android-draft-sign-${{ inputs.release_id }}
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'superyarik/bukhanka-expedition' && github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    environment: android-signing
+    permissions:
+      contents: write
+    env:
+      GH_REPO: superyarik/bukhanka-expedition
+      GH_HOST: github.com
+      GH_PROMPT_DISABLED: '1'
+      GH_NO_UPDATE_NOTIFIER: '1'
+      BUILD_TOOLS_VERSION: 36.1.0
+      PACKAGE_ID: org.bukhankalab.expedition.android
+      CERT_FINGERPRINT: 89954babdd42f82ac205c5faf5461e0f9c37358586f68f17ffcd02fe45217d72
+      APP_VERSION: ${{ inputs.version_name }}
+      APP_VERSION_CODE: ${{ inputs.version_code }}
+      DRAFT_ID: ${{ inputs.release_id }}
+      DRAFT_TAG: ${{ inputs.release_tag }}
+      UNSIGNED_ID: ${{ inputs.unsigned_asset_id }}
+      UNSIGNED_SHA: ${{ inputs.unsigned_sha256 }}
+
+    steps:
+      - name: Validate inputs and require pinned Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DRAFT_ID" =~ ^[1-9][0-9]{0,14}$ ]]
+          [[ "$UNSIGNED_ID" =~ ^[1-9][0-9]{0,14}$ ]]
+          [[ "$DRAFT_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]]
+          [[ "$UNSIGNED_SHA" =~ ^[0-9a-fA-F]{64}$ ]]
+          [[ "$APP_VERSION" =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$ ]]
+          [[ "$APP_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          (( APP_VERSION_CODE <= 2100000000 ))
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          tools="$sdk/build-tools/$BUILD_TOOLS_VERSION"
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/zipalign" || ! -x "$tools/aapt2" ]]; then
+            sdkmanager --sdk_root="$sdk" "build-tools;$BUILD_TOOLS_VERSION"
+          fi
+          test -x "$tools/apksigner"
+          test -x "$tools/zipalign"
+          test -x "$tools/aapt2"
+          work="$(mktemp -d "$RUNNER_TEMP/bukhanka-android.XXXXXX")"
+          {
+            printf 'TOOLS=%s\n' "$tools"
+            printf 'WORK=%s\n' "$work"
+            printf 'UNSIGNED_NAME=Bukhanka-Expedition-%s-Android-arm64-ALIGNED-UNSIGNED.apk\n' "$APP_VERSION"
+            printf 'SIGNED_NAME=Bukhanka-Expedition-%s-Android-arm64.apk\n' "$APP_VERSION"
+          } >> "$GITHUB_ENV"
+          # The ID lookup avoids "latest" and tag endpoints that can hide drafts.
+          # Recheck the draft and staging membership before upload and deletion.
+          cat > "$work/check-draft.sh" <<'SH'
+          set -euo pipefail
+          gh api "/repos/$GH_REPO" | jq -e --arg repo "$GH_REPO" \
+            '.private == true and .full_name == $repo' > /dev/null
+          gh api "/repos/$GH_REPO/releases/$DRAFT_ID" > "$WORK/draft.json"
+          jq -e --arg tag "$DRAFT_TAG" --arg id "$DRAFT_ID" '
+            .draft == true and .published_at == null and .tag_name == $tag
+            and (.id | tostring) == $id
+          ' "$WORK/draft.json" > /dev/null
+          gh api --paginate "/repos/$GH_REPO/releases/$DRAFT_ID/assets?per_page=100" | jq --slurp "." > "$WORK/assets.json"
+          jq -e --arg id "$UNSIGNED_ID" --arg name "$UNSIGNED_NAME" --arg digest "sha256:${UNSIGNED_SHA,,}" '
+            [ .[][] | select((.id | tostring) == $id and .name == $name
+                  and .state == "uploaded" and .size > 0 and .size < 2147483648
+                  and (.digest == null or .digest == $digest)) ] | length == 1
+          ' "$WORK/assets.json" > /dev/null
+          SH
+          # Never execute from the APK. aapt2 reads package metadata; Python reads
+          # native ELF headers only; zipalign checks uncompressed .so offsets.
+          cat > "$work/check-apk.sh" <<'SH'
+          set -euo pipefail
+          apk="$1"
+          "$TOOLS/aapt2" dump badging "$apk" > "$WORK/badging.txt"
+          python3 - "$apk" "$WORK/badging.txt" <<'PY'
+          import os, re, struct, sys, zipfile
+          from pathlib import Path
+          apk, badging = sys.argv[1:]
+          text = Path(badging).read_text(encoding="utf-8")
+          packages = re.findall(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", text, re.M)
+          assert packages == [(os.environ["PACKAGE_ID"], os.environ["APP_VERSION_CODE"], os.environ["APP_VERSION"])], "unexpected app ID or version"
+          with zipfile.ZipFile(apk) as archive:
+              names = archive.namelist()
+              assert len(set(names)) == len(names), "duplicate APK entry"
+              libs = [item for item in archive.infolist() if item.filename.startswith("lib/") and item.filename.endswith(".so")]
+              assert any(item.filename == "lib/arm64-v8a/libgodot_android.so" for item in libs), "missing ARM64 Godot engine"
+              for item in libs:
+                  assert re.fullmatch(r"lib/arm64-v8a/[A-Za-z0-9_.+-]+\.so", item.filename), "unexpected native ABI"
+                  assert item.compress_type == zipfile.ZIP_STORED, "native library not stored"
+                  with archive.open(item) as lib:
+                      header = lib.read(64)
+                      assert header[:6] == b"\x7fELF\x02\x01", "not a little-endian 64-bit ELF"
+                      fields = struct.unpack("<16sHHIQQQIHHHHHH", header)
+                      machine, offset, entry_size, count = fields[2], fields[5], fields[9], fields[10]
+                      assert machine == 183 and entry_size == 56 and 0 < count <= 128 and 64 <= offset <= 65536, "invalid AArch64 program header table"
+                      lib.seek(offset)
+                      segments = [struct.unpack("<IIQQQQQQ", lib.read(entry_size)) for _ in range(count)]
+                      load = [s for s in segments if s[0] == 1]
+                      assert load and all(s[-1] >= 16384 and (s[2] - s[3]) % 16384 == 0 for s in load), "ELF load segments are not 16 KiB aligned"
+          PY
+          "$TOOLS/zipalign" -c -P 16 4 "$apk"
+          SH
+
+      - name: Download exact unsigned asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash "$WORK/check-draft.sh"
+          # gh uses GitHub API octet-stream download (direct or a CDN redirect).
+          gh api -H 'Accept: application/octet-stream' "/repos/$GH_REPO/releases/assets/$UNSIGNED_ID" > "$WORK/unsigned.apk"
+          expected_size="$(jq -er --arg id "$UNSIGNED_ID" '.[][] | select((.id | tostring) == $id) | .size' "$WORK/assets.json")"
+          [[ "$(stat -c %s "$WORK/unsigned.apk")" == "$expected_size" ]]
+          printf '%s  %s\n' "${UNSIGNED_SHA,,}" "$WORK/unsigned.apk" | sha256sum --check --status
+          bash "$WORK/check-apk.sh" "$WORK/unsigned.apk"
+          # reject any already-valid signer; verify candidate again after signing
+          if "$TOOLS/apksigner" verify "$WORK/unsigned.apk" >/dev/null 2>&1; then
+            echo "Staging APK is already signed; refusing to re-sign." >&2
+            exit 1
+          fi
+
+      - name: Sign and validate the APK
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.BUKHANKA_ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.BUKHANKA_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_B64:?Missing BUKHANKA_ANDROID_KEYSTORE_B64}"
+          : "${KEYSTORE_PASSWORD:?Missing BUKHANKA_ANDROID_KEYSTORE_PASSWORD}"
+          keydir="$(mktemp -d "$RUNNER_TEMP/bukhanka-keystore.XXXXXX")"
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keydir/bukhanka.keystore"
+          unset KEYSTORE_B64
+          "$TOOLS/apksigner" sign \
+            --ks "$keydir/bukhanka.keystore" --ks-key-alias bukhanka \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --v1-signing-enabled false --v2-signing-enabled true \
+            --v3-signing-enabled true --v4-signing-enabled false \
+            --out "$WORK/signed.apk" "$WORK/unsigned.apk"
+          unset KEYSTORE_PASSWORD
+          rm -rf -- "$keydir"
+          "$TOOLS/apksigner" verify --verbose --print-certs -Werr "$WORK/signed.apk" > "$WORK/signer.txt"
+          grep -Fxq 'Verified using v2 scheme (APK Signature Scheme v2): true' "$WORK/signer.txt"
+          grep -Fxq 'Verified using v3 scheme (APK Signature Scheme v3): true' "$WORK/signer.txt"
+          grep -Fxq 'Number of signers: 1' "$WORK/signer.txt"
+          grep -Fxq "Signer #1 certificate SHA-256 digest: $CERT_FINGERPRINT" "$WORK/signer.txt"
+          bash "$WORK/check-apk.sh" "$WORK/signed.apk"
+          sha256sum "$WORK/signed.apk" | cut -d ' ' -f1 > "$WORK/signed.sha256"
+
+      - name: Upload signed asset to same draft and verify returned bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash "$WORK/check-draft.sh"
+          jq -e --arg name "$SIGNED_NAME" 'all(.[][]; .name != $name)' "$WORK/assets.json" > /dev/null
+          # Upload host is fixed, same private repository and validated release ID.
+          # No redirect following; the bearer is consumed only by uploads.github.com.
+          # Send the header through stdin so the token is not in the process arguments.
+          printf 'Authorization: Bearer %s\n' "$GH_TOKEN" |
+            curl --fail --silent --show-error --proto '=https' --max-time 300 \
+              -X POST -H @- -H 'Content-Type: application/vnd.android.package-archive' \
+              --data-binary "@$WORK/signed.apk" \
+              "https://uploads.github.com/repos/$GH_REPO/releases/$DRAFT_ID/assets?name=$SIGNED_NAME" \
+              > "$WORK/upload.json"
+          signed_sha="$(cat "$WORK/signed.sha256")"
+          signed_size="$(stat -c %s "$WORK/signed.apk")"
+          jq -er --arg name "$SIGNED_NAME" --arg digest "sha256:$signed_sha" --arg size "$signed_size" '
+            select(.name == $name and .state == "uploaded" and (.size | tostring) == $size
+                        and (.digest == null or .digest == $digest))
+            | .id | tostring | select(test("^[1-9][0-9]{0,14}$"))
+          ' "$WORK/upload.json" > "$WORK/signed.id"
+          signed_id="$(cat "$WORK/signed.id")"
+          gh api -H 'Accept: application/octet-stream' "/repos/$GH_REPO/releases/assets/$signed_id" > "$WORK/readback.apk"
+          printf '%s  %s\n' "$signed_sha" "$WORK/readback.apk" | sha256sum --check --status
+          # Confirm both asset IDs are still in this exact draft before removing staging.
+          bash "$WORK/check-draft.sh"
+          jq -e --arg id "$signed_id" --arg name "$SIGNED_NAME" --arg digest "sha256:$signed_sha" --arg size "$signed_size" '
+            [.[][] | select((.id | tostring) == $id and .name == $name and .state == "uploaded"
+                 and (.size | tostring) == $size and (.digest == null or .digest == $digest))]
+            | length == 1
+          ' "$WORK/assets.json" > /dev/null
+          [[ "$signed_id" != "$UNSIGNED_ID" ]]
+          gh api --method DELETE "/repos/$GH_REPO/releases/assets/$UNSIGNED_ID" >/dev/null
+          {
+            printf 'Signed private draft asset: `%s`\n\n' "$SIGNED_NAME"
+            printf 'SHA-256: `%s`\n\n' "$signed_sha"
+            printf 'Draft retained. The verified unsigned staging asset was removed.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up runner-local release files
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${WORK:-}" == "$RUNNER_TEMP"/bukhanka-android.* && -d "$WORK" ]]; then
+            rm -rf -- "$WORK"
+          fi
