@@ -1,0 +1,33 @@
+name: Check Android signing key
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'superyarik/bukhanka-expedition' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: android-signing
+    steps:
+      - name: Verify the stored keystore and its signing certificate
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.BUKHANKA_ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.BUKHANKA_ANDROID_KEYSTORE_PASSWORD }}
+          EXPECTED_CERT: 89954babdd42f82ac205c5faf5461e0f9c37358586f68f17ffcd02fe45217d72
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" && test -n "$KEYSTORE_PASSWORD"
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          printf "%s" "$KEYSTORE_B64" | base64 --decode > signing.p12
+          unset KEYSTORE_B64
+          cert=$(keytool -exportcert -storetype PKCS12 -keystore signing.p12 -alias bukhanka -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
+          test "$cert" = "$EXPECTED_CERT"
+          printf "Bukhanka disposable signing test\n" > probe.txt
+          jar -cf probe.jar probe.txt
+          jarsigner -storetype PKCS12 -keystore signing.p12 -storepass:env KEYSTORE_PASSWORD probe.jar bukhanka >/dev/null
+          jarsigner -verify probe.jar >/dev/null
+          printf "Verified signing certificate SHA-256: %s\n" "$cert"
