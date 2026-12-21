@@ -1,0 +1,1725 @@
+extends Node3D
+const TrailerRig = preload("res://trailer_rig.gd")
+const Course = preload("res://expedition_terrain.gd")
+const Run = preload("res://route_run.gd")
+const RouteMap = preload("res://route_map.gd")
+const FreeMap = preload("res://free_map.gd")
+const MudSpray = preload("res://mud_spray.gd")
+const WetSpray = preload("res://wheel_wet_spray.gd")
+const CyberFlight = preload("res://cyber_flight.gd")
+const DriftSmoke = preload("res://drift_smoke.gd")
+const DriftKit = preload("res://drift_kit.gd")
+const GarageFleet = preload("res://garage_fleet.gd")
+const MountainFleet = preload("res://mountain_fleet.gd")
+const EightArt = preload("res://eight_by_eight_art.gd")
+const DayNight = preload("res://day_night.gd")
+const VehicleLamps = preload("res://vehicle_lamps.gd")
+const WinterWeather = preload("res://winter_weather.gd")
+const GrassTracks = preload("res://grass_tracks.gd")
+const CabinPlush = preload("res://cabin_plush.gd")
+const VanGrime = preload("res://van_grime.gd")
+const SharkTaxi = preload("res://shark_taxi.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
+const SHARK_PATH := "res://art/plush_shark.glb"
+const BODY_PATH := "res://art/bukhanka_body.glb"
+const WHEEL_PATH := "res://art/bukhanka_wheel.glb"
+const BEST_PATH := "user://expedition-best-v2.cfg"
+const STOCK_FINAL := 4.625
+const LOW_RANGE := 1.94
+const YAW_LIMIT := 0.75
+const STAGES = Course.STAGES
+const MODE_NAMES := ["2H", "4H", "4L", "4L+БЛОК"]
+const DEFAULT_TRANSFER_MODE := 1 # 4H: both axles, high range, no diff lock
+
+var car: Vehicle
+var course: Node3D
+var chase: Camera3D
+var mode := DEFAULT_TRANSFER_MODE
+var stage := 0
+var info: Label
+var message: Label
+var expires := 0.0
+var reverse := false
+const ORBIT_MODE := 3
+const DRIVER_MODE := 4
+const REAR_CABIN_MODE := 5
+var body_art: Node3D
+var plush: CabinPlush
+var grime: VanGrime
+var local_wash: Node3D
+var taxi: SharkTaxi
+var trailer_rig: TrailerRig
+var trailer_button: TouchScreenButton
+var trailer_label: Label
+const TRAILER_BUTTON := Rect2(679,226,111,40)
+var taxi_button: TouchScreenButton
+var taxi_button_label: Label
+var cabin_look := Vector2.ZERO
+const ORBIT_DEFAULT_PITCH := PI / 7.0
+const ORBIT_DEFAULT_DISTANCE := 7.9
+var camera_mode := 0
+var orbit_yaw := 0.0
+var orbit_pitch := ORBIT_DEFAULT_PITCH
+var orbit_distance := ORBIT_DEFAULT_DISTANCE
+var orbit_visual_yaw := 0.0
+var orbit_visual_pitch := ORBIT_DEFAULT_PITCH
+var orbit_visual_distance := ORBIT_DEFAULT_DISTANCE
+var camera_touches: Dictionary = {}
+var zoom_factor := 1.0
+var zoom_visual := 1.0
+var mud_fx: MudSpray
+var wet_fx: WetSpray
+var flight: CyberFlight
+var grass_tracks: GrassTracks
+var winter: WinterWeather
+var day_night: DayNight
+var lamps: VehicleLamps
+var night_button_label: Label
+var garage: GarageFleet
+var mountain_fleet: MountainFleet
+var stock_body_collision: CollisionShape3D
+var big_body_art: Array[Node3D] = []
+var big_hull: Array[CollisionShape3D] = []
+var stock_mode_before_hangar := DEFAULT_TRANSFER_MODE
+var stock_grime_before_hangar := 0.0
+var big_grime := [0.0,0.0]
+var garage_button: TouchScreenButton
+const GARAGE_BUTTON := Rect2(574,433,88,48)
+var drift: DriftKit
+var drift_smoke: DriftSmoke
+var winter_button_label: Label
+var flight_button: TouchScreenButton
+var flight_up_button: TouchScreenButton
+var flight_down_button: TouchScreenButton
+var flight_button_label: Label
+var flight_cut_button: TouchScreenButton
+const FLIGHT_CUT_BUTTON := Rect2(633,315,88,50)
+const FLIGHT_BUTTON := Rect2(665,433,75,48)
+const FLIGHT_UP_BUTTON := Rect2(725,315,65,50)
+const FLIGHT_DOWN_BUTTON := Rect2(795,315,62,50)
+var camera_mouse_button := 0
+var camera_reserved: Array[Rect2] = []
+var camera_help: Label
+var run = Run.new()
+var practice := false
+var free_mode := true
+var full_map := false
+var found_places: Dictionary = {}
+var discovery_cooldown := 0.0
+var map_discovery: Label
+var map_popup: Panel
+var free_map: Control
+var expanded_map: Control
+var last_safe := Vector3.ZERO
+var last_safe_yaw := PI
+var safe_timer := 0.0
+var world_bounds := Rect2(-720,-550,1440,1400)
+var gear_forward := 1
+var manual_transmission := false
+const SHIFT_DOWN_BUTTON := Rect2(371,433,56,48)
+const SHIFT_MODE_BUTTON := Rect2(435,433,70,48)
+const SHIFT_UP_BUTTON := Rect2(514,433,56,48)
+var gear_minus_button: TouchScreenButton
+var gear_plus_button: TouchScreenButton
+var gear_mode_label: Label
+var tach_text: Label
+var tach_fill: ColorRect
+var tach_rpm := 0.0
+const TACH_WIDTH := 62.0
+var previous_pos := Vector3.ZERO
+var route_map: Control
+var finish_panel: Panel
+var finish_text: Label
+var timer: Label
+var hint: Label
+var drive_bar: ColorRect
+var speed_display: Label
+var gate_marks: Array[Node3D] = []
+var best := 0.0
+var wheel_model: PackedScene
+var motor_sound: AudioStreamPlayer
+var motor_edge: AudioStreamPlayer
+var flight_sound: AudioStreamPlayer
+var flight_audio_mix := 0.0
+var boxer_voice := preload("res://boxer_audio.gd").new()
+var road_sound: AudioStreamPlayer
+var signal_sound: AudioStreamPlayer
+var audio_on := true
+var touch_ui := false
+var flight_far := 560.0 # camera far plane in flight; MobileQuality lowers it on phones
+
+func _ready() -> void:
+    touch_ui = OS.has_feature("mobile") or "--touch" in OS.get_cmdline_user_args()
+    _setup_actions()
+    course = Course.new()
+    add_child(course)
+    var world_env := WorldEnvironment.new()
+    world_env.environment = Environment.new()
+    world_env.environment.background_mode = Environment.BG_SKY
+    var skyline := ProceduralSkyMaterial.new()
+    skyline.sky_top_color = Color("#567f9f")
+    skyline.sky_horizon_color = Color("#bacdd4")
+    skyline.ground_horizon_color = Color("#a9bac0")
+    skyline.ground_bottom_color = Color("#5d6651")
+    skyline.sun_angle_max = 18.0
+    var sky := Sky.new()
+    sky.sky_material = skyline
+    world_env.environment.sky = sky
+    world_env.environment.fog_enabled = true
+    world_env.environment.fog_light_color = Color("#a9bac0")
+    world_env.environment.fog_density = 0.0040
+    world_env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    world_env.environment.ambient_light_color = Color("#d4e4ef")
+    world_env.environment.ambient_light_energy = 0.55
+    add_child(world_env)
+    var sun := DirectionalLight3D.new()
+    sun.rotation_degrees = Vector3(-53,-37,0)
+    sun.light_energy = 0.92
+    sun.shadow_enabled = true
+    sun.directional_shadow_max_distance = 55.0
+    add_child(sun)
+    if ResourceLoader.exists(WHEEL_PATH):
+        wheel_model = load(WHEEL_PATH) as PackedScene
+    _make_car()
+    mud_fx = MudSpray.new()
+    mud_fx.name = "WheelMud"
+    add_child(mud_fx)
+    wet_fx = WetSpray.new()
+    wet_fx.name = "WheelWetSpray"
+    add_child(wet_fx)
+    var points := PackedVector3Array()
+    for section: Dictionary in STAGES:
+        points.append(course.point_at(section["check_z"]))
+    run.configure(points)
+    _make_gates()
+    var record := ConfigFile.new()
+    if record.load(BEST_PATH) == OK:
+        best = float(record.get_value("expedition", "best_seconds", 0.0))
+    chase = Camera3D.new()
+    chase.fov = 63.0
+    chase.far = 140.0
+    add_child(chase)
+    chase.current = true
+    _make_ui()
+    flight = CyberFlight.new()
+    add_child(flight)
+    flight.setup(car,course,world_bounds)
+    grass_tracks = GrassTracks.new()
+    grass_tracks.name = "GrassTireMarks"
+    add_child(grass_tracks)
+    grass_tracks.setup(car,course)
+    winter = WinterWeather.new()
+    winter.name = "WinterWeather"
+    add_child(winter)
+    winter.setup(course,car,body_art,chase)
+    day_night = DayNight.new()
+    day_night.name = "DayNight"
+    add_child(day_night)
+    day_night.setup(world_env.environment,sun)
+    lamps = VehicleLamps.new()
+    lamps.name = "VehicleLamps"
+    car.add_child(lamps)
+    lamps.setup(body_art)
+    drift = DriftKit.new()
+    drift.name = "DriftKit"
+    add_child(drift)
+    drift.setup(car,body_art,STOCK_FINAL,LOW_RANGE)
+    drift_smoke = DriftSmoke.new()
+    drift_smoke.name = "DriftTireSmoke"
+    add_child(drift_smoke)
+    if DisplayServer.get_name() != "headless":
+        _make_audio()
+    taxi = SharkTaxi.new()
+    taxi.name = "SharkTaxi"
+    add_child(taxi)
+    taxi.setup(course,car,body_art,_notify)
+    if is_instance_valid(taxi.door_art):
+        _apply_cabin_glass(taxi.door_art)
+    grime=VanGrime.new()
+    grime.name="VanGrime"
+    add_child(grime)
+    grime.setup(car,body_art,taxi.door_art)
+    garage=GarageFleet.new()
+    garage.name="GarageFleet"
+    add_child(garage)
+    garage.setup(course,car,body_art,taxi.door_art,grime)
+    mountain_fleet = MountainFleet.new()
+    mountain_fleet.name = "MountainFleet"
+    add_child(mountain_fleet)
+    mountain_fleet.setup()
+    _make_eight_hull()
+    trailer_rig = TrailerRig.new()
+    trailer_rig.name = "TrailerRig"
+    add_child(trailer_rig)
+    trailer_rig.setup(car,course)
+    local_wash=course.get_node("MudWash")
+    _open_world()
+    if MobileQuality.wanted():
+        # Deferred so props that modules add with call_deferred are covered too.
+        MobileQuality.apply.call_deferred(self)
+    if touch_ui:
+        _make_version_label()
+
+func _setup_actions() -> void:
+    var bindings := {
+        "Throttle": [KEY_W, KEY_UP], "drive_backward": [KEY_S, KEY_DOWN], "Brakes": [KEY_SPACE],
+        "touch_throttle": [], "touch_brakes": [], "touch_reverse": [],
+        "Steer Left": [KEY_A, KEY_LEFT], "Steer Right": [KEY_D, KEY_RIGHT],
+        "Handbrake": [KEY_CTRL], "mode": [KEY_M], "reset_car": [KEY_R],
+        "next_stage": [KEY_TAB], "reverse_car": [KEY_B], "overview": [KEY_C],
+        "new_run": [KEY_N], "mute_engine": [KEY_F],
+        "switch_mode": [KEY_E], "full_map": [KEY_K], "camera_center": [KEY_V],
+        "toggle_transmission": [KEY_G], "gear_up": [KEY_X], "gear_down": [KEY_Z],
+        "zoom_in": [KEY_EQUAL, KEY_KP_ADD], "zoom_out": [KEY_MINUS, KEY_KP_SUBTRACT],
+        "toggle_flight": [KEY_H], "flight_cut_engines": [KEY_Y], "flight_up": [KEY_SPACE], "flight_down": [KEY_SHIFT],
+        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P]
+    }
+    for i in STAGES.size():
+        bindings["stage_" + str(i)] = [KEY_1+i]
+    for action: String in bindings:
+        if not InputMap.has_action(action):
+            InputMap.add_action(action)
+        for key in bindings[action]:
+            var event := InputEventKey.new()
+            event.physical_keycode = key
+            InputMap.action_add_event(action,event)
+
+func _make_car() -> void:
+    car = Vehicle.new()
+    car.name = "Van"
+    car.collision_layer = 2
+    car.vehicle_mass = 1930.0
+    car.max_torque = 218.0
+    car.max_rpm = 4700.0
+    car.idle_rpm = 800.0
+    car.gear_ratios.assign([4.155, 2.265, 1.428, 1.0, 0.88])
+    car.final_drive = STOCK_FINAL
+    car.torque_curve = Curve.new()
+    car.torque_curve.add_point(Vector2(0,0.55))
+    car.torque_curve.add_point(Vector2(0.58,1))
+    car.torque_curve.add_point(Vector2(1,0.72))
+    car.center_of_gravity_height_offset = 0.17
+    car.front_tire_radius = 0.36
+    car.rear_tire_radius = 0.36
+    car.front_spring_length = 0.25
+    car.rear_spring_length = 0.25
+    car.front_beam_axle = true
+    car.rear_beam_axle = true
+    car.front_locking_differential_engage_torque = -1.0
+    car.rear_locking_differential_engage_torque = -1.0
+    car.steering_slip_assist = 0.35
+    car.countersteer_assist = 0.0
+    car.stability_yaw_strength = 1.4
+    car.stability_yaw_ground_multiplier = 2.8
+    car.coefficient_of_friction = {"Road": 1.1, "Dirt": 0.63, "Grass": 0.46}
+    car.longitudinal_grip_ratio = {"Road": 0.75, "Dirt": 0.83, "Grass": 0.72}
+    # GEVP reads one profile for each actual tire contact, not for the chassis.
+    for surface: String in ["WetClay","Gravel","Rock"]:
+        var wet := surface == "WetClay"
+        var rock := surface == "Rock"
+        car.coefficient_of_friction[surface] = 0.55 if wet else (0.96 if rock else 0.81)
+        car.longitudinal_grip_ratio[surface] = 0.82 if wet else 0.85
+        car.rolling_resistance[surface] = 4.2 if wet else (1.9 if rock else 2.8)
+        car.tire_stiffnesses[surface] = 0.22 if wet else (0.93 if rock else 0.47)
+        car.lateral_grip_assist[surface] = 0.0
+    car.coefficient_of_friction["DriftRoad"] = 1.10
+    car.longitudinal_grip_ratio["DriftRoad"] = 0.75
+    car.rolling_resistance["DriftRoad"] = 1.0
+    car.tire_stiffnesses["DriftRoad"] = 0.78
+    car.lateral_grip_assist["DriftRoad"] = 0.04
+    var col := CollisionShape3D.new()
+    var box := BoxShape3D.new()
+    box.size = Vector3(1.86, 1.57, 4.13)
+    col.shape = box
+    col.position.y = 0.94
+    stock_body_collision = col
+    car.add_child(col)
+    if ResourceLoader.exists(BODY_PATH):
+        var model: PackedScene = load(BODY_PATH)
+        var graphic: Node3D = model.instantiate()
+        graphic.name = "ArtBody"
+        car.add_child(graphic)
+        body_art = graphic
+        _apply_cabin_glass(graphic)
+        if ResourceLoader.exists(SHARK_PATH):
+            var toy_model: PackedScene = load(SHARK_PATH)
+            plush = CabinPlush.new()
+            plush.name = "PlushShark"
+            graphic.add_child(plush)
+            plush.add_child(toy_model.instantiate())
+            plush.reset_motion()
+        var cabin_light := OmniLight3D.new()
+        cabin_light.name = "CabinBounce"
+        cabin_light.position = Vector3(0,1.51,.19)
+        cabin_light.light_color = Color("#dce8f0")
+        cabin_light.light_energy = .41
+        cabin_light.omni_range = 2.25
+        cabin_light.omni_attenuation = 1.52
+        cabin_light.shadow_enabled = false
+        graphic.add_child(cabin_light)
+    else:
+        _temp_body()
+    car.front_left_wheel = _wheel(-0.74, -1.15)
+    car.front_right_wheel = _wheel(0.74, -1.15)
+    car.rear_left_wheel = _wheel(-0.74, 1.15)
+    car.rear_right_wheel = _wheel(0.74, 1.15)
+    car.position = Vector3(0,0.62,0)
+    car.rotation.y = PI
+    add_child(car)
+    set_mode(DEFAULT_TRANSFER_MODE,false)
+
+func _apply_cabin_glass(graphic: Node3D) -> void:
+    for node in graphic.find_children("*","MeshInstance3D",true,false):
+        var mesh_node := node as MeshInstance3D
+        for i in mesh_node.mesh.get_surface_count():
+            var imported := mesh_node.mesh.surface_get_material(i) as StandardMaterial3D
+            if imported == null or not imported.resource_name.begins_with("Clear glazing"):
+                continue
+            # GLTF BLEND imports as alpha depth prepass in Godot 4.8. The glass
+            # must not occlude the seat or an opposite window when seen within.
+            var glass := imported.duplicate() as StandardMaterial3D
+            glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+            glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+            glass.render_priority = 2
+            mesh_node.set_surface_override_material(i,glass)
+
+func _temp_body() -> void:
+    var olive := Color("#899965")
+    var roof := Color("#bec6a0")
+    var window := Color("#314957")
+    _box(car,Vector3(1.88,0.82,4.14),Vector3(0,0.56,0),olive)
+    _box(car,Vector3(1.8,0.78,4.01),Vector3(0,1.3,0),olive)
+    _box(car,Vector3(1.85,0.15,4.02),Vector3(0,1.74,0),roof)
+    for side in [-1, 1]:
+        for z in [-1.26,-0.23,0.80]:
+            _box(car,Vector3(0.03,0.49,0.76),Vector3(side*0.906,1.37,z),window)
+        _box(car,Vector3(0.73,0.49,0.035),Vector3(side*0.405,1.37,-2.025),window)
+        _box(car,Vector3(0.63,0.41,0.03),Vector3(side*0.37,1.25,2.015),window)
+        _box(car,Vector3(0.14,0.16,0.04),Vector3(side*0.74,0.49,2.09),Color("#a44a3d"))
+        var light := CylinderMesh.new()
+        light.bottom_radius = 0.136
+        light.top_radius = 0.136
+        light.height = 0.05
+        var unit := _mesh(car,light,Vector3(side * 0.64,0.68,-2.085),Color("#e9dcb0"))
+        unit.rotation.x = PI/2.0
+    _box(car,Vector3(0.86,0.15,0.04),Vector3(0,0.64,-2.10),Color("#263237"))
+    for z in [-2.10,2.10]:
+        _box(car,Vector3(1.98,0.14,0.20),Vector3(0,0.29,z),Color("#293336"))
+
+func _wheel(x: float, z: float) -> Wheel:
+    var w := Wheel.new()
+    w.position = Vector3(x,0.0,z)
+    w.collision_mask = 1
+    w.surface_at_contact = course.tire_surface
+    car.add_child(w)
+    var visual := Node3D.new()
+    w.add_child(visual)
+    w.wheel_node = visual
+    if wheel_model != null:
+        visual.add_child(wheel_model.instantiate())
+        return w
+    var tire := CylinderMesh.new()
+    tire.top_radius = 0.36
+    tire.bottom_radius = 0.36
+    tire.height = 0.24
+    tire.radial_segments = 18
+    var m := _mesh(visual,tire,Vector3.ZERO,Color("#242d30"))
+    m.rotation.z = PI/2.0
+    var hub := CylinderMesh.new()
+    hub.top_radius = 0.195
+    hub.bottom_radius = 0.195
+    hub.height = 0.247
+    hub.radial_segments = 16
+    var h := _mesh(visual,hub,Vector3.ZERO,Color("#626d68"))
+    h.rotation.z = PI/2.0
+    for i in 5:
+        var angle := TAU * float(i)/5.0
+        _box(visual,Vector3(0.26,0.035,0.035),Vector3(0,0.115*cos(angle),0.115*sin(angle)),Color("#c1c5ae"))
+    return w
+
+func _mesh(parent_node: Node3D, m: Mesh, pos: Vector3, color: Color) -> MeshInstance3D:
+    var inst := MeshInstance3D.new()
+    var mat := StandardMaterial3D.new()
+    mat.albedo_color = color
+    mat.roughness = 0.9
+    inst.material_override = mat
+    inst.mesh = m
+    inst.position = pos
+    parent_node.add_child(inst)
+    return inst
+
+func _box(parent_node: Node3D, size: Vector3, pos: Vector3, color: Color) -> void:
+    var b := BoxMesh.new()
+    b.size = size
+    _mesh(parent_node,b,pos,color)
+
+func set_mode(target: int, require_stop := true) -> bool:
+    if car.eight_by_eight_variant>=0:
+        _notify("8×8 · все восемь колёс ведущие")
+        return false
+    if require_stop and car.linear_velocity.length() > YAW_LIMIT:
+        _notify("Остановись, чтобы переключить раздатку")
+        return false
+    mode = clampi(target,0,MODE_NAMES.size()-1)
+    var lock_diffs := mode == 3
+    for axle in car.axles:
+        if axle.differential_locked != lock_diffs:
+            axle.rotation_split = 0.0
+        axle.differential_locked = lock_diffs
+    car.front_torque_split = 0.0 if mode == 0 else 0.5
+    car.final_drive = STOCK_FINAL * (LOW_RANGE if mode >= 2 else 1.0)
+    car.current_torque_split = 0.0
+    car.front_axle.is_drive_axle = mode > 0
+    car.rear_axle.is_drive_axle = true
+    car.drive_wheels.clear()
+    car.drive_axles_inertia = 0.0
+    car.average_drive_wheel_radius = 0.0
+    for axle in car.axles:
+        for wheel: Wheel in axle.wheels:
+            wheel.is_driven = axle.is_drive_axle
+            if wheel.is_driven:
+                car.drive_wheels.append(wheel)
+                car.drive_axles_inertia += wheel.wheel_moment
+                car.average_drive_wheel_radius += wheel.tire_radius
+    car.average_drive_wheel_radius /= float(car.drive_wheels.size())
+    _notify("4L · оба моста заблокированы" if lock_diffs else "Раздатка: " + MODE_NAMES[mode])
+    return true
+
+func reset_vehicle() -> void:
+    var z: float = STAGES[stage]["z"]
+    _teleport(course.point_at(z) + Vector3.UP*0.63, course.yaw_at(z))
+
+func _teleport(pos: Vector3, yaw: float, snap_camera := true) -> void:
+    if not is_instance_valid(car):
+        return
+    if is_instance_valid(flight):
+        flight.stop()
+    if is_instance_valid(taxi):
+        taxi.reset_ride()
+    if is_instance_valid(trailer_rig):
+        trailer_rig.detach()
+        trailer_rig.refresh_hitch()
+    car.transform = Transform3D(Basis(Vector3.UP,yaw),pos)
+    PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,car.transform)
+    car.linear_velocity = Vector3.ZERO
+    car.angular_velocity = Vector3.ZERO
+    car.sleeping = false
+    car.previous_global_position = pos
+    car.local_velocity = Vector3.ZERO
+    car.current_gear = 0
+    car.requested_gear = 0
+    car.motor_rpm = car.idle_rpm
+    car.throttle_amount = 0
+    car.clutch_torque = 0
+    car.steering_amount = 0
+    car.steering_input = 0
+    gear_forward = 1
+    reverse = false
+    for wheel: Wheel in car.wheel_array:
+        wheel.spin = 0.0
+        wheel.previous_global_position = car.transform * wheel.position
+        wheel.local_velocity = Vector3.ZERO
+        wheel.force_vector = Vector2.ZERO
+        wheel.previous_compression = 0.0
+    previous_pos = pos
+    if is_instance_valid(plush):
+        plush.reset_motion()
+    if is_instance_valid(mud_fx):
+        mud_fx.clear()
+    if is_instance_valid(wet_fx):
+        wet_fx.clear()
+    if is_instance_valid(grass_tracks):
+        grass_tracks.cut_paths()
+    if is_instance_valid(winter):
+        winter.tracks.cut_paths()
+    if is_instance_valid(drift) and car.eight_by_eight_variant<0 and (not is_instance_valid(flight) or not flight.active):
+        drift.sync_visual_wheels()
+    if chase and snap_camera:
+        var forward := -car.global_basis.z
+        chase.global_position = pos + Vector3.UP * 3.9 - forward * 7.5
+        chase.look_at(pos + Vector3.UP * 0.55 + forward*2.7)
+
+func _open_world() -> void:
+    if is_instance_valid(mountain_fleet) and mountain_fleet.active>=0:
+        _set_eight_variant(-1)
+    free_mode = true
+    practice = false
+    stage = 0
+    run.reset()
+    set_mode(DEFAULT_TRANSFER_MODE,false)
+    reset_vehicle()
+    last_safe = car.position
+    last_safe_yaw = course.yaw_at(0.0)
+    safe_timer = 0.0
+    finish_panel.hide()
+    _sync_gates()
+    _notify("Куда поедем?  ·  K открыть карту")
+
+func _new_run() -> void:
+    if mountain_fleet.active>=0:
+        _set_eight_variant(-1)
+    free_mode = false
+    practice = false
+    stage = 0
+    run.reset()
+    set_mode(DEFAULT_TRANSFER_MODE,false)
+    reset_vehicle()
+    finish_panel.hide()
+    _sync_gates()
+    _notify("Нажми газ, чтобы начать заезд  ·  E свободная езда")
+
+func _train(section: int) -> void:
+    if mountain_fleet.active>=0:
+        _set_eight_variant(-1)
+    free_mode = false
+    practice = true
+    run.reset()
+    stage = clampi(section,0,STAGES.size()-1)
+    finish_panel.hide()
+    reset_vehicle()
+    _sync_gates()
+    _notify("Тренировка: " + STAGES[stage]["name"])
+
+func _recover() -> void:
+    if free_mode:
+        _teleport(last_safe,last_safe_yaw)
+        _notify("Возврат к ближайшему безопасному месту")
+        return
+    if not practice and not run.is_finished():
+        run.recover()
+        stage = mini(run.done,STAGES.size()-1)
+    reset_vehicle()
+    _notify("Вернулась к участку: " + STAGES[stage]["short"] + ("   +5 с" if not practice and run.state == Run.State.RUNNING else ""))
+
+func _physics_process(dt: float) -> void:
+    if not is_instance_valid(car) or not is_instance_valid(flight):
+        return
+    if Input.is_action_just_pressed("toggle_winter"):
+        winter.toggle()
+        _notify("Метель. Дворники включены." if winter.enabled else "Летний режим")
+    winter.advance(dt,flight.active)
+    if Input.is_action_just_pressed("toggle_night"):
+        day_night.toggle()
+        _notify("Ночь · фары включены" if day_night.enabled else "День")
+    day_night.advance(dt,winter.haze)
+    if Input.is_action_just_pressed("switch_mode"):
+        if free_mode:
+            _new_run()
+        else:
+            _open_world()
+        return
+    if Input.is_action_just_pressed("full_map"):
+        full_map = not full_map
+        map_popup.visible = full_map
+        if full_map:
+            _cancel_orbit_pointer()
+    if Input.is_action_just_pressed("new_run"):
+        if free_mode:
+            _open_world()
+        else:
+            _new_run()
+        return
+    if Input.is_action_just_pressed("mode") and not flight.active:
+        set_mode((mode + 1)%MODE_NAMES.size())
+    if Input.is_action_just_pressed("next_stage"):
+        _train((stage + 1)%STAGES.size())
+        return
+    for i in STAGES.size():
+        if Input.is_action_just_pressed("stage_"+str(i)):
+            _train(i)
+            return
+    if Input.is_action_just_pressed("reset_car"):
+        if run.is_finished():
+            _new_run()
+        else:
+            _recover()
+        return
+    if Input.is_action_just_pressed("garage_swap"):
+        _garage_swap()
+    if Input.is_action_just_pressed("toggle_taxi"):
+        if not free_mode or flight.active or car.eight_by_eight_variant>=0:
+            _notify("Такси доступно в обычной Буханке на земле")
+        elif taxi.locked():
+            _notify("Подожди, пока акула закончит посадку")
+        else:
+            taxi.set_enabled(not taxi.enabled)
+    taxi.step(dt,free_mode and not flight.active)
+    if Input.is_action_just_pressed("trailer_hitch") and free_mode and not flight.active and not full_map:
+        _notify(trailer_rig.toggle())
+    if Input.is_action_just_pressed("toggle_flight"):
+        if trailer_rig.attached != null:
+            _notify("Перед взлётом отцепи прицеп")
+        elif car.eight_by_eight_variant>=0:
+            _notify("8×8 · наземный вездеход. Полёт в обычной Буханке.")
+        elif taxi.enabled:
+            _notify("Выключи такси, чтобы взлететь")
+        elif not free_mode:
+            _notify("Кибербуханка летает только в свободной езде")
+        elif flight.active and (flight.engine_cut or flight.drop_flare):
+            _notify("Аварийная посадка уже началась")
+        elif flight.active:
+            flight.toggle_landing()
+            _notify("Автопосадка. Замедляюсь." if flight.landing else "Посадка отменена")
+        else:
+            grass_tracks.cut_paths()
+            winter.tracks.cut_paths()
+            flight.start()
+            _notify("Кибербуханка: взлёт")
+    if car.eight_by_eight_variant<0 and drift.advance(dt,free_mode and not flight.active,mode,flight.active):
+        _notify("Дрифт-пакет разворачивается" if drift.active else "Дрифт-пакет складывается")
+    _discover(dt)
+    local_wash.step(dt,car,grime,free_mode and not flight.active,audio_on,_notify)
+    grime.sync()
+    if not flight.active and car.eight_by_eight_variant<0 and is_instance_valid(plush):
+        plush.move_with_cabin(dt,body_art.global_transform)
+    if flight.active:
+        if Input.is_action_just_pressed("flight_cut_engines"):
+            if flight.begin_engine_drop():
+                _notify("Двигатели выключены. Автопосадка у земли.")
+            elif not flight.landing and not flight.engine_cut and not flight.drop_flare:
+                _notify("Поднимись выше, чтобы выключить двигатели")
+        if Input.is_action_just_pressed("overview"):
+            _cycle_camera()
+        if Input.is_action_just_pressed("mute_engine"):
+            audio_on = not audio_on
+        var drive := maxf(Input.get_action_strength("Throttle"),Input.get_action_strength("touch_throttle")) - maxf(Input.get_action_strength("drive_backward"),Input.get_action_strength("touch_brakes"))
+        var yaw_stick := Input.get_axis("Steer Right","Steer Left")
+        var climb := Input.get_axis("flight_down","flight_up")
+        var result := flight.step(dt,drive,yaw_stick,climb)
+        if is_instance_valid(plush):
+            plush.move_with_cabin(dt,body_art.global_transform)
+        if result == 1:
+            var p := car.global_position
+            var from_drop := flight.drop_flare
+            _teleport(p,flight.yaw,false)
+            if from_drop:
+                _seed_touchdown_suspension()
+            _notify("Посадка завершена. Можно ехать.")
+        elif result == 2:
+            _notify("Слишком неровно для посадки. Найди площадку.")
+        return
+    var z := car.position.z
+    var outside := not world_bounds.grow(-1.5).has_point(Vector2(car.position.x,z)) if free_mode else (absf(car.position.x-course.point_at(z).x)>38.0 or z>float(STAGES[-1]["check_z"])+28.0 or z< -17.0)
+    if outside or car.position.y < course.sample(car.position.x,z)-6.0:
+        _recover()
+        return
+    if free_mode:
+        safe_timer += dt
+        if safe_timer > 2.5 and car.get_wheel_contact_count() >= car.wheel_array.size()-int(car.eight_by_eight_variant>=0) and car.global_basis.y.dot(Vector3.UP) > 0.87:
+            last_safe = car.global_position + Vector3.UP * 0.13
+            var flat_heading := -car.global_basis.z
+            last_safe_yaw = atan2(-flat_heading.x,-flat_heading.z)
+            safe_timer = 0.0
+    if Input.is_action_just_pressed("touch_reverse") or (manual_transmission and Input.is_action_just_pressed("reverse_car")):
+        if car.linear_velocity.length() < YAW_LIMIT:
+            reverse = not reverse
+            if not manual_transmission:
+                gear_forward = 1
+            car.current_gear = 0
+            car.requested_gear = 0
+        else:
+            _notify("Для заднего хода сначала остановись")
+    if Input.is_action_just_pressed("overview"):
+        _cycle_camera()
+    if Input.is_action_just_pressed("mute_engine"):
+        audio_on = not audio_on
+    _update_transmission()
+    _ford_drag()
+    var steering_limit := lerpf(1.0,0.58,smoothstep(4.0,12.0,car.linear_velocity.length()))
+    var steering_intent := Input.get_axis("Steer Right","Steer Left")
+    if drift.active:
+        steering_limit = lerpf(steering_limit,lerpf(0.97,0.48,smoothstep(2.5,6.0,car.linear_velocity.length())),drift.blend)
+    car.steering_input = move_toward(car.steering_input,steering_intent * steering_limit,dt*6.2)
+    var pedals := _ground_pedals() if not run.is_finished() else Vector2(0.0,0.9)
+    # Stop feeding reverse only when the compressed drawbar is about to fold.
+    # Forward remains available to straighten the combination.
+    if reverse and pedals.x > 0.0 and trailer_rig.reverse_blocked():
+        pedals = Vector2(0.0,1.0)
+    car.throttle_input = pedals.x
+    car.brake_input = pedals.y
+    if not free_mode and not practice and run.state == Run.State.READY and (car.throttle_input < 0.05 or car.current_gear == 0) and not reverse:
+        car.brake_input = 1.0
+    car.handbrake_input = Input.get_action_strength("Handbrake")
+    if taxi.locked():
+        car.throttle_input = 0.0
+        car.brake_input = 1.0
+    if car.eight_by_eight_variant<0:
+        drift.assist_ground_slide(steering_intent,car.throttle_input,car.brake_input,car.handbrake_input,reverse)
+    if not free_mode and not practice and not run.is_finished():
+        if car.throttle_input > 0.05 and car.current_gear > 0:
+            run.start_at(car.global_position)
+        var gained: int = run.advance(dt,previous_pos,car.global_position)
+        if gained > 0:
+            _sync_gates()
+            if run.is_finished():
+                _announce_finish()
+            else:
+                stage = run.done
+                _notify("Отметка %d/%d взята  ·  %s" % [run.done, STAGES.size(), STAGES[stage]["name"]])
+                _play_signal("gate")
+    previous_pos = car.global_position
+
+func _seed_touchdown_suspension() -> void:
+    # Contact already exists when we switch to the suspension solver. Seed
+    # compression from the surface so the dampers do not see a false impact.
+    var space := get_world_3d().direct_space_state
+    for wheel: Wheel in car.wheel_array:
+        var origin := car.global_transform * wheel.position
+        var q := PhysicsRayQueryParameters3D.create(origin,origin+Vector3.DOWN*(wheel.tire_radius+wheel.spring_length+0.02),1,[car.get_rid()])
+        var hit := space.intersect_ray(q)
+        wheel.max_spring_length=wheel.spring_length
+        if not hit.is_empty():
+            var length := maxf(0.0,origin.distance_to(hit.position)-wheel.tire_radius)
+            wheel.previous_compression=maxf(0.0,(wheel.spring_length-length)*1000.0)
+
+func _make_eight_hull() -> void:
+    for specification in [
+        [Vector3(1.62,0.25,4.27),Vector3(0,0.16,0)], # low common hull
+        [Vector3(1.94,1.56,4.37),Vector3(0,1.11,0)], # van silhouette
+        [Vector3(1.91,1.53,1.60),Vector3(0,1.09,-1.34)], # flatbed cab
+        [Vector3(2.07,0.44,2.50),Vector3(0,0.57,0.75)] # flatbed tray
+    ]:
+        var shape := BoxShape3D.new()
+        shape.size = specification[0]
+        var node := CollisionShape3D.new()
+        node.shape = shape
+        node.position = specification[1]
+        node.disabled = true
+        car.add_child(node)
+        big_hull.append(node)
+
+func _set_eight_variant(variant: int) -> void:
+    var previous := car.eight_by_eight_variant
+    if previous==variant:
+        return
+    if previous<0:
+        stock_grime_before_hangar=grime.level
+        stock_mode_before_hangar=mode
+        taxi.set_enabled(false)
+        drift.advance(1.0,false,mode,false)
+    else:
+        big_grime[previous]=grime.level
+    car.set_eight_by_eight(variant)
+    if is_instance_valid(body_art):
+        body_art.visible = variant<0
+    stock_body_collision.set_deferred("disabled",variant>=0)
+    for i in big_hull.size():
+        var use := variant>=0 and (i==0 or (i==1 and variant==0) or (i>=2 and variant==1))
+        big_hull[i].set_deferred("disabled",not use)
+    if variant>=0 and big_body_art.is_empty():
+        for i in 2:
+            var skin := EightArt.body(i)
+            car.add_child(skin)
+            big_body_art.append(skin)
+            grime.add_eight_by_eight(skin)
+            for lens in skin.find_children("*","MeshInstance3D",true,false):
+                lamps._material_lenses(lens as MeshInstance3D)
+    for i in big_body_art.size():
+        big_body_art[i].visible=i==variant
+    if variant>=0:
+        for wheel: Wheel in car.eight_by_eight_wheels:
+            if not wheel.wheel_node.has_node("BalloonTyreArt"):
+                var art := EightArt.wheel()
+                art.name="BalloonTyreArt"
+                wheel.wheel_node.add_child(art)
+                grime.add_eight_by_eight(art)
+        lamps.position.y=0.16
+        grime.set_grime(big_grime[variant])
+        if camera_mode==DRIVER_MODE or camera_mode==REAR_CABIN_MODE:
+            camera_mode=0
+    else:
+        lamps.position.y=0.0
+        grime.set_grime(stock_grime_before_hangar)
+        set_mode(stock_mode_before_hangar,false)
+    garage.update_modes(1.0 if variant>=0 else 0.0,0.0)
+    mountain_fleet.set_active(variant,garage.active_id)
+
+func _garage_swap() -> void:
+    if not free_mode or flight.active:
+        return
+    if trailer_rig.attached != null:
+        _notify("Перед сменой машины отцепи прицеп")
+        return
+    var hangar_target := mountain_fleet.candidate(car.global_position)
+    if hangar_target>=0:
+        if car.linear_velocity.length()>YAW_LIMIT:
+            _notify("Остановись, чтобы пересесть")
+            return
+        if is_instance_valid(taxi.passenger) or taxi.locked():
+            _notify("Сначала закончи поездку с пассажиром")
+            return
+        _set_eight_variant(-1 if hangar_target==MountainFleet.RETURN_TO_STOCK else hangar_target)
+        var departure := mountain_fleet.exit_transform(hangar_target)
+        var yaw := departure.basis.get_euler().y
+        _teleport(departure.origin,yaw)
+        last_safe=departure.origin+Vector3.UP*0.08
+        last_safe_yaw=yaw
+        safe_timer=0.0
+        _notify("Твоя машина: "+mountain_fleet.target_name(hangar_target))
+        return
+    if car.eight_by_eight_variant>=0:
+        _notify("Пересесть обратно можно у горного ангара")
+        return
+    if garage.is_parking_area(car.global_position):
+        return
+    var target := garage.candidate(car.global_position)
+    if target < 0:
+        _notify("Пересесть можно на площадке перед гаражом")
+        return
+    if car.linear_velocity.length()>YAW_LIMIT:
+        _notify("Остановись, чтобы пересесть")
+        return
+    if is_instance_valid(taxi.passenger) or taxi.locked():
+        _notify("Сначала закончи поездку с пассажиром")
+        return
+    var next_pos := garage.swap_at(target)
+    _teleport(next_pos,0.0)
+    last_safe = next_pos+Vector3.UP*0.08
+    last_safe_yaw = 0.0
+    _notify("Твоя Буханка: "+GarageFleet.TRIM_NAMES[garage.active_id])
+
+func _ground_pedals() -> Vector2:
+    var keyboard_forward := Input.get_action_strength("Throttle")
+    var touch_gas := Input.get_action_strength("touch_throttle")
+    var brake := maxf(Input.get_action_strength("Brakes"),Input.get_action_strength("touch_brakes"))
+    if manual_transmission:
+        return Vector2(maxf(keyboard_forward,touch_gas) * (1.0-brake),brake)
+
+    var keyboard_backward := Input.get_action_strength("drive_backward")
+    if keyboard_forward > 0.01 and keyboard_backward > 0.01:
+        return Vector2(0.0,1.0)
+    if brake >= 0.99:
+        return Vector2(0.0,brake)
+    var demand := maxf(keyboard_forward,keyboard_backward)
+    var want_reverse := keyboard_backward > 0.01
+    if demand <= 0.01:
+        # Touch keeps the established R selector + GAS button; keyboard W
+        # always requests forward regardless of that selector.
+        demand = touch_gas
+        want_reverse = reverse
+    if demand <= 0.01:
+        return Vector2(0.0,brake)
+
+    var speed_along_van := car.linear_velocity.dot(-car.global_basis.z)
+    var rolling_against_request := speed_along_van > YAW_LIMIT if want_reverse else speed_along_van < -YAW_LIMIT
+    if rolling_against_request or (reverse != want_reverse and car.linear_velocity.length() >= YAW_LIMIT):
+        return Vector2(0.0,1.0)
+    if reverse != want_reverse:
+        reverse = want_reverse
+        gear_forward = 1
+        car.current_gear = -1 if reverse else 1
+        car.requested_gear = car.current_gear
+    return Vector2(demand * (1.0-brake),brake)
+
+func _discover(dt: float) -> void:
+    if not free_mode:
+        return
+    discovery_cooldown -= dt
+    if discovery_cooldown>0.0:
+        return
+    discovery_cooldown=0.21
+    if flight.active and flight.altitude()>22.0:
+        return
+    var p := Vector2(car.position.x,car.position.z)
+    for site: Dictionary in course.exploration_places():
+        var id: String = site["id"]
+        if not found_places.has(id) and p.distance_squared_to(Vector2(site["x"],site["z"]))<pow(float(site["radius"]),2):
+            found_places[id]=true
+            map_discovery.text = "Места  %d / %d" % [found_places.size(),course.exploration_places().size()]
+            _notify("Найдено: "+site["name"]+"  ·  "+site["hint"])
+            break
+
+func _ford_drag() -> void:
+    var p := car.global_position
+    if not course.expedition_ford_at(p.x,p.z):
+        return
+    var water: float = course.ford_water_y()
+    if p.y>water+0.65 or car.get_wheel_contact_count()==0:
+        return
+    var flat := Vector3(car.linear_velocity.x,0,car.linear_velocity.z)
+    var depth := clampf(water+0.62-p.y,0.0,0.9)
+    car.apply_central_force(-flat*(0.47+depth*1.35)*car.mass)
+    
+func _manual_shift(delta: int) -> void:
+    var selected := -1 if reverse else gear_forward
+    var next := clampi(selected + signi(delta),-1,car.gear_ratios.size())
+    if next == selected:
+        return
+    if next < 0:
+        if car.linear_velocity.length() >= YAW_LIMIT:
+            _notify("Для заднего хода сначала остановись")
+            return
+        reverse = true
+        gear_forward = 0
+        return
+    var forward_speed := car.linear_velocity.dot(-car.global_basis.z)
+    if next > 0 and selected == 0 and forward_speed < -YAW_LIMIT:
+        _notify("Перед включением первой остановись")
+        return
+    if next > 0 and (next < selected or selected == 0):
+        var wheel_spin := absf(forward_speed) / maxf(car.average_drive_wheel_radius,0.10)
+        var rpm_after := wheel_spin * car.get_gear_ratio(next) * 60.0 / TAU
+        if rpm_after > car.max_rpm * 1.05:
+            _notify("Высокие обороты для этой передачи")
+            return
+    reverse = false
+    gear_forward = next
+
+func _update_transmission() -> void:
+    if Input.is_action_just_pressed("toggle_transmission"):
+        manual_transmission = not manual_transmission
+        if not manual_transmission:
+            gear_forward = maxi(1,gear_forward)
+        _notify("Ручная КПП" if manual_transmission else "Автоматическая КПП")
+    car.automatic_transmission = false
+    if manual_transmission:
+        var up := int(Input.is_action_just_pressed("gear_up"))
+        var down := int(Input.is_action_just_pressed("gear_down"))
+        if up != down:
+            _manual_shift(up-down)
+    elif mode >= 2 and drift.blend < 0.48:
+        gear_forward = 1
+    else:
+        var speed := car.linear_velocity.length()
+        var thresholds := [lerpf(6.8,8.9,drift.blend),lerpf(11.4,14.4,drift.blend),lerpf(16.3,19.5,drift.blend),lerpf(21.7,25.4,drift.blend)]
+        if gear_forward < car.gear_ratios.size() and speed > thresholds[gear_forward-1]+0.55:
+            gear_forward += 1
+        elif gear_forward > 1 and speed < thresholds[gear_forward-2]-1.15:
+            gear_forward -= 1
+    car.current_gear = -1 if reverse else gear_forward
+    car.requested_gear = car.current_gear
+
+func _process(dt: float) -> void:
+    if not is_instance_valid(car) or not is_instance_valid(chase) or not is_instance_valid(flight):
+        return
+    chase.far = flight_far if flight.active else 140.0
+    _camera(dt)
+    garage.update_modes(1.0 if car.eight_by_eight_variant>=0 else flight.gear_tuck,drift.blend)
+    var signal_turn := Input.get_axis("Steer Right","Steer Left") if not flight.active else 0.0
+    lamps.advance(dt,day_night.blend, not flight.active and (car.brake_input>0.11 or car.handbrake_input>0.15),not flight.active and car.current_gear<0,signal_turn)
+    flight.sync_engine_spill(day_night.blend)
+    drift_smoke.sample(car,drift.active and drift.blend>0.25 and not flight.active)
+    if flight.active:
+        mud_fx.advance(dt)
+        wet_fx.advance(dt)
+    else:
+        _update_mud(dt)
+        grass_tracks.visible = not winter.enabled and winter.cover <= 0.01
+        if grass_tracks.visible:
+            grass_tracks.sample_wheels(dt)
+        else:
+            grass_tracks.cut_paths()
+    camera_help.text = ("Свайп — обзор   ·   щипок — зум" if touch_ui else
+        ("H — посадка  ·  Y — выкл. двигатели  ·  Space / Shift — высота" if flight.active else
+         "H — взлёт   ·   тяни — обзор   ·   прокрутка / + / − — зум   ·   V — камера сзади"))
+    if not touch_ui and car.eight_by_eight_variant>=0:
+        camera_help.text = "A/D — поворот бортами   ·   K — карта   ·   U — пересесть в ангаре"
+    elif not touch_ui and free_mode and not flight.active:
+        camera_help.text += "   ·   T — такси"
+    if _inside_camera():
+        camera_help.text = ("Свайп — оглядеться  ·  ВИД — сменить ракурс" if touch_ui else
+                            "Тяни мышью — оглядеться  ·  C — сменить ракурс  ·  V — вид сзади")
+    if not touch_ui:
+        camera_help.text += "   ·   J — зима   ·   L — ночь"
+    elif is_instance_valid(winter_button_label):
+        winter_button_label.text = "МЕТЕЛЬ" if winter.enabled else "ЗИМА"
+        night_button_label.text = "ДЕНЬ" if day_night.enabled else "НОЧЬ"
+    _update_audio(dt)
+    expires = maxf(0.0,expires-dt)
+    message.visible = expires > 0.0
+    var z := car.global_position.z
+    var target: float = STAGES[mini(run.done, STAGES.size()-1)]["check_z"]
+    var stage_name: String = STAGES[stage]["name"]
+    var air_speed := Vector2(flight.velocity.x,flight.velocity.z).length() if flight.active else car.linear_velocity.length()
+    speed_display.text = "%02d" % roundi(air_speed*3.6)
+    var drive_gear := "R" if reverse else ("N" if car.current_gear == 0 else str(car.current_gear))
+    var trans := "М" if manual_transmission else "А"
+    info.text = "%s  ·  %s%s  ·  %d/%d" % ["8×8" if car.eight_by_eight_variant>=0 else MODE_NAMES[mode],trans,drive_gear,car.get_wheel_contact_count(),car.wheel_array.size()]
+    var rpm := clampf(car.motor_rpm,0.0,car.max_rpm*1.12)
+    tach_rpm = lerpf(tach_rpm,rpm,1.0-exp(-12.0*dt))
+    tach_text.text = "%d об/мин" % (roundi(tach_rpm/25.0)*25)
+    tach_fill.size.x = TACH_WIDTH * clampf(tach_rpm/car.max_rpm,0.0,1.0)
+    tach_fill.color = Color("#d2a273") if rpm >= car.max_rpm*0.91 else Color("#8dab95")
+    if touch_ui and is_instance_valid(gear_minus_button):
+        gear_minus_button.visible = manual_transmission and not flight.active
+        gear_plus_button.visible = manual_transmission and not flight.active
+        gear_mode_label.text = "РУЧН." if manual_transmission else "АВТО"
+        (gear_mode_label.get_parent() as CanvasItem).visible = not flight.active
+    timer.text = "СВОБОДНАЯ ЕЗДА" if free_mode else ("%s    •    %d/%d" % [_clock(run.total()),run.done,STAGES.size()] if not practice else "ТРЕНИРОВКА")
+    if car.eight_by_eight_variant>=0 and free_mode:
+        timer.text = MountainFleet.NAMES[car.eight_by_eight_variant].to_upper()
+    if drift.active and not flight.active:
+        timer.text = "ДРИФТ" if drift.blend > 0.98 else "ДРИФТ-ПАКЕТ"
+    tach_fill.visible = not flight.active
+    tach_text.visible = not flight.active
+    if flight.active:
+        timer.text = "СТАБИЛИЗАЦИЯ" if flight.drop_flare else ("СВОБОДНОЕ ПАДЕНИЕ" if flight.engine_cut else ("ПОСАДКА" if flight.landing else "КИБЕРБУХАНКА"))
+        info.text = "ВЫСОТА  %d м" % roundi(flight.altitude())
+    if touch_ui:
+        taxi_button.visible = free_mode and not flight.active and car.eight_by_eight_variant<0
+        taxi_button_label.text = "ТАКСИ ✓" if taxi.enabled else "ТАКСИ"
+        flight_button.visible = free_mode and not taxi.enabled and car.eight_by_eight_variant<0
+        flight_button_label.text = ("АВТО" if flight.engine_cut or flight.drop_flare else ("ОТМЕНА" if flight.landing else "СЕСТЬ")) if flight.active else "ПОЛЁТ"
+        var can_maneuver := flight.active and not flight.engine_cut and not flight.drop_flare
+        flight_up_button.visible = can_maneuver
+        flight_down_button.visible = can_maneuver
+        flight_cut_button.visible = can_maneuver and not flight.landing
+    var stage_hint := stage_name
+    if not practice and not run.is_finished():
+        stage_hint = "Створ пропущен  ·  вернись" if z > target + 1.5 else stage_name + ("   ·   створ в %d м" % maxi(0,roundi(target-z)))
+    hint.text = (taxi.hud() if taxi.enabled else _nearest_place()) if free_mode else stage_hint
+    var hangar_target := mountain_fleet.candidate(car.global_position) if free_mode and not flight.active else -1
+    var garage_target := garage.candidate(car.global_position) if free_mode and not flight.active and car.eight_by_eight_variant<0 else -1
+    if hangar_target>=0 and not is_instance_valid(taxi.passenger):
+        var target_name := mountain_fleet.target_name(hangar_target)
+        hint.text = ("АНГАР · Остановись напротив: " if car.linear_velocity.length()>YAW_LIMIT else
+            ("АНГАР · ПЕРЕСЕСТЬ: " if touch_ui else "АНГАР · U — пересесть: ")) + target_name
+    elif garage_target >= 0 and not is_instance_valid(taxi.passenger):
+        var trim: String = GarageFleet.TRIM_NAMES[garage.slots[garage_target%3]]
+        if car.linear_velocity.length()>YAW_LIMIT:
+            hint.text = "ГАРАЖ · Остановись напротив: "+trim
+        else:
+            hint.text = ("ГАРАЖ · ПЕРЕСЕСТЬ: " if touch_ui else "ГАРАЖ · U — пересесть: ")+trim
+    if touch_ui and is_instance_valid(garage_button):
+        garage_button.visible = (garage_target>=0 or hangar_target>=0) and car.linear_velocity.length()<=YAW_LIMIT and not is_instance_valid(taxi.passenger)
+    var can_tow := free_mode and not flight.active
+    trailer_rig.tow_bar.visible = not flight.active
+    var tow_status := trailer_rig.status(touch_ui) if can_tow else ""
+    if not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
+        hint.text = tow_status
+    if is_instance_valid(trailer_button):
+        trailer_button.visible = can_tow and not full_map and not tow_status.is_empty()
+        trailer_label.text = "ОТЦЕПИТЬ" if trailer_rig.attached != null else "СЦЕПКА"
+    if free_mode:
+        free_map.trailers = trailer_rig.trailers
+        expanded_map.trailers = trailer_rig.trailers
+        free_map.towed = trailer_rig.attached
+        expanded_map.towed = trailer_rig.attached
+    free_map.set_taxi(taxi.stops if taxi.enabled and free_mode else [],taxi.target_index)
+    expanded_map.set_taxi(taxi.stops if taxi.enabled and free_mode else [],taxi.target_index)
+    drive_bar.visible = not free_mode
+    drive_bar.size.x = clampf(z / float(STAGES[-1]["check_z"]),0.0,1.0)*319.0
+    route_map.visible = not free_mode
+    free_map.visible = free_mode
+    var facing := -car.global_basis.z
+    if free_mode:
+        free_map.track(car.global_position,facing)
+    else:
+        route_map.track(car.global_position,run.done)
+    if full_map:
+        expanded_map.track(car.global_position,facing)
+
+func _cancel_orbit_pointer() -> void:
+    camera_mouse_button = 0
+    camera_touches.clear()
+
+func _orbit_allowed() -> bool:
+    return is_instance_valid(chase) and not full_map and         (not is_instance_valid(finish_panel) or not finish_panel.visible)
+
+func _enter_orbit() -> void:
+    if camera_mode != ORBIT_MODE:
+        camera_mode = ORBIT_MODE
+        orbit_yaw = 0.0
+        orbit_pitch = ORBIT_DEFAULT_PITCH
+        orbit_distance = ORBIT_DEFAULT_DISTANCE * zoom_factor
+        orbit_visual_yaw = orbit_yaw
+        orbit_visual_pitch = orbit_pitch
+        orbit_visual_distance = orbit_distance
+
+func _inside_camera() -> bool:
+    return is_instance_valid(body_art) and car.eight_by_eight_variant<0 and (camera_mode == DRIVER_MODE or camera_mode == REAR_CABIN_MODE)
+
+func _cycle_camera() -> void:
+    match camera_mode:
+        0,1:
+            camera_mode += 1
+        2:
+            camera_mode = DRIVER_MODE if is_instance_valid(body_art) and car.eight_by_eight_variant<0 else 0
+        DRIVER_MODE:
+            camera_mode = REAR_CABIN_MODE
+        _:
+            camera_mode = 0
+    cabin_look = Vector2.ZERO
+    _cancel_orbit_pointer()
+
+func _orbit_motion(delta: Vector2) -> void:
+    if delta.is_zero_approx():
+        return
+    if _inside_camera():
+        cabin_look.x = clampf(cabin_look.x-delta.x*.006,-1.03,1.03)
+        cabin_look.y = clampf(cabin_look.y-delta.y*.006,-.53,.39)
+        return
+    _enter_orbit()
+    orbit_yaw = wrapf(orbit_yaw - delta.x * 0.0075,-PI,PI)
+    orbit_pitch = clampf(orbit_pitch + delta.y * 0.005,deg_to_rad(8.0),deg_to_rad(72.0))
+
+func _change_zoom(multiplier: float) -> void:
+    if is_finite(multiplier) and multiplier > 0.0:
+        zoom_factor = clampf(zoom_factor * multiplier,0.58,1.75)
+        orbit_distance = ORBIT_DEFAULT_DISTANCE * zoom_factor
+
+func _unhandled_input(event: InputEvent) -> void:
+    if event.is_action_pressed("camera_center"):
+        camera_mode = 0
+        _cancel_orbit_pointer()
+        get_viewport().set_input_as_handled()
+        return
+    if _orbit_allowed():
+        if event.is_action_pressed("zoom_in") or event.is_action_pressed("zoom_out"):
+            _change_zoom(0.89 if event.is_action_pressed("zoom_in") else 1.0/0.89)
+            get_viewport().set_input_as_handled()
+            return
+        if event is InputEventMagnifyGesture:
+            var factor: float = event.factor
+            if factor > 0.0:
+                _change_zoom(1.0/clampf(factor,0.5,2.0))
+            get_viewport().set_input_as_handled()
+            return
+    if event is InputEventMouseButton:
+        var button: int = event.button_index
+        if not event.pressed and button == camera_mouse_button:
+            camera_mouse_button = 0
+            return
+        if touch_ui or not _orbit_allowed() or not event.pressed:
+            return
+        if button == MOUSE_BUTTON_LEFT or button == MOUSE_BUTTON_RIGHT:
+            camera_mouse_button = button
+            get_viewport().set_input_as_handled()
+        elif button == MOUSE_BUTTON_WHEEL_UP or button == MOUSE_BUTTON_WHEEL_DOWN:
+            var power := clampf(event.factor,0.23,3.0)
+            var step := 0.89 if button == MOUSE_BUTTON_WHEEL_UP else 1.0/0.89
+            _change_zoom(pow(step,power))
+            get_viewport().set_input_as_handled()
+    elif event is InputEventMouseMotion and camera_mouse_button != 0 and not touch_ui:
+        var needed := MOUSE_BUTTON_MASK_LEFT if camera_mouse_button == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT
+        if not (event.button_mask & needed):
+            camera_mouse_button = 0
+        elif _orbit_allowed():
+            _orbit_motion(event.relative)
+            get_viewport().set_input_as_handled()
+    elif event is InputEventScreenTouch:
+        if not event.pressed:
+            camera_touches.erase(event.index)
+            return
+        if not touch_ui or not _orbit_allowed() or camera_touches.size() >= 2:
+            return
+        for reserved in camera_reserved:
+            if reserved.has_point(event.position):
+                return
+        if manual_transmission and (SHIFT_UP_BUTTON.grow(6.0).has_point(event.position) or SHIFT_DOWN_BUTTON.grow(6.0).has_point(event.position)):
+            return
+        if is_instance_valid(garage_button) and garage_button.visible and GARAGE_BUTTON.has_point(event.position):
+            return
+        if free_mode and FLIGHT_BUTTON.grow(5.0).has_point(event.position):
+            return
+        if flight.active and (FLIGHT_CUT_BUTTON.grow(3.0).has_point(event.position) or FLIGHT_UP_BUTTON.grow(5.0).has_point(event.position) or FLIGHT_DOWN_BUTTON.grow(5.0).has_point(event.position)):
+            return
+        camera_touches[event.index] = event.position
+    elif event is InputEventScreenDrag and touch_ui and camera_touches.has(event.index) and _orbit_allowed():
+        var previous: Vector2 = camera_touches[event.index]
+        var now: Vector2 = event.position
+        camera_touches[event.index] = now
+        if camera_touches.size() == 2:
+            for index in camera_touches:
+                if index != event.index:
+                    var other: Vector2 = camera_touches[index]
+                    var distance := previous.distance_to(other)
+                    var next := now.distance_to(other)
+                    if distance >= 20.0 and next >= 20.0:
+                        _change_zoom(clampf(distance/next,0.72,1.38))
+                    break
+        else:
+            _orbit_motion(event.relative)
+        get_viewport().set_input_as_handled()
+
+func _mud_strength(surface: String, rolling: float, vehicle_speed: float, power: float, grounded: bool) -> float:
+    if not grounded or power < 0.18 or (surface != "Dirt" and surface != "Grass" and surface != "WetClay"):
+        return 0.0
+    var overspin := absf(rolling) - absf(vehicle_speed)
+    return smoothstep(0.95,4.35,overspin)*smoothstep(0.18,0.78,power)
+
+func _update_mud(dt: float) -> void:
+    if not is_instance_valid(mud_fx):
+        return
+    wet_fx.water_sources = 0
+    for i in car.wheel_array.size():
+        var wheel: Wheel = car.wheel_array[i]
+        var on_ground := is_instance_valid(wheel.last_collider) and wheel.is_colliding() and wheel.spring_force > 28.0 and wheel.last_collision_normal.dot(Vector3.UP) > 0.44
+        var rolling := wheel.spin * wheel.tire_radius
+        var surface := "Road" if course.town_asphalt(wheel.last_collision_point.x,wheel.last_collision_point.z) else wheel.surface_type
+        if on_ground and _wet_contact(i,wheel,surface,rolling,dt):
+            mud_fx.reset_wheel(i)
+            continue
+        wet_fx.reset_wheel(i)
+        var score := _mud_strength(surface,rolling,wheel.local_velocity.z,car.throttle_input,on_ground and car.current_gear != 0 and car.drive_wheels.has(wheel))
+        if score < 0.018:
+            mud_fx.reset_wheel(i)
+            continue
+        var normal := wheel.last_collision_normal.normalized()
+        var back := wheel.global_basis.z.slide(normal).normalized() * signf(rolling)
+        var hit := wheel.last_collision_point + normal*0.052
+        mud_fx.emit_wheel(i,hit,normal,back,absf(rolling),score,dt,wheel.surface_type == "Grass")
+    mud_fx.advance(dt)
+    wet_fx.advance(dt)
+
+func _wet_contact(index: int, wheel: Wheel, surface: String, rolling: float, dt: float) -> bool:
+    var point := wheel.last_collision_point
+    var normal := wheel.last_collision_normal.normalized()
+    var vel := car.linear_velocity+car.angular_velocity.cross(point-car.global_position)
+    var planar := Vector3(vel.x,0,vel.z)
+    var speed := planar.length()
+    var slip := maxf(0.0,absf(rolling)-absf(vel.dot(wheel.global_basis.z)))
+    var water: float = course.water_y_at_contact(point)
+    if not is_finite(water) and surface!="WetClay":
+        return false
+    var fullness := absf(rolling) if car.drive_wheels.has(wheel) else 0.0
+    if speed<.22 and fullness<.55:
+        wet_fx.reset_wheel(index)
+        return true
+    var normal_plane := Vector3.UP if is_finite(water) else normal
+    var back := -planar.slide(normal_plane).normalized() if speed>=.22 else wheel.global_basis.z.slide(normal_plane).normalized()*signf(rolling)
+    if back.length_squared()<.5:
+        back=Vector3.BACK
+    var out := car.global_basis.x.slide(normal_plane).normalized()*signf(wheel.position.x)
+    if is_finite(water):
+        wet_fx.water(index,Vector3(point.x,water+.026,point.z),back,out,maxf(speed,fullness*.57),water-point.y,dt)
+    else:
+        wet_fx.mud(index,point+normal*.065,normal,back,out,speed,slip,dt)
+    return true
+
+func _keep_camera_in_front_of_hit(start: Vector3, finish: Vector3) -> Vector3:
+    var query := PhysicsRayQueryParameters3D.create(start,finish,1,[car.get_rid()])
+    var result := get_world_3d().direct_space_state.intersect_ray(query)
+    if not result.is_empty():
+        return result["position"] + (start-finish).normalized()*0.22 + Vector3.UP*0.16
+    return finish
+
+func _camera(dt: float) -> void:
+    var forward := -car.global_basis.z
+    var projected := Vector3(forward.x,0,forward.z)
+    if projected.length_squared() < 0.04:
+        projected = Vector3.BACK
+    forward = projected.normalized()
+    var pos := car.global_position
+    zoom_visual = lerpf(zoom_visual,zoom_factor,1.0-exp(-11.0*dt))
+    var target_fov := 63.0
+    if camera_mode == 2:
+        target_fov = clampf(63.0*zoom_visual,35.0,91.0)
+    if _inside_camera():
+        target_fov = clampf((69.0 if camera_mode == DRIVER_MODE else 59.0)*zoom_visual,39.0,88.0)
+    chase.fov = lerpf(chase.fov,target_fov,1.0-exp(-12.0*dt))
+    chase.near = .035 if _inside_camera() else .075
+    if _inside_camera():
+        var rear := camera_mode == REAR_CABIN_MODE
+        var seat := Vector3(.09,1.395,-.73) if rear else Vector3(-.48,1.321,-1.240)
+        var bearing := Basis(Vector3.UP,cabin_look.x+(PI if rear else 0.0))
+        var local_view := bearing * Basis(Vector3.RIGHT,cabin_look.y+(-.237 if rear else -.078))
+        chase.global_transform = body_art.global_transform * Transform3D(local_view,seat)
+        return
+    if camera_mode == ORBIT_MODE:
+        var blend := 1.0-exp(-14.0*dt)
+        orbit_visual_yaw = lerp_angle(orbit_visual_yaw,orbit_yaw,blend)
+        orbit_visual_pitch = lerpf(orbit_visual_pitch,orbit_pitch,blend)
+        orbit_visual_distance = lerpf(orbit_visual_distance,orbit_distance,blend)
+        var radial := (-forward).rotated(Vector3.UP,orbit_visual_yaw)
+        var focus := pos + Vector3.UP*0.79
+        var around := (radial*cos(orbit_visual_pitch) + Vector3.UP*sin(orbit_visual_pitch))*orbit_visual_distance
+        chase.global_position = _keep_camera_in_front_of_hit(focus,focus+around)
+        if chase.global_position.distance_squared_to(focus) > 0.0025:
+            chase.look_at(focus)
+        return
+    var towing := trailer_rig.attached != null
+    var desired := pos - forward * ((10.4 if camera_mode == 1 else 7.45)*zoom_visual + (4.7 if towing else 0.0)) + Vector3.UP * ((7.5 if camera_mode == 1 else 3.7)*lerpf(1.0,zoom_visual,0.78)+(1.1 if towing else 0.0))
+    var target := pos + forward * (-0.9 if towing else 2.4) + Vector3.UP * 0.63
+    var smoothing := 6.5
+    if camera_mode == 2:
+        desired = car.to_global(Vector3(0,1.53,-2.27))
+        target = desired + forward * 15.0 + Vector3.DOWN * 0.11
+        smoothing = 16.0
+    else:
+        var query := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 1.15, desired,1)
+        var result := get_world_3d().direct_space_state.intersect_ray(query)
+        if result.has("position"):
+            desired = result["position"]+Vector3.UP * 0.35
+    chase.global_position = chase.global_position.lerp(desired,1.0-exp(-smoothing*dt))
+    chase.look_at(target)
+
+func _announce_finish() -> void:
+    _cancel_orbit_pointer()
+    full_map = false
+    map_popup.hide()
+    var current: float = run.total()
+    var new_best := best <= 0.0 or current < best
+    if new_best:
+        var record := ConfigFile.new()
+        record.set_value("expedition", "best_seconds", current)
+        if record.save(BEST_PATH) == OK:
+            best = current
+    finish_text.text = "%s
+
+Время   %s
+Эвакуации   %d  ·  +%d с
+Рекорд   %s
+
+N / ↻  —  новый заезд" % [
+        "НОВЫЙ РЕКОРД" if new_best else "ЭКСПЕДИЦИЯ ЗАВЕРШЕНА", _clock(current),run.rescues,run.rescues*5,
+        _clock(best) if best > 0.0 else "—"]
+    finish_panel.show()
+    _play_signal("finish")
+
+func _clock(value: float) -> String:
+    var centi := maxi(0,roundi(value*100.0))
+    return "%02d:%02d.%02d" % [centi/6000, (centi/100)%60, centi%100]
+
+func _notify(s: String) -> void:
+    if message:
+        message.text = s
+        expires = 3.0
+
+func _sync_gates() -> void:
+    for i in gate_marks.size():
+        gate_marks[i].visible = not free_mode and not practice and i >= run.done
+
+func _make_gates() -> void:
+    for i in STAGES.size():
+        var z: float = STAGES[i]["check_z"]
+        var c: Vector3 = course.point_at(z)
+        var gate := Node3D.new()
+        gate.name = "Gate%02d" % (i+1)
+        gate.position = c
+        add_child(gate)
+        gate_marks.append(gate)
+        var hue := Color("#d6aa61") if i < STAGES.size()-1 else Color("#9ccb91")
+        for side in [-1,1]:
+            var x: float = side * 3.14
+            var y: float = course.sample(c.x+x,z)-c.y
+            _box(gate,Vector3(.14,3.8,.14),Vector3(x,y+1.9,0),Color("#394d47"))
+            _box(gate,Vector3(.26,.65,.25),Vector3(x,y+1.1,0),hue)
+            _box(gate,Vector3(.26,.50,.25),Vector3(x,y+2.35,0),hue)
+        _box(gate,Vector3(6.56,.54,.11),Vector3(0,3.6,0),Color("#303f35"))
+        var sign_text := Label3D.new()
+        sign_text.text = "%02d   /   %s" % [i+1,STAGES[i]["short"].to_upper()] if i < STAGES.size()-1 else "БАЗА  /  ФИНИШ"
+        sign_text.modulate = hue
+        sign_text.outline_size = 0
+        sign_text.font_size = 44
+        sign_text.pixel_size = 0.009
+        sign_text.position = Vector3(0,3.6,-0.064)
+        sign_text.rotation.y = PI
+        gate.add_child(sign_text)
+
+func _panel(parent_node: Node, at: Vector2, dimensions: Vector2, color: Color) -> Panel:
+    var p := Panel.new()
+    p.position = at
+    p.size = dimensions
+    p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var bg := StyleBoxFlat.new()
+    bg.bg_color = color
+    bg.set_corner_radius_all(10)
+    p.add_theme_stylebox_override("panel",bg)
+    parent_node.add_child(p)
+    return p
+
+func _make_ui() -> void:
+    var canvas := CanvasLayer.new()
+    add_child(canvas)
+    var top := _panel(canvas,Vector2(16,12),Vector2(345,71),Color(0.06,0.13,0.13,0.91))
+    var title := _label("БУХАНКА   /   ЛЕСНАЯ ЭКСПЕДИЦИЯ",Vector2(12,6),17)
+    title.modulate = Color("#e6bc7e")
+    top.add_child(title)
+    hint = _label("",Vector2(12,30),15)
+    top.add_child(hint)
+    var track := ColorRect.new()
+    track.color = Color("#41544b")
+    track.position = Vector2(12,57)
+    track.size = Vector2(319,4)
+    track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    top.add_child(track)
+    drive_bar = ColorRect.new()
+    drive_bar.color = Color("#deb97b")
+    drive_bar.position = track.position
+    drive_bar.size = Vector2(0,4)
+    drive_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    top.add_child(drive_bar)
+    var instrument := _panel(canvas,Vector2(395,12),Vector2(217,70),Color(0.06,0.13,0.13,0.91))
+    speed_display = _label("00",Vector2(10,4),33)
+    instrument.add_child(speed_display)
+    instrument.add_child(_label("КМ/Ч",Vector2(14,46),11))
+    timer = _label("",Vector2(75,9),16)
+    instrument.add_child(timer)
+    info = _label("",Vector2(75,32),12)
+    info.modulate = Color("#a6c3a6")
+    instrument.add_child(info)
+    var tach_track := ColorRect.new()
+    tach_track.position = Vector2(75,56)
+    tach_track.size = Vector2(TACH_WIDTH,3)
+    tach_track.color = Color("#405850")
+    tach_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    instrument.add_child(tach_track)
+    tach_fill = ColorRect.new()
+    tach_fill.position = tach_track.position
+    tach_fill.size = Vector2(0,3)
+    tach_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    instrument.add_child(tach_fill)
+    tach_text = _label("",Vector2(140,50),10)
+    tach_text.size = Vector2(68,16)
+    tach_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    tach_text.modulate = Color("#a8bbb0")
+    instrument.add_child(tach_text)
+    var minimap := _panel(canvas,Vector2(864,86),Vector2(79,136),Color(0.06,0.13,0.13,0.86))
+    route_map = RouteMap.new()
+    route_map.size = minimap.size
+    route_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    minimap.add_child(route_map)
+    route_map.setup(course,STAGES)
+    world_bounds = _course_bounds()
+    var route_line := PackedVector3Array()
+    for s in 101:
+        route_line.append(course.point_at(float(STAGES[-1]["check_z"])*s/100.0))
+    free_map = FreeMap.new()
+    free_map.size = minimap.size
+    free_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    minimap.add_child(free_map)
+    free_map.setup(world_bounds,_course_paths(),_course_places(),route_line,false)
+    free_map.discovered = found_places
+    message = _label("",Vector2(26,91),16)
+    canvas.add_child(message)
+    var help := _label("W / ↑ вперёд   ·   S / ↓ назад в авто   ·   Space тормоз   ·   Ctrl ручник   ·   G КПП   ·   Z / X передачи   ·   E режим   ·   K карта   ·   M раздатка",Vector2(20,501),13)
+    if not touch_ui:
+        canvas.add_child(help)
+    else:
+        help.free()
+    camera_help = _label("",Vector2(350 if touch_ui else 20,506 if touch_ui else 520),12)
+    canvas.add_child(camera_help)
+    var controls := [
+        ["Steer Left","ВЛЕВО",Vector2(23,416),Vector2(91,88)],
+        ["Steer Right","ВПРАВО",Vector2(124,416),Vector2(91,88)],
+        ["touch_brakes","ТОРМОЗ",Vector2(744,416),Vector2(91,88)],
+        ["touch_throttle","ГАЗ",Vector2(845,396),Vector2(91,108)],
+        ["touch_reverse","R",Vector2(874,305),Vector2(60,55)],
+        ["mode","РАЗДАТКА",Vector2(627,16),Vector2(127,53)],
+        ["overview","ВИД",Vector2(761,16),Vector2(57,53)],
+        ["switch_mode","РЕЖИМ",Vector2(824,16),Vector2(61,53)],
+        ["reset_car","СБРОС",Vector2(891,16),Vector2(52,53)],
+        ["full_map","КАРТА",Vector2(859,229),Vector2(84,39)]
+    ]
+    for item in controls:
+        _touch(canvas,item[0],item[1],item[2],item[3])
+        camera_reserved.append(Rect2(item[2],item[3]).grow(6.0))
+    var taxi_rect := Rect2(859,273,84,29)
+    taxi_button = _touch(canvas,"toggle_taxi","ТАКСИ",taxi_rect.position,taxi_rect.size)
+    taxi_button_label = taxi_button.get_child(1) as Label
+    camera_reserved.append(taxi_rect.grow(6.0))
+    if touch_ui:
+        var winter_rect := Rect2(769,273,84,29)
+        var winter_button := _touch(canvas,"toggle_winter","ЗИМА",winter_rect.position,winter_rect.size)
+        winter_button_label = winter_button.get_child(1) as Label
+        camera_reserved.append(winter_rect.grow(4.0))
+        var night_rect := Rect2(679,273,84,29)
+        var night_button := _touch(canvas,"toggle_night","НОЧЬ",night_rect.position,night_rect.size)
+        night_button_label = night_button.get_child(1) as Label
+        camera_reserved.append(night_rect.grow(4.0))
+        garage_button = _touch(canvas,"garage_swap","СМЕНА",GARAGE_BUTTON.position,GARAGE_BUTTON.size)
+        garage_button.hide()
+        trailer_button = _touch(canvas,"trailer_hitch","СЦЕПКА",TRAILER_BUTTON.position,TRAILER_BUTTON.size)
+        trailer_label = trailer_button.get_child(1) as Label
+        trailer_button.hide()
+        camera_reserved.append(TRAILER_BUTTON.grow(5.0))
+    var gearbox_button := _touch(canvas,"toggle_transmission","АВТО",SHIFT_MODE_BUTTON.position,SHIFT_MODE_BUTTON.size)
+    gear_mode_label = gearbox_button.get_child(1) as Label
+    camera_reserved.append(SHIFT_MODE_BUTTON.grow(6.0))
+    gear_minus_button = _touch(canvas,"gear_down","−",SHIFT_DOWN_BUTTON.position,SHIFT_DOWN_BUTTON.size)
+    gear_plus_button = _touch(canvas,"gear_up","+",SHIFT_UP_BUTTON.position,SHIFT_UP_BUTTON.size)
+    gear_minus_button.hide()
+    gear_plus_button.hide()
+    flight_button = _touch(canvas,"toggle_flight","ПОЛЁТ",FLIGHT_BUTTON.position,FLIGHT_BUTTON.size)
+    flight_button_label = flight_button.get_child(1) as Label
+    flight_up_button = _touch(canvas,"flight_up","ВЫШЕ",FLIGHT_UP_BUTTON.position,FLIGHT_UP_BUTTON.size)
+    flight_down_button = _touch(canvas,"flight_down","НИЖЕ",FLIGHT_DOWN_BUTTON.position,FLIGHT_DOWN_BUTTON.size)
+    flight_cut_button = _touch(canvas,"flight_cut_engines","ВЫКЛ. ДВИГ.",FLIGHT_CUT_BUTTON.position,FLIGHT_CUT_BUTTON.size)
+    flight_cut_button.hide()
+    flight_up_button.hide()
+    flight_down_button.hide()
+    finish_panel = _panel(canvas,Vector2(255,131),Vector2(450,263),Color(0.053,0.113,0.107,0.96))
+    finish_text = _label("",Vector2(0,18),22)
+    finish_text.size = Vector2(450,228)
+    finish_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    finish_panel.add_child(finish_text)
+    finish_panel.hide()
+    map_popup = _panel(canvas,Vector2(211,82),Vector2(539,398),Color(0.04,0.10,0.095,0.98))
+    var map_title := _label("КАРТА МЕСТНОСТИ",Vector2(17,9),19)
+    map_title.modulate = Color("#e6bc7e")
+    map_popup.add_child(map_title)
+    expanded_map = FreeMap.new()
+    expanded_map.position = Vector2(15,41)
+    expanded_map.size = Vector2(509,312)
+    expanded_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    map_popup.add_child(expanded_map)
+    expanded_map.setup(world_bounds,_course_paths(),_course_places(),route_line,true)
+    expanded_map.discovered = found_places
+    map_popup.add_child(_label("K — закрыть   ·   Голубой квадрат — такси   ·   Янтарный — цель",Vector2(18,352),12))
+    map_discovery = _label("Места  0 / %d" % course.exploration_places().size(),Vector2(18,375),14)
+    map_discovery.modulate = Color("#d8c299")
+    map_popup.add_child(map_discovery)
+    map_popup.hide()
+
+func _course_bounds() -> Rect2:
+    var scr: Script = course.get_script()
+    var constants := scr.get_script_constant_map()
+    return constants.get("WORLD_BOUNDS",world_bounds)
+
+func _course_paths() -> Array:
+    return course.map_paths() if course.has_method("map_paths") else []
+
+func _course_places() -> Array:
+    return course.all_places() if course.has_method("all_places") else []
+
+func _nearest_place() -> String:
+    if not is_instance_valid(car):
+        return "Свободный маршрут"
+    var nearest := "Свободный маршрут"
+    var best_d2 := 190.0*190.0
+    var pos := Vector2(car.position.x,car.position.z)
+    for place: Dictionary in _course_places():
+        var ds := pos.distance_squared_to(Vector2(place["x"],place["z"]))
+        if ds < best_d2:
+            best_d2 = ds
+            nearest = "%s   ·   %d м" % [place["name"],roundi(sqrt(ds))]
+    return nearest
+
+func _loop(name: String) -> AudioStreamPlayer:
+    var play := AudioStreamPlayer.new()
+    var wave: AudioStreamWAV = load("res://audio/" + name + ".wav")
+    wave = wave.duplicate()
+    wave.loop_mode = AudioStreamWAV.LOOP_FORWARD
+    wave.loop_end = roundi(wave.get_length()*wave.mix_rate)
+    play.stream = wave
+    play.volume_db = -45.0
+    add_child(play)
+    play.play()
+    return play
+
+func _make_audio() -> void:
+    motor_sound = _loop("boxer_exhaust")
+    motor_edge = _loop("boxer_edge")
+    flight_sound = _loop("cyber_flight")
+    flight_sound.name = "FlightSound"
+    flight_sound.volume_db = -80.0
+    road_sound = _loop("tire_texture")
+    road_sound.volume_db = -80.0
+    signal_sound = AudioStreamPlayer.new()
+    signal_sound.volume_db = -11.0
+    add_child(signal_sound)
+
+func _update_audio(dt: float) -> void:
+    if motor_sound == null:
+        return
+    var airborne := flight.active
+    flight_audio_mix = lerpf(flight_audio_mix, 1.0 if airborne else 0.0, 1.0-exp(-23.0*dt))
+    var ground_mix := 1.0-flight_audio_mix if audio_on else 0.0
+    var rpm := car.idle_rpm if airborne else car.motor_rpm
+    boxer_voice.advance(dt, rpm, car.max_rpm, 0.0 if airborne else car.throttle_input,
+        0.0 if airborne else car.throttle_amount, not airborne and car.motor_is_redline)
+    motor_sound.pitch_scale = boxer_voice.pitch
+    motor_edge.pitch_scale = boxer_voice.pitch
+    motor_sound.volume_db = linear_to_db(maxf(boxer_voice.body_gain*ground_mix,0.0001))
+    motor_edge.volume_db = linear_to_db(maxf(boxer_voice.edge_gain*ground_mix,0.0001))
+
+    # Rotor pitch follows flight motion; on a ballistic drop power goes to
+    # zero independently of the unpowered van's increasing fall speed.
+    var travel := Vector2(flight.velocity.x,flight.velocity.z).length() if airborne else 0.0
+    var rising := maxf(flight.velocity.y,0.0) if airborne else 0.0
+    var effort := maxf(clampf(travel/24.0,0.0,1.0)*0.68,clampf(rising/7.4,0.0,1.0))
+    if flight.drop_flare:
+        effort = maxf(effort,0.82)
+    flight_sound.pitch_scale = lerpf(flight_sound.pitch_scale,0.83+0.46*effort,1.0-exp(-11.0*dt))
+    var jet_gain := lerpf(0.13,0.28,effort)*flight_audio_mix*flight.engine_power if audio_on else 0.0
+    flight_sound.volume_db = linear_to_db(maxf(jet_gain,0.0001))
+
+    # Let the engine carry speed. A fixed-pitch, low texture is audible only
+    # when actual wheels roll on rough ground, never on asphalt or in flight.
+    var road_gain := 0.0
+    if not airborne and audio_on:
+        var planar_speed := Vector2(car.linear_velocity.x,car.linear_velocity.z).length()
+        if planar_speed > 0.7:
+            road_gain = 0.034*smoothstep(0.7,11.0,planar_speed)*_road_roughness()*ground_mix
+    var next_db := linear_to_db(maxf(road_gain,0.0001))
+    var rate := 13.0 if next_db > road_sound.volume_db else 22.0
+    road_sound.volume_db = lerpf(road_sound.volume_db,next_db,1.0-exp(-rate*dt)) if audio_on else -80.0
+
+func _road_roughness() -> float:
+    var roughness := 0.0
+    for wheel: Wheel in car.wheel_array:
+        if not is_instance_valid(wheel.last_collider) or not wheel.is_colliding() or wheel.spring_force <= 28.0:
+            continue
+        var p := wheel.last_collision_point
+        if wheel.last_collision_normal.y <= 0.44 or course.town_asphalt(p.x,p.z):
+            continue
+        match wheel.surface_type:
+            "Dirt", "Gravel":
+                roughness += 1.0
+            "Rock":
+                roughness += 0.68
+            "WetClay":
+                roughness += 0.47
+            "Grass":
+                roughness += 0.30
+    return roughness/float(maxi(1,car.wheel_array.size()))
+
+func _play_signal(kind: String) -> void:
+    if not audio_on or signal_sound == null:
+        return
+    signal_sound.stream = load("res://audio/" + kind + ".wav")
+    signal_sound.play()
+
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+        _cancel_orbit_pointer()
+        for action in ["Throttle","drive_backward","Brakes","touch_throttle","touch_brakes","Steer Left","Steer Right","Handbrake"]:
+            if InputMap.has_action(action):
+                Input.action_release(action)
+
+## Build version in the corner on phones, so a report names the installed APK.
+func _make_version_label() -> void:
+    var canvas := CanvasLayer.new()
+    canvas.layer = 8
+    add_child(canvas)
+    var version := _label("Игра %s" % ProjectSettings.get_setting("application/config/version","?"),Vector2(12,65),12)
+    version.name = "VersionLabel"
+    canvas.add_child(version)
+
+func _label(words: String, at: Vector2, fontsize: int) -> Label:
+    var l := Label.new()
+    l.text = words
+    l.position = at
+    l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    l.add_theme_font_size_override("font_size",fontsize)
+    l.add_theme_color_override("font_shadow_color",Color("#192228"))
+    l.add_theme_constant_override("shadow_offset_x",1)
+    l.add_theme_constant_override("shadow_offset_y",2)
+    return l
+
+func _touch(layer: CanvasLayer, action: String, words: String, at: Vector2, s: Vector2) -> TouchScreenButton:
+    var b := TouchScreenButton.new()
+    b.name = "Touch_" + action.replace(" ","_")
+    b.action = action
+    b.position = at
+    var shape := RectangleShape2D.new()
+    shape.size = s
+    # Button shapes are centered on their local origin; use a child visual and
+    # place the button at the rectangle center in viewport units.
+    b.shape_centered = true
+    b.shape = shape
+    b.position = at + s * 0.5
+    b.visibility_mode = TouchScreenButton.VISIBILITY_ALWAYS
+    b.visible = touch_ui
+    layer.add_child(b)
+    var p := Polygon2D.new()
+    p.polygon = PackedVector2Array([-s*0.5,Vector2(s.x/2,-s.y/2),s*0.5,Vector2(-s.x/2,s.y/2)])
+    p.color = Color(0.07,0.12,0.14,0.73)
+    b.add_child(p)
+    var l := _label(words,-s/2,14 if s.x<65 else 16)
+    l.size = s
+    l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    b.add_child(l)
+    return b

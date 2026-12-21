@@ -1,0 +1,15 @@
+# Godot import cache and Android build template
+.godot/
+android/
+# Build outputs
+*.apk
+*.aab
+*.zip
+export/
+# Signing material must never be committed
+*.keystore
+*.jks
+*.p12
+export_credentials.cfg
+# OS noise
+.DS_Store

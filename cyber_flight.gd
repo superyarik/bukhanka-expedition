@@ -1,0 +1,432 @@
+extends Node
+## Fictional hover mode for free roaming. The ground vehicle solver remains untouched.
+const HOVER_START := 3.7
+const MAX_HEIGHT := 115.0
+const REST_AXLE := 0.60
+const AIR_SPEED := 24.0
+const FALL_GRAVITY := 9.81
+const FLARE_DECEL := 32.0
+const FLARE_PROFILE_DECEL := 24.0
+const CRAWL_HEIGHT := 0.88
+const DROP_MIN_HEIGHT := 2.0
+# Four short, broad pools share roughly the world-light budget of the
+# 1.9-energy rear stop lamp, rather than acting like extra headlamps.
+const ENGINE_SPILL_PEAK := 0.47
+const ENGINE_SPILL_RANGE := 7.3
+
+var body: Vehicle
+var course: Node3D
+var bounds: Rect2
+var fx: Node3D
+var active := false
+var landing := false
+var engine_cut := false
+var drop_flare := false
+var engine_power := 1.0
+var glow_material: StandardMaterial3D
+var velocity := Vector3.ZERO
+var yaw := 0.0
+var terrain_y := 0.0
+var lift_to := 0.0
+var height_age := 0.0
+var drawing_time := 0.0
+var thrust_discs: Array[Node3D] = []
+var engine_spills: Array[SpotLight3D] = []
+var prior_freeze := RigidBody3D.FREEZE_MODE_STATIC
+var sweep := BoxShape3D.new()
+var gear_tuck := 0.0
+var gear_home: Array[Transform3D] = []
+var gear_process: Array[bool] = []
+var gear_visible: Array[bool] = []
+var art: Node3D
+var art_rest := Vector3.ZERO
+var flight_pitch := 0.0
+var flight_roll := 0.0
+
+func setup(vehicle: Vehicle, landscape: Node3D, area: Rect2) -> void:
+    body = vehicle
+    course = landscape
+    bounds = area.grow(-5.0)
+    sweep.size = Vector3(1.75,1.48,4.0)
+    art = body.get_node_or_null("ArtBody") as Node3D
+    _make_fx()
+
+func _cover(color: Color, glow: bool) -> StandardMaterial3D:
+    var mat := StandardMaterial3D.new()
+    mat.albedo_color = color
+    mat.roughness = 0.45
+    mat.metallic = 0.47 if not glow else 0.0
+    if glow:
+        mat.emission_enabled = true
+        mat.emission = Color("#38d8ff")
+        mat.emission_energy_multiplier = 1.65
+        if color.a < 1.0:
+            mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+            mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    return mat
+
+func _part(parent: Node3D, mesh: Mesh, position: Vector3, mat: Material) -> MeshInstance3D:
+    var n := MeshInstance3D.new()
+    n.mesh = mesh
+    n.material_override = mat
+    n.position = position
+    n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    parent.add_child(n)
+    return n
+
+func _make_fx() -> void:
+    fx = Node3D.new()
+    fx.name = "CyberHoverPads"
+    body.add_child(fx)
+    var graphite := _cover(Color("#1e2732"),false)
+    var neon := _cover(Color("#61dbf6"),true)
+    glow_material=neon
+    var jet := _cover(Color(0.20,0.72,1.0,0.23),true)
+    var hub := CylinderMesh.new()
+    hub.height = 0.14
+    hub.top_radius = 0.305
+    hub.bottom_radius = 0.249
+    hub.radial_segments = 12
+    var ring := TorusMesh.new()
+    ring.inner_radius = 0.213
+    ring.outer_radius = 0.296
+    ring.rings = 16
+    ring.ring_segments = 7
+    var plume := CylinderMesh.new()
+    plume.height = 0.78
+    plume.top_radius = 0.128
+    plume.bottom_radius = 0.036
+    plume.radial_segments = 8
+    for x in [-0.73,0.73]:
+        for z in [-1.13,1.13]:
+            var pod := Node3D.new()
+            pod.position = Vector3(x,0.03,z)
+            fx.add_child(pod)
+            _part(pod,hub,Vector3.ZERO,graphite)
+            _part(pod,ring,Vector3(0,-0.085,0),neon)
+            var wash := _part(pod,plume,Vector3(0,-0.48,0),jet)
+            thrust_discs.append(wash)
+            _make_engine_spill(pod)
+    for x in [-0.935,0.935]:
+        var strip := BoxMesh.new()
+        strip.size = Vector3(0.031,0.027,1.0)
+        _part(fx,strip,Vector3(x,0.13,0.02),neon)
+    fx.hide()
+
+func _make_engine_spill(pod: Node3D) -> void:
+    var spill := SpotLight3D.new()
+    spill.name = "EngineSpill"
+    spill.position = Vector3(0,-0.17,0)
+    spill.rotation.x = -PI * 0.5
+    spill.light_color = Color("#38b9ff")
+    spill.light_energy = 0.0
+    spill.light_specular = 0.32
+    spill.spot_range = ENGINE_SPILL_RANGE
+    spill.spot_attenuation = 0.82
+    spill.spot_angle = 49.0
+    spill.spot_angle_attenuation = 1.25
+    spill.shadow_enabled = false
+    spill.hide()
+    pod.add_child(spill)
+    engine_spills.append(spill)
+
+func sync_engine_spill(night_blend: float) -> void:
+    # Fade with the same deployment state as the rest of the hover kit,
+    # including the reverse transition before landing. Daytime neon meshes
+    # are left alone; only the real illumination is night-gated.
+    var deploy := smoothstep(0.20,0.93,gear_tuck) if active else 0.0
+    var strength := ENGINE_SPILL_PEAK * smoothstep(0.0,0.52,night_blend) * deploy * engine_power
+    var lit := strength > 0.015
+    for spill in engine_spills:
+        spill.visible = lit
+        spill.light_energy = strength if lit else 0.0
+
+func _ground(x: float,z: float) -> float:
+    var sid := Vector3(x,maxf(205.0,body.global_position.y+24.0),z)
+    var q := PhysicsRayQueryParameters3D.create(sid,Vector3(x,-190.0,z),1,[body.get_rid()])
+    var hit := body.get_world_3d().direct_space_state.intersect_ray(q)
+    return hit["position"].y if not hit.is_empty() else course.sample(x,z)
+
+func _landing_surface_at(p: Vector3) -> Vector2:
+    var front := Vector3.FORWARD.rotated(Vector3.UP,yaw)
+    var side := Vector3.RIGHT.rotated(Vector3.UP,yaw)
+    var levels: Array[float] = [_ground(p.x,p.z)]
+    for x in [-0.73,0.73]:
+        for z in [-1.15,1.15]:
+            var at: Vector3 = p + side*x + front*z
+            levels.append(_ground(at.x,at.z))
+    return Vector2(levels.min(),levels.max())
+
+func _landing_surface() -> Vector2:
+    return _landing_surface_at(body.global_position)
+
+func altitude() -> float:
+    return maxf(0.0,body.global_position.y - terrain_y - REST_AXLE)
+
+func start() -> void:
+    var forward := -body.global_basis.z
+    yaw = atan2(-forward.x,-forward.z)
+    var p := body.global_position
+    terrain_y = _ground(p.x,p.z)
+    lift_to = maxf(p.y+2.6,terrain_y+HOVER_START)
+    height_age = 0.0
+    velocity = body.linear_velocity.limit_length(AIR_SPEED)
+    velocity.y = maxf(0.0,velocity.y)
+    body.linear_velocity = Vector3.ZERO
+    body.angular_velocity = Vector3.ZERO
+    prior_freeze = body.freeze_mode
+    body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+    body.freeze = true
+    body.set_physics_process(false)
+    body.throttle_input = 0.0
+    gear_home.clear()
+    gear_process.clear()
+    gear_visible.clear()
+    for wheel: Wheel in body.wheel_array:
+        wheel.spin = 0.0
+        gear_home.append(wheel.wheel_node.transform)
+        gear_process.append(wheel.is_processing())
+        gear_visible.append(wheel.wheel_node.visible)
+        wheel.set_process(false)
+    gear_tuck = 0.0
+    flight_pitch = 0.0
+    flight_roll = 0.0
+    if is_instance_valid(art):
+        art_rest = art.rotation
+    active = true
+    landing = false
+    engine_cut=false
+    drop_flare=false
+    engine_power=1.0
+    glow_material.emission_energy_multiplier=1.65
+    fx.show()
+    sync_engine_spill(0.0)
+
+func stop() -> void:
+    if not active:
+        return
+    active = false
+    landing = false
+    engine_cut=false
+    drop_flare=false
+    engine_power=0.0
+    fx.hide()
+    sync_engine_spill(0.0)
+    fx.rotation = Vector3.ZERO
+    if is_instance_valid(art):
+        art.rotation = art_rest
+    for i in body.wheel_array.size():
+        var wheel: Wheel = body.wheel_array[i]
+        wheel.wheel_node.transform = gear_home[i]
+        wheel.wheel_node.visible = gear_visible[i]
+        wheel.set_process(gear_process[i])
+    gear_tuck = 0.0
+    velocity = Vector3.ZERO
+    body.freeze = false
+    body.freeze_mode = prior_freeze
+    body.sleeping = false
+    body.set_physics_process(true)
+
+func toggle_landing() -> void:
+    if engine_cut or drop_flare:
+        return
+    landing = not landing
+    height_age = 0.0
+    if not landing:
+        lift_to = -INF
+
+func _update_landing_gear(dt: float) -> void:
+    var extending := drop_flare or (landing and altitude() < 2.45)
+    var requested := 0.0 if extending or (not landing and altitude()<0.42) else 1.0
+    gear_tuck = move_toward(gear_tuck,requested,dt*(1.9 if extending else 1.54))
+    var tucked := smoothstep(0.0,1.0,gear_tuck)
+    for i in body.wheel_array.size():
+        var wheel: Wheel = body.wheel_array[i]
+        var display := wheel.wheel_node
+        var home := gear_home[i]
+        var side := signf(wheel.position.x)
+        var axis := Basis(Vector3.FORWARD,side*deg_to_rad(81.0)*tucked)
+        var q := home.origin + Vector3(-side*0.32*tucked,0.52*tucked,0.0)
+        display.transform = Transform3D(axis*home.basis,q)
+        display.visible = gear_visible[i] and gear_tuck < 0.975
+
+func _animate_attitude(dt: float, drive: float, steer: float, old_velocity: Vector3) -> void:
+    var forward := -body.global_basis.z
+    var acceleration := (velocity-old_velocity).dot(forward)/maxf(dt,0.001)
+    var speed := Vector2(velocity.x,velocity.z).length()
+    var envelope := smoothstep(0.7,2.3,altitude())
+    var target_pitch := clampf(-acceleration*0.015 - drive*0.037,-0.23,0.16)
+    var target_roll := steer*lerpf(0.10,0.24,smoothstep(0.0,17.0,speed))
+    var damping := 1.0-exp(-5.4*dt)
+    var controls := 0.0 if landing else envelope
+    flight_pitch = lerpf(flight_pitch,target_pitch*controls,damping)
+    flight_roll = lerpf(flight_roll,target_roll*controls,damping)
+    if is_instance_valid(art):
+        art.rotation = art_rest+Vector3(flight_pitch,0,flight_roll)
+    fx.rotation = Vector3(flight_pitch,0,flight_roll)
+
+func _safe_motion(at: Vector3, displacement: Vector3, basis: Basis) -> Vector3:
+    if displacement.is_zero_approx():
+        return Vector3.ZERO
+    var q := PhysicsShapeQueryParameters3D.new()
+    q.shape = sweep
+    q.transform = Transform3D(basis,at+Vector3.UP*0.93)
+    q.collision_mask = 1
+    q.exclude = [body.get_rid()]
+    q.motion = displacement
+    q.margin = 0.018
+    var fractions := body.get_world_3d().direct_space_state.cast_motion(q)
+    if fractions.size() > 0 and fractions[0] < 0.99:
+        var fraction := maxf(0.0,fractions[0]-0.04)
+        if absf(displacement.y) > 0.001:
+            velocity.y *= fraction
+        velocity.x *= 0.30
+        velocity.z *= 0.30
+        return displacement*fraction
+    return displacement
+
+# 0 flying; 1 touchdown; 2 landing rejected on a surface too uneven for wheels.
+func step(dt: float, drive: float, steer: float, lift: float) -> int:
+    if engine_cut or drop_flare:
+        return _step_drop(dt)
+    var p := body.global_position
+    var prior_velocity := velocity
+    var result := 0
+    height_age -= dt
+    if height_age <= 0.0:
+        height_age = 0.075 if landing else 0.08
+        if landing:
+            var sample := _landing_surface()
+            terrain_y = sample.y
+            if sample.y - sample.x > 0.55 and altitude() < 4.1:
+                landing = false
+                velocity.y = maxf(velocity.y,0.0)
+                lift_to = maxf(p.y,terrain_y+3.0)
+                result = 2
+        else:
+            terrain_y = _ground(p.x,p.z)
+    _update_landing_gear(dt)
+    if not landing:
+        yaw = wrapf(yaw + steer*dt*1.11,-PI,PI)
+    var frame := Basis(Vector3.UP,yaw)
+    var front := -frame.z
+    var target_xy := Vector3.ZERO if landing else front * drive*(AIR_SPEED if drive >= 0.0 else 8.0)
+    var flat := Vector3(velocity.x,0,velocity.z).move_toward(target_xy,(15.0 if landing else 10.5)*dt)
+    velocity.x = flat.x
+    velocity.z = flat.z
+    var goal_y := 0.0
+    if landing:
+        lift_to = -INF
+        var distance := p.y - (terrain_y+REST_AXLE)
+        if flat.length() < 2.4:
+            goal_y = -clampf(distance*2.7,0.24,4.25)
+        if distance <= 0.11 and flat.length() < 0.7 and gear_tuck <= 0.02:
+            body.global_transform = Transform3D(frame,Vector3(p.x,terrain_y+REST_AXLE,p.z))
+            return 1
+    elif p.y < lift_to-0.10:
+        goal_y = clampf((lift_to-p.y)*2.8,0.4,4.2)
+    else:
+        lift_to = -INF
+        goal_y = lift * (7.4 if lift >= 0.0 else 5.2)
+        var minimum := terrain_y+REST_AXLE+0.88
+        if p.y < minimum+0.38:
+            goal_y = maxf(goal_y,clampf((minimum+0.38-p.y)*3.2,0.0,5.5))
+        if p.y > terrain_y+MAX_HEIGHT-0.5:
+            goal_y = minf(goal_y,0.0)
+    velocity.y = move_toward(velocity.y,goal_y,11.0*dt)
+    var d := velocity*dt
+    var gx := clampf(p.x+d.x,bounds.position.x,bounds.end.x)
+    var gz := clampf(p.z+d.z,bounds.position.y,bounds.end.y)
+    if not is_equal_approx(gx,p.x+d.x): velocity.x = 0.0
+    if not is_equal_approx(gz,p.z+d.z): velocity.z = 0.0
+    d.x = gx-p.x
+    d.z = gz-p.z
+    d.y = maxf(d.y,terrain_y+REST_AXLE-p.y)
+    d.y = minf(d.y,maxf(0.0,terrain_y+MAX_HEIGHT-p.y))
+    body.global_transform = Transform3D(frame,p+_safe_motion(p,d,frame))
+    _animate_attitude(dt,drive,steer,prior_velocity)
+    _animate_thrust(dt,drive,lift)
+    return result
+
+func begin_engine_drop() -> bool:
+    if not active or landing or engine_cut or drop_flare:
+        return false
+    var p := body.global_position
+    terrain_y = _landing_surface_at(p).y
+    if altitude()<DROP_MIN_HEIGHT:
+        return false
+    engine_cut=true
+    drop_flare=false
+    lift_to=-INF
+    height_age=0.0
+    return true
+
+func _animate_thrust(dt: float, drive: float, lift: float) -> void:
+    drawing_time+=dt
+    engine_power=move_toward(engine_power,0.0 if engine_cut else 1.0,dt*(13.0 if engine_cut else 7.5))
+    glow_material.emission_enabled=engine_power>0.015
+    glow_material.emission_energy_multiplier=1.65*engine_power
+    glow_material.albedo_color=Color("#344652").lerp(Color("#61dbf6"),engine_power)
+    var deployment:=smoothstep(0.16,1.1,altitude())
+    for i in thrust_discs.size():
+        thrust_discs[i].visible=engine_power>0.015
+        thrust_discs[i].scale.y=maxf(0.04,(lerpf(0.18,0.77,deployment) + 0.09*sin(drawing_time*18.0+i*1.37) + 0.24*maxf(0.0,lift) + 0.12*absf(drive))*engine_power)
+
+func _step_drop(dt: float) -> int:
+    var p:=body.global_position
+    var prior:=velocity
+    var frame:=Basis(Vector3.UP,yaw)
+    var flat:=Vector3(velocity.x,0,velocity.z)
+    var v_down:=maxf(0.0,-velocity.y)
+    # Use predicted stopping distance, not a fixed height: a faster dive
+    # must light the pods earlier. Reserve room for gear and final creep.
+    var trigger:=maxf(1.74,v_down*v_down/(2.0*FLARE_PROFILE_DECEL)+1.55+v_down*0.095)
+    var surface:=_landing_surface_at(p)
+    var lookahead:=p+flat*minf(0.52,flat.length()/44.0)
+    var forward_level:=_ground(lookahead.x,lookahead.z)
+    terrain_y=surface.y
+    if engine_cut and p.y-maxf(terrain_y,forward_level)-REST_AXLE<=trigger:
+        engine_cut=false
+        drop_flare=true
+        landing=true
+    var gap:=p.y-terrain_y-REST_AXLE
+    if drop_flare:
+        flat=flat.move_toward(Vector3.ZERO,28.0*dt)
+        # Reject ledges/roofs instead of handing them off as a road surface.
+        if gap<2.8 and (surface.y-surface.x>0.50 or terrain_y-course.sample(p.x,p.z)>0.88):
+            engine_cut=false
+            drop_flare=false
+            landing=false
+            velocity=Vector3.ZERO
+            lift_to=maxf(p.y,terrain_y+HOVER_START)
+            height_age=0.0
+            _animate_thrust(dt,0.0,1.0)
+            return 2
+        var braking_speed:=sqrt(2.0*FLARE_PROFILE_DECEL*maxf(0.0,gap-CRAWL_HEIGHT))
+        var slow_speed:=clampf(0.13+gap*1.2,0.13,0.62)
+        var target_y:=-maxf(slow_speed,braking_speed)
+        if flat.length()>0.34 and gap<0.72:
+            target_y=0.0
+        velocity.y=move_toward(velocity.y,target_y,FLARE_DECEL*dt)
+        if gap<=0.035 and flat.length()<0.34 and absf(velocity.y)<0.70 and gear_tuck<=0.025:
+            body.global_transform=Transform3D(frame,Vector3(p.x,terrain_y+REST_AXLE,p.z))
+            return 1
+    else:
+        flat=flat.move_toward(Vector3.ZERO,0.55*dt)
+        velocity.y=maxf(-48.0,velocity.y-FALL_GRAVITY*dt)
+    velocity.x=flat.x
+    velocity.z=flat.z
+    _update_landing_gear(dt)
+    var d:=velocity*dt
+    var gx:=clampf(p.x+d.x,bounds.position.x,bounds.end.x)
+    var gz:=clampf(p.z+d.z,bounds.position.y,bounds.end.y)
+    if absf(gx-p.x-d.x)>0.001: velocity.x=0.0
+    if absf(gz-p.z-d.z)>0.001: velocity.z=0.0
+    d.x=gx-p.x
+    d.z=gz-p.z
+    d.y=minf(d.y,maxf(0.0,terrain_y+MAX_HEIGHT-p.y))
+    d.y=maxf(d.y,-maxf(0.0,gap))
+    body.global_transform=Transform3D(frame,p+_safe_motion(p,d,frame))
+    _animate_attitude(dt,0.0,0.0,prior)
+    _animate_thrust(dt,0.0,0.85 if drop_flare else 0.0)
+    return 0

@@ -1,0 +1,86 @@
+extends SceneTree
+## Phone rendering profile: lighter settings apply only on mobile and keep the game playable.
+const MobileQuality = preload("res://mobile_quality.gd")
+var failures := 0
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(ok: bool, label: String) -> void:
+    print(("PASS " if ok else "FAIL ") + label)
+    failures += int(not ok)
+
+func ticks(n: int) -> void:
+    for i in n:
+        await physics_frame
+
+func _run() -> void:
+    var game: Node3D = load("res://lab.tscn").instantiate()
+    root.add_child(game)
+    current_scene = game
+    await ticks(120)
+    var viewport := root.get_viewport()
+    check(not MobileQuality.wanted() and is_equal_approx(viewport.scaling_3d_scale,1.0) and Engine.max_fps==0,
+        "desktop keeps full 3D resolution and no FPS cap")
+    var sun: DirectionalLight3D = game.find_children("*","DirectionalLight3D",true,false)[0]
+    check(sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS and is_equal_approx(sun.directional_shadow_max_distance,55.0),
+        "desktop keeps the 4-split 55 m sun shadow")
+
+    var changed := MobileQuality.apply(game)
+    check(is_equal_approx(viewport.scaling_3d_scale,MobileQuality.SCALE_3D) and viewport.scaling_3d_mode==Viewport.SCALING_3D_MODE_BILINEAR,
+        "phone renders 3D at 0.7 scale")
+    check(Engine.max_fps==60,"phone caps the frame rate at 60")
+    check(sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS and is_equal_approx(sun.directional_shadow_max_distance,35.0),
+        "phone sun shadow: 2 splits, 35 m")
+    # The sharp near split must hold the van and its trailer at the default orbit zoom
+    # (7.9 m plus half the van, with margin), otherwise their shadows fall into the coarse far split.
+    var farthest_van: float = game.ORBIT_DEFAULT_DISTANCE+2.3+1.5
+    check(sun.directional_shadow_split_1*sun.directional_shadow_max_distance>=farthest_van,
+        "near shadow split covers the van and trailer: %.1f m >= %.1f m" % [sun.directional_shadow_split_1*sun.directional_shadow_max_distance,farthest_van])
+    check(MobileQuality.SHADOW_FILTER==RenderingServer.SHADOW_QUALITY_SOFT_LOW,"phone shadows are filtered, not hard-edged")
+    check(game.lamps.beams.size()>0 and game.lamps.beams.all(func(b: SpotLight3D) -> bool: return not b.shadow_enabled and b.spot_range<=70.0),
+        "headlights cast no shadow and reach 70 m on phones")
+    check(changed>1000,"far props limited: %d" % changed)
+
+    var car_ranged := 0
+    for g: GeometryInstance3D in game.car.find_children("*","GeometryInstance3D",true,false):
+        car_ranged += int(g.visibility_range_end>0.0)
+    check(car_ranged==0,"player's van never fades out")
+    var gate_ranged := 0
+    for gate: Node in game.gate_marks:
+        for g: GeometryInstance3D in gate.find_children("*","GeometryInstance3D",true,false):
+            gate_ranged += int(g.visibility_range_end>0.0)
+    check(game.gate_marks.size()>0 and gate_ranged==0,"time-trial gates stay visible from afar")
+    var effect_ranged := 0
+    for effect: Node in [game.grass_tracks,game.winter,game.mud_fx,game.wet_fx,game.drift_smoke,game.flight,game.grime]:
+        for g: GeometryInstance3D in effect.find_children("*","GeometryInstance3D",true,false):
+            effect_ranged += int(g.visibility_range_end>0.0)
+    check(effect_ranged==0,"tyre tracks, snow ruts, spray and smoke are never range-limited")
+    var huge_ranged := 0
+    var small_casting := 0
+    for g: GeometryInstance3D in game.find_children("*","GeometryInstance3D",true,false):
+        if game.car.is_ancestor_of(g):
+            continue
+        var size := MobileQuality.extent(g)
+        huge_ranged += int(size>=MobileQuality.HUGE and g.visibility_range_end>0.0)
+        small_casting += int(size<MobileQuality.SMALL_PROP and g.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and not MobileQuality.kept_nodes(game).any(func(n: Node) -> bool: return n.is_ancestor_of(g)))
+    check(huge_ranged==0,"terrain, water and MultiMesh sectors keep drawing at any range")
+    check(small_casting==0,"props smaller than 3 m cast no shadow")
+
+    await process_frame
+    check(is_equal_approx(game.chase.far,140.0),"ground camera far plane unchanged")
+    game.flight.start()
+    await ticks(30)
+    await process_frame
+    check(game.flight.active and is_equal_approx(game.chase.far,MobileQuality.FLIGHT_FAR),"flight camera far plane is 300 m on phones")
+    game.flight.stop()
+    game.reset_vehicle()
+    await ticks(120)
+    var begin: Vector3 = game.car.global_position
+    check(game.car.get_wheel_contact_count()==4,"van stands on four wheels")
+    Input.action_press("Throttle")
+    await ticks(360)
+    Input.action_release("Throttle")
+    check(game.car.global_position.distance_to(begin)>2.0,"van still drives with the phone profile")
+    print("MOBILE_QUALITY failures=",failures)
+    quit(1 if failures else 0)

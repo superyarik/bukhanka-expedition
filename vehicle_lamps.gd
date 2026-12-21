@@ -1,0 +1,99 @@
+extends Node3D
+## Glow comes from the original split lens materials; spot lights illuminate the world.
+var beams: Array[SpotLight3D] = []
+var reverse_pool: SpotLight3D
+var tail_pool: SpotLight3D
+var groups := {}
+var last_energy := {}
+var turn := 0.0
+var release_left := 0.0
+var blink_time := 0.0
+
+func setup(body: Node3D) -> void:
+    if is_instance_valid(body):
+        for m in body.find_children("*","MeshInstance3D",true,false):
+            _material_lenses(m as MeshInstance3D)
+    for side in [-1.0,1.0]:
+        var beam := _spot("LongBeam",Vector3(side*0.641,0.633,-2.066),Vector3(-0.070,side*0.025,0),132.0,23.0,Color("#fff6e3"))
+        beam.spot_attenuation = 0.94
+        beam.spot_angle_attenuation = 1.6
+        beam.shadow_enabled = side<0.0
+        beams.append(beam)
+    reverse_pool = _spot("ReverseGroundLight",Vector3(0,0.625,2.13),Vector3(-0.21,PI,0),14.5,50.0,Color("#eaf3ff"))
+    tail_pool = _spot("TailGroundLight",Vector3(0,0.564,2.14),Vector3(-0.38,PI,0),5.6,58.0,Color("#ff2418"))
+
+func _spot(label: String,p: Vector3,r: Vector3,reach: float,cone: float,tint: Color) -> SpotLight3D:
+    var node := SpotLight3D.new()
+    node.name = label
+    node.light_color = tint
+    node.spot_range = reach
+    node.spot_angle = cone
+    node.spot_attenuation = 0.77
+    node.spot_angle_attenuation = 1.2
+    node.shadow_enabled = false
+    add_child(node,true)
+    node.position = p
+    node.rotation = r
+    node.hide()
+    return node
+
+func _material_lenses(m: MeshInstance3D) -> void:
+    for i in m.mesh.get_surface_count():
+        var material := m.get_active_material(i) as StandardMaterial3D
+        if material == null or not material.resource_name.begins_with("vanlamp_"):
+            continue
+        var id := material.resource_name.trim_prefix("vanlamp_").get_slice("__",0)
+        var clone := material.duplicate() as StandardMaterial3D
+        clone.emission_enabled = true
+        clone.emission = Color("#fff9e8") if id=="head" or id=="reverse" else (Color("#ff2919") if id=="tail" else Color("#ff991c"))
+        clone.emission_energy_multiplier = 0.0
+        var collection: Array = groups.get(id,[])
+        collection.append(clone)
+        groups[id] = collection
+        m.set_surface_override_material(i,clone)
+
+func energy(id: String) -> float:
+    return float(last_energy.get(id,0.0))
+
+func _glow(id: String, strength: float) -> void:
+    if is_equal_approx(energy(id),strength):
+        return
+    last_energy[id] = strength
+    for m: StandardMaterial3D in groups.get(id,[]):
+        m.emission_energy_multiplier = strength
+
+func _power(beam: SpotLight3D,strength: float) -> void:
+    beam.visible = strength>0.015
+    if beam.visible:
+        beam.light_energy = strength
+
+func advance(dt: float, night: float, brake: bool, backing: bool, steer: float) -> void:
+    var lit := smoothstep(0.0,0.52,night)
+    var want := signf(steer) if absf(steer)>0.30 else 0.0
+    if night == 0.0:
+        turn = 0.0
+        release_left = 0.0
+    elif want != 0.0:
+        if want!=turn:
+            blink_time = 0.0
+            turn = want
+        release_left = 0.34
+    else:
+        release_left = maxf(0.0,release_left-dt)
+        if release_left==0.0:
+            turn = 0.0
+    blink_time = fposmod(blink_time+dt,0.72)
+    var pulse := lit if blink_time<0.38 else 0.0
+    var left := pulse if turn>0.0 else 0.0
+    var right := pulse if turn<0.0 else 0.0
+    _glow("head",lit*2.9)
+    _glow("tail",lit*(2.85 if brake else 0.62))
+    _glow("reverse",lit*2.03 if backing else 0.0)
+    _glow("corner_l",lit*0.32+left*2.45)
+    _glow("corner_r",lit*0.32+right*2.45)
+    _glow("blinker_l",left*2.45)
+    _glow("blinker_r",right*2.45)
+    for beam in beams:
+        _power(beam,lit*13.5)
+    _power(tail_pool,lit*(1.9 if brake else 0.26))
+    _power(reverse_pool,lit*2.35 if backing else 0.0)
