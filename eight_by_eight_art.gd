@@ -90,31 +90,27 @@ const GIFT_PALETTE := {"red":Color("#d8281f"),"green":Color("#1f8a3c"),"blue":Co
 ## Wrapping colour for a box of each colour, so the ribbon always contrasts.
 const GIFT_RIBBON := {"red":"gold","green":"red","blue":"white","gold":"red","white":"red"}
 
-static func _gift_material(colour: String, cache: Dictionary) -> StandardMaterial3D:
-    if not cache.has(colour):
-        var material := StandardMaterial3D.new()
-        material.albedo_color = GIFT_PALETTE[colour]
-        material.roughness = 0.7
-        cache[colour] = material
-    return cache[colour]
+static func _gift_material(colour: String) -> StandardMaterial3D:
+    var material := StandardMaterial3D.new()
+    material.albedo_color = GIFT_PALETTE[colour]
+    material.roughness = 0.7
+    return material
 
-static func _gift_part(parent: Node3D, label: String, size: Vector3, material: StandardMaterial3D, p: Vector3, tilt := Vector3.ZERO) -> void:
+static func _gift_part(tool: SurfaceTool, size: Vector3, xform: Transform3D) -> void:
     var mesh := BoxMesh.new()
     mesh.size = size
-    mesh.material = material
-    var node := MeshInstance3D.new()
-    node.name = label
-    node.mesh = mesh
-    node.position = p
-    node.rotation = tilt
-    parent.add_child(node,true)
+    tool.append_from(mesh,0,xform)
 
 ## Decoration only (no collision): New Year gifts piled on the flatbed deck. `FlatbedDeck` spans
 ## x -1.05..1.05, z -0.45..2.17 with its top at y=1.119 in skin coordinates.
 static func gifts() -> Node3D:
-    var root := Node3D.new()
+    var root := MeshInstance3D.new()
     root.name = "NewYearGifts"
-    var cache := {}
+    var tools := {}
+    for colour: String in GIFT_PALETTE:
+        var tool := SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        tools[colour] = tool
     var deck_top := 1.119
     # [colour, centre x, centre z, size, layer base y offset]
     var layout := [
@@ -127,22 +123,32 @@ static func gifts() -> Node3D:
         ["white",0.33,0.80,Vector3(0.40,0.28,0.40),0.32],
         ["blue",0.0,1.45,Vector3(0.45,0.28,0.40),0.32],
         ["green",-0.32,0.80,Vector3(0.28,0.25,0.28),0.60]]
+    var sizes: Array[Vector3] = []
     var index := 0
     for g: Array in layout:
         var size: Vector3 = g[3]
-        var box := Node3D.new()
-        box.name = "Gift%d" % index
-        box.position = Vector3(g[1],deck_top+g[4]+size.y*0.5,g[2])
-        box.rotation.y = (index%3-1)*0.12
-        root.add_child(box,true)
+        sizes.append(size)
         var colour: String = g[0]
-        var ribbon := _gift_material(GIFT_RIBBON[colour],cache)
-        _gift_part(box,"Body",size,_gift_material(colour,cache),Vector3.ZERO)
-        _gift_part(box,"RibbonX",Vector3(size.x+0.008,size.y+0.008,0.06),ribbon,Vector3.ZERO)
-        _gift_part(box,"RibbonZ",Vector3(0.06,size.y+0.008,size.z+0.008),ribbon,Vector3.ZERO)
+        var ribbon: String = GIFT_RIBBON[colour]
+        var at := Vector3(g[1],deck_top+g[4]+size.y*0.5,g[2])
+        var turn := Basis(Vector3.UP,(index%3-1)*0.12)
+        var box := Transform3D(turn,at)
+        var body: SurfaceTool = tools[colour]
+        var wrap: SurfaceTool = tools[ribbon]
+        _gift_part(body,size,box)
+        _gift_part(wrap,Vector3(size.x+0.008,size.y+0.008,0.06),box)
+        _gift_part(wrap,Vector3(0.06,size.y+0.008,size.z+0.008),box)
         var top := Vector3(0,size.y*0.5+0.02,0)
-        _gift_part(box,"BowKnot",Vector3(0.05,0.04,0.05),ribbon,top)
-        _gift_part(box,"BowLeft",Vector3(0.12,0.025,0.035),ribbon,top+Vector3(-0.05,0.02,0),Vector3(0,0,0.6))
-        _gift_part(box,"BowRight",Vector3(0.12,0.025,0.035),ribbon,top+Vector3(0.05,0.02,0),Vector3(0,0,-0.6))
+        _gift_part(wrap,Vector3(0.05,0.04,0.05),box*Transform3D(Basis.IDENTITY,top))
+        _gift_part(wrap,Vector3(0.12,0.025,0.035),box*Transform3D(Basis(Vector3.BACK,0.6),top+Vector3(-0.05,0.02,0)))
+        _gift_part(wrap,Vector3(0.12,0.025,0.035),box*Transform3D(Basis(Vector3.BACK,-0.6),top+Vector3(0.05,0.02,0)))
         index += 1
+    # One surface (one draw call) per colour: five in all for the whole pile.
+    var mesh := ArrayMesh.new()
+    for colour: String in GIFT_PALETTE:
+        var tool: SurfaceTool = tools[colour]
+        tool.commit(mesh)
+        mesh.surface_set_material(mesh.get_surface_count()-1,_gift_material(colour))
+    root.mesh = mesh
+    root.set_meta("box_sizes",sizes)
     return root
