@@ -18,6 +18,17 @@ static func body(variant: int) -> Node3D:
 static func wiper_mount(_variant: int) -> Transform3D:
     return Transform3D(Basis.IDENTITY,Vector3(0,0.3,0))
 
+## Tow ball centre in car coordinates. Both shells carry the same rear tow-hook housing on the
+## frame (x +-0.155, y 0.19..0.37, z 2.03..2.26), so the ball sits on a bracket plate that
+## runs back from it: plate top y 0.335, ball bottom just inside the plate.
+static func hitch_point(_variant: int) -> Vector3:
+    return Vector3(0,0.37,2.44)
+
+## Bracket boxes relative to the ball: [centre, size]. The plate overlaps the hook housing at
+## its front end and carries the ball on a short neck.
+static func hitch_bracket() -> Array:
+    return [[Vector3(0,-0.07,-0.12),Vector3(0.16,0.07,0.32)],[Vector3(0,-0.02,0),Vector3(0.05,0.04,0.05)]]
+
 static func wheel() -> Node3D:
     return TYRE.instantiate() as Node3D
 
