@@ -5,8 +5,9 @@ extends SceneTree
 ##    a landscape game the axes are the screen's: x right, y up, z out of the screen toward the player;
 ##  - InputEventRunnable (case SENSOR) negates it: GodotLib.gravity(-v0,-v1,-v2). Android's gravity sensor
 ##    points up (+9.8 on z for a phone flat on its back), so Godot's vector is real gravity, pointing down.
-## Hence: upright phone = (0,-g,0); top edge toward the player turns the screen upward = z goes negative;
-## rotating the phone clockwise seen from the player lets x go positive.
+## Hence: upright phone = (0,-g,0); top edge toward the player turns the screen toward the floor, so the
+## screen normal gets a downward part and z goes positive (away from the player: z negative, flat face up
+## is (0,0,-g)); rotating the phone clockwise seen from the player lets x go positive.
 const TiltControl = preload("res://tilt_control.gd")
 const G := 9.80665
 var fails := 0
@@ -24,9 +25,9 @@ func ticks(n: int) -> void:
 
 ## Phone top edge tilted toward the player by `deg`, in the y-z plane (angle grows toward the player).
 func pitched(g: Vector3, deg: float) -> Vector3:
-    var a := atan2(-g.z,-g.y)+deg_to_rad(deg)
+    var a := atan2(g.z,-g.y)+deg_to_rad(deg)
     var r := Vector2(g.y,g.z).length()
-    return Vector3(g.x,-r*cos(a),-r*sin(a))
+    return Vector3(g.x,-r*cos(a),r*sin(a))
 
 ## Phone turned clockwise like a steering wheel, in the x-y plane.
 func rolled(g: Vector3, deg: float) -> Vector3:
@@ -60,6 +61,18 @@ func _probe() -> void:
     off.calibrate(upright())
     check(off.read(pitched(upright(),20)) == Vector2.ZERO,"disabled reads zero")
 
+    # physical anchors, literal vectors (no helper): sign errors cannot hide behind pitched()/rolled()
+    var d20 := deg_to_rad(20.0)
+    t.calibrate(Vector3(0,-9.8,0))
+    check(t.read(Vector3(0,-9.8*cos(d20),9.8*sin(d20))).y>0.1,"anchor: upright, top edge toward the player (z>0) climbs")
+    check(t.read(Vector3(0,-9.8*cos(d20),-9.8*sin(d20))).y<-0.1,"anchor: upright, top edge away from the player (z<0) descends")
+    check(t.read(Vector3(9.8*sin(d20),-9.8*cos(d20),0)).x>0.1,"anchor: clockwise from upright (x>0) steers right")
+    check(t.read(Vector3(-9.8*sin(d20),-9.8*cos(d20),0)).x<-0.1,"anchor: counter-clockwise (x<0) steers left")
+    var c45 := cos(deg_to_rad(45.0))
+    t.calibrate(Vector3(0,-9.8*c45,-9.8*c45)) # reclined 45 degrees, screen facing up toward the player
+    # more upright by 15 degrees = top edge toward the player: angle from vertical 45 -> 30
+    check(t.read(Vector3(0,-9.8*cos(deg_to_rad(30.0)),-9.8*sin(deg_to_rad(30.0)))).y>0.3,"anchor: reclined 45, 15 degrees more upright climbs")
+    check(t.read(Vector3(0,-9.8*cos(deg_to_rad(60.0)),-9.8*sin(deg_to_rad(60.0)))).y<-0.3,"anchor: reclined 45, 15 degrees flatter descends")
     # arbitrary calibration poses: phone flat-ish, at 60 degrees, upright, rolled, odd mix
     for cal: Vector3 in [Vector3(0,-G,0), pitched(upright(),30), pitched(upright(),60), rolled(pitched(upright(),35),20), Vector3(0.3,-6.0,-7.0), Vector3(-2.0,-8.0,-4.5)]:
         t.calibrate(cal)
@@ -136,7 +149,7 @@ func _probe() -> void:
     var h0 := ride.global_position.y
     await ticks(120)
     var hover := ride.global_position.y-h0
-    fake[0] = pitched(upright(),30)
+    fake[0] = Vector3(0,-G*cos(deg_to_rad(30.0)),G*sin(deg_to_rad(30.0))) # literal: top edge toward the player
     await ticks(150)
     var rise := ride.global_position.y-h0
     check(rise>hover+2.5,"toward the player after calibration climbs without buttons (rise %.2f, hover drift %.2f)" % [rise,hover])
