@@ -7,6 +7,7 @@ const FreeMap = preload("res://free_map.gd")
 const MudSpray = preload("res://mud_spray.gd")
 const WetSpray = preload("res://wheel_wet_spray.gd")
 const CyberFlight = preload("res://cyber_flight.gd")
+const TiltControl = preload("res://tilt_control.gd")
 const DriftSmoke = preload("res://drift_smoke.gd")
 const DriftKit = preload("res://drift_kit.gd")
 const GarageFleet = preload("res://garage_fleet.gd")
@@ -97,10 +98,14 @@ var flight_up_button: TouchScreenButton
 var flight_down_button: TouchScreenButton
 var flight_button_label: Label
 var flight_cut_button: TouchScreenButton
+var tilt_button: TouchScreenButton
+var tilt_button_label: Label
+var tilt := TiltControl.new() # optional phone-tilt flight input
 const FLIGHT_CUT_BUTTON := Rect2(633,315,88,50)
 const FLIGHT_BUTTON := Rect2(665,433,75,48)
 const FLIGHT_UP_BUTTON := Rect2(725,315,65,50)
 const FLIGHT_DOWN_BUTTON := Rect2(795,315,62,50)
+const TILT_BUTTON := Rect2(633,371,100,32)
 var camera_mouse_button := 0
 var camera_reserved: Array[Rect2] = []
 var camera_help: Label
@@ -155,6 +160,8 @@ var flight_far := 560.0 # camera far plane in flight; MobileQuality lowers it on
 func _ready() -> void:
     touch_ui = OS.has_feature("mobile") or "--touch" in OS.get_cmdline_user_args()
     _setup_actions()
+    if touch_ui:
+        tilt.load_setting()
     course = Course.new()
     add_child(course)
     var world_env := WorldEnvironment.new()
@@ -278,7 +285,7 @@ func _setup_actions() -> void:
         "toggle_transmission": [KEY_G], "gear_up": [KEY_X], "gear_down": [KEY_Z],
         "zoom_in": [KEY_EQUAL, KEY_KP_ADD], "zoom_out": [KEY_MINUS, KEY_KP_SUBTRACT],
         "toggle_flight": [KEY_H], "flight_cut_engines": [KEY_Y], "flight_up": [KEY_SPACE], "flight_down": [KEY_SHIFT],
-        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P]
+        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P], "toggle_tilt": []
     }
     for i in STAGES.size():
         bindings["stage_" + str(i)] = [KEY_1+i]
@@ -607,6 +614,11 @@ func _physics_process(dt: float) -> void:
     if Input.is_action_just_pressed("toggle_night"):
         day_night.toggle()
         _notify(("Ночь · фары включены" if lamps.headlights_on else "Ночь · свет выключен (Q)") if day_night.enabled else "День")
+    if touch_ui and Input.is_action_just_pressed("toggle_tilt"):
+        tilt.set_enabled(not tilt.enabled)
+        if tilt.enabled:
+            tilt.calibrate(tilt.gravity_source.call())
+        _notify("Наклон телефона: руль и высота в полёте" if tilt.enabled else "Наклон выключен")
     if Input.is_action_just_pressed("toggle_lights"):
         lamps.set_headlights(not lamps.headlights_on)
         _notify("Свет включён" if lamps.headlights_on else "Свет выключен")
@@ -676,6 +688,7 @@ func _physics_process(dt: float) -> void:
             grass_tracks.cut_paths()
             winter.tracks.cut_paths()
             flight.start()
+            tilt.calibrate(tilt.gravity_source.call())
             _notify(_flight_name(false)+": взлёт")
     if car.eight_by_eight_variant<0 and drift.advance(dt,free_mode and not flight.active,mode,flight.active):
         _notify("Дрифт-пакет разворачивается" if drift.active else "Дрифт-пакет складывается")
@@ -697,6 +710,10 @@ func _physics_process(dt: float) -> void:
         var drive := maxf(Input.get_action_strength("Throttle"),Input.get_action_strength("touch_throttle")) - maxf(Input.get_action_strength("drive_backward"),Input.get_action_strength("touch_brakes"))
         var yaw_stick := Input.get_axis("Steer Right","Steer Left")
         var climb := Input.get_axis("flight_down","flight_up")
+        if tilt.enabled:
+            var lean := tilt.read(tilt.gravity_source.call())
+            yaw_stick = clampf(yaw_stick-lean.x,-1.0,1.0) # tilt: + is right, get_axis("Steer Right","Steer Left"): + is left
+            climb = clampf(climb+lean.y,-1.0,1.0)
         var result := flight.step(dt,drive,yaw_stick,climb)
         if is_instance_valid(plush):
             plush.move_with_cabin(dt,body_art.global_transform)
@@ -1069,9 +1086,11 @@ func _process(dt: float) -> void:
         night_button_label.text = "ДЕНЬ" if day_night.enabled else "НОЧЬ"
         light_button_label.text = "СВЕТ ✓" if lamps.headlights_on else "СВЕТ"
         fog_button_label.text = "ПТФ ✓" if lamps.fog_on else "ПТФ"
+        tilt_button_label.text = "НАКЛОН ✓" if tilt.enabled else "НАКЛОН"
         var panel_open := full_map or (is_instance_valid(finish_panel) and finish_panel.visible)
         light_button.visible = not panel_open
         fog_button.visible = not panel_open
+        tilt_button.visible = not panel_open and free_mode and not taxi.enabled
     _update_audio(dt)
     expires = maxf(0.0,expires-dt)
     message.visible = expires > 0.0
@@ -1574,6 +1593,9 @@ func _make_ui() -> void:
         fog_button = _touch(canvas,"toggle_fog","ПТФ",fog_rect.position,fog_rect.size)
         fog_button_label = fog_button.get_child(1) as Label
         camera_reserved.append(fog_rect.grow(4.0))
+        tilt_button = _touch(canvas,"toggle_tilt","НАКЛОН",TILT_BUTTON.position,TILT_BUTTON.size)
+        tilt_button_label = tilt_button.get_child(1) as Label
+        camera_reserved.append(TILT_BUTTON.grow(4.0))
         garage_button = _touch(canvas,"garage_swap","СМЕНА",GARAGE_BUTTON.position,GARAGE_BUTTON.size)
         garage_button.hide()
         trailer_button = _touch(canvas,"trailer_hitch","СЦЕПКА",TRAILER_BUTTON.position,TRAILER_BUTTON.size)
