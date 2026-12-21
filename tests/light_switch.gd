@@ -66,16 +66,30 @@ func _probe() -> void:
     Input.action_release("Steer Left")
     await ticks(200)
     await key(KEY_L)
+    check(String(game.message.text).contains("свет выключен") and not String(game.message.text).contains("фары включены"),"night notice says the light is off when Q switched it off")
+    if game.touch_ui:
+        check(game.light_button_label.text=="СВЕТ" and game.fog_button_label.text=="ПТФ","touch labels show lights and fog off")
     await ticks(170)
     check(atmosphere.enabled and lamps.beams.all(func(b: SpotLight3D) -> bool: return not b.visible),"at night lights off hides every beam")
     await key(KEY_Q)
     await ticks(10)
+    if game.touch_ui:
+        check(game.light_button_label.text=="СВЕТ ✓" and game.fog_button_label.text=="ПТФ","touch label shows lights on")
     check(lamps.headlights_on and lamps.energy("head")>1.0 and lamps.beams.all(func(b: SpotLight3D) -> bool: return b.visible),"Q again restores head lenses and night beams")
     check(lamps.fog_beams.all(func(b: SpotLight3D) -> bool: return not b.visible) and lamps.energy("fog_front")==0.0,"fog is dark until O")
     await key(KEY_O)
     await ticks(10)
+    if game.touch_ui:
+        check(game.fog_button_label.text=="ПТФ ✓","touch label shows fog on")
     check(lamps.fog_on and lamps.energy("fog_front")>1.0 and lamps.energy("fog_rear")>1.0,"O lights front and rear fog lenses")
     check(lamps.fog_beams.all(func(b: SpotLight3D) -> bool: return b.visible and not b.shadow_enabled and b.spot_range>=27.0),"fog beams show at night, no shadows")
+    # night flight with fog on: the fog beams stay off so the car keeps within the light budget
+    game.flight.start()
+    await ticks(60)
+    check(game.flight.active and atmosphere.enabled and lamps.fog_on and lamps.fog_beams.size()==2 and lamps.fog_beams.all(func(b: SpotLight3D) -> bool: return not b.visible) and lamps.beams.all(func(b: SpotLight3D) -> bool: return b.visible),"night flight with fog on: both fog beams hidden, head beams stay")
+    game.flight.stop()
+    await ticks(30)
+    check(lamps.fog_beams.all(func(b: SpotLight3D) -> bool: return b.visible),"fog beams return after landing")
     await key(KEY_L)
     await ticks(170)
     check(not atmosphere.enabled and lamps.fog_on and lamps.energy("fog_front")>1.0 and lamps.fog_beams.all(func(b: SpotLight3D) -> bool: return not b.visible),"by day fog lenses glow but beams are hidden")
@@ -105,4 +119,28 @@ func _probe() -> void:
                     overlap = true
                     print("overlap ",name," with ",other.name)
         check(not overlap,"new touch buttons overlap no other button")
+        # the vehicle is drawn in the middle of the screen: no light button may cover it (960x540 UI space)
+        var vehicle_zone := Rect2(380,180,200,220)
+        var clear := true
+        for name in ["toggle_lights","toggle_fog"]:
+            var b: TouchScreenButton = actions[name]
+            var r := Rect2(b.position-b.shape.size*0.5,b.shape.size)
+            if r.intersects(vehicle_zone):
+                clear = false
+                print("button over the vehicle zone: ",name," ",r)
+        check(clear,"light and fog buttons lie outside the central vehicle region")
+        var reserved := 0
+        for name in ["toggle_lights","toggle_fog"]:
+            var b: TouchScreenButton = actions[name]
+            var r := Rect2(b.position-b.shape.size*0.5,b.shape.size)
+            reserved += int(game.camera_reserved.any(func(c: Rect2) -> bool: return c.encloses(r)))
+        check(reserved==2,"both buttons stay in camera_reserved")
+        game.full_map = true
+        await ticks(5)
+        check(not actions["toggle_lights"].visible and not actions["toggle_fog"].visible,"light buttons hide under the full map")
+        game.full_map = false
+        game.finish_panel.show()
+        await ticks(5)
+        check(not actions["toggle_lights"].visible and not actions["toggle_fog"].visible,"light buttons hide under the finish panel")
+        game.finish_panel.hide()
     quit(int(fails!=0))

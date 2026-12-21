@@ -99,6 +99,22 @@ func configured_for(p: Dictionary, art: Node3D) -> bool:
     return flight.art==art and same_points(pod_points(),p.pods) and flight.sweep.size.is_equal_approx(p.sweep) \
         and is_equal_approx(flight.tuck_side,p.tuck_side) and is_equal_approx(flight.tuck_lift,p.tuck_lift)
 
+## Fog lenses are children of the skin at the mounted offsets, and their world position matches
+## the skin transform applied to that offset (so they bank with the body).
+func fog_lenses_follow(art: Node3D) -> bool:
+    var lamps = game.lamps
+    var lenses: Array = lamps.fog_front_lenses+[lamps.fog_rear_lens]
+    var want: Array = EightArt.lamp_mounts(car.eight_by_eight_variant).fog+[EightArt.lamp_mounts(car.eight_by_eight_variant).fog_rear]
+    if art.rotation.is_zero_approx():
+        return false
+    for i in lenses.size():
+        var lens: Node3D = lenses[i]
+        if lens.get_parent()!=art or lens.position.distance_to(want[i])>0.001:
+            return false
+        if lens.global_position.distance_to(art.global_transform*want[i])>0.001:
+            return false
+    return true
+
 func fly_eight(variant: int) -> void:
     var tag := "v%d: " % variant
     var p := profile(variant)
@@ -124,8 +140,12 @@ func fly_eight(variant: int) -> void:
     # A short hop forward, then H lands on new ground.
     await hold("Throttle",90)
     await ticks(30)
+    Input.action_press("Steer Left")
+    await ticks(90)
     var tilted := is_instance_valid(art) and not art.rotation.is_zero_approx()
     check(tilted,tag+"the 8×8 skin banks with the flight attitude")
+    check(fog_lenses_follow(art),tag+"fog lenses keep their offsets relative to the banked skin")
+    Input.action_release("Steer Left")
     await press("toggle_flight")
     check(flight.landing,tag+"H starts the automatic landing")
     await ticks(720)
@@ -261,6 +281,11 @@ func _probe() -> void:
     Input.action_release("flight_up")
     Input.action_release("Throttle")
     check(car.global_position.z>z0+11.0 and car.global_position.y>h0+6.0,"stock van flies forward and climbs")
+    Input.action_press("Steer Left")
+    await ticks(60)
+    check(fog_lenses_follow(game.body_art),"stock van: fog lenses keep their offsets relative to the banked skin")
+    Input.action_release("Steer Left")
+    await ticks(60)
     await press("toggle_flight")
     await ticks(760)
     check(not flight.active and car.get_wheel_contact_count()==4 and not flight.fx.visible,"stock van lands on four wheels")
