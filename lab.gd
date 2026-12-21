@@ -1004,6 +1004,8 @@ func _process(dt: float) -> void:
     garage.update_modes(1.0 if car.eight_by_eight_variant>=0 else flight.gear_tuck,drift.blend)
     var signal_turn := Input.get_axis("Steer Right","Steer Left") if not flight.active else 0.0
     lamps.advance(dt,day_night.blend, not flight.active and (car.brake_input>0.11 or car.handbrake_input>0.15),not flight.active and car.current_gear<0,signal_turn)
+    if is_instance_valid(trailer_rig.attached):
+        trailer_rig.trailer_lamps[trailer_rig.attached].mirror(lamps)
     flight.sync_engine_spill(day_night.blend)
     drift_smoke.sample(car,drift.active and drift.blend>0.25 and not flight.active)
     if flight.active:

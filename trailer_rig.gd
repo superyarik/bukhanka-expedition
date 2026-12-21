@@ -3,6 +3,7 @@ extends Node3D
 ## sideways motion at the axle, so reversing really bends the combination.
 const Layout = preload("res://trailer_layout.gd")
 const Art = preload("res://trailer_art.gd")
+const TrailerLamps = preload("res://trailer_lamps.gd")
 const TITLES := ["Мотоцикл","Кросскарт","Лодка","Спорткар"]
 const LENGTHS := Art.HITCH
 const MASSES := [350.0,650.0,490.0,1740.0]
@@ -20,6 +21,7 @@ var trailers: Array[RigidBody3D] = []
 var joint: Generic6DOFJoint3D
 var tyre_hubs: Dictionary = {}
 var legs: Dictionary = {}
+var trailer_lamps: Dictionary = {}
 var tow_bar: Node3D
 
 func setup(van: Vehicle, course: Node3D) -> void:
@@ -174,6 +176,7 @@ func detach() -> void:
     attached.angular_velocity = Vector3.ZERO
     var leg: Node3D = legs[attached]
     leg.show()
+    trailer_lamps[attached].darken()
     attached = null
 
 func _physics_process(dt: float) -> void:
@@ -246,6 +249,7 @@ func _spawn(kind: int, location: Vector3) -> void:
     body.set_meta("kind",kind)
     add_child(body)
     Art.build(body,kind)
+    trailer_lamps[body] = TrailerLamps.attach(body)
     var collision := CollisionShape3D.new()
     var shape := BoxShape3D.new()
     shape.size = Vector3(2.12,0.54,2.50 if kind==0 else 3.32)
