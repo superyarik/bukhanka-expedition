@@ -28,6 +28,17 @@ const BEST_PATH := "user://expedition-best-v2.cfg"
 const STOCK_FINAL := 4.625
 const LOW_RANGE := 1.94
 const YAW_LIMIT := 0.75
+const AUTO_UP_LIGHT := 2500.0 # automatic upshift rpm by throttle: light, normal, full
+const AUTO_UP_NORMAL := 3250.0
+const AUTO_UP_FULL := 3900.0
+const AUTO_DOWN_FACTOR := 0.48 # downshift rpm as a share of the upshift rpm (hysteresis)
+const AUTO_DOWN_GAP := 120.0 # rpm the next gear must stay above the downshift point
+const AUTO_DOWN_CEILING := 0.94 # never downshift into more than this share of max_rpm
+const AUTO_SHIFT_PAUSE := 0.75
+const AUTO_SLIP_LIMIT := 0.9 # drive_slip_ratio above this blocks upshifts
+const AUTO_FORCE_MARGIN := 1.15
+const AUTO_DRIVETRAIN_EFFICIENCY := 0.9
+const AUTO_ROLLING := 0.03
 const STAGES = Course.STAGES
 const MODE_NAMES := ["2H", "4H", "4L", "4L+БЛОК"]
 const DEFAULT_TRANSFER_MODE := 1 # 4H: both axles, high range, no diff lock
@@ -41,6 +52,7 @@ var info: Label
 var message: Label
 var expires := 0.0
 var reverse := false
+var shift_cooldown := 0.0
 const ORBIT_MODE := 3
 const DRIVER_MODE := 4
 const REAR_CABIN_MODE := 5
@@ -545,6 +557,7 @@ func _teleport(pos: Vector3, yaw: float, snap_camera := true) -> void:
     car.steering_amount = 0
     car.steering_input = 0
     gear_forward = 1
+    shift_cooldown = 0.0
     reverse = false
     for wheel: Wheel in car.wheel_array:
         wheel.spin = 0.0
@@ -775,7 +788,7 @@ func _physics_process(dt: float) -> void:
         _cycle_camera()
     if Input.is_action_just_pressed("mute_engine"):
         audio_on = not audio_on
-    _update_transmission()
+    _update_transmission(dt)
     _ford_drag()
     var steering_limit := lerpf(1.0,0.58,smoothstep(4.0,12.0,car.linear_velocity.length()))
     var steering_intent := Input.get_axis("Steer Right","Steer Left")
@@ -1042,7 +1055,57 @@ func _manual_shift(delta: int) -> void:
     reverse = false
     gear_forward = next
 
-func _update_transmission() -> void:
+## Upshift rpm on the next gear's window by throttle: light 2500, normal 3250, full 3900.
+func _upshift_rpm(throttle: float) -> float:
+    var t := clampf(throttle,0.0,1.0)
+    if t <= 0.3:
+        return AUTO_UP_LIGHT
+    if t <= 0.6:
+        return lerpf(AUTO_UP_LIGHT,AUTO_UP_NORMAL,(t-0.3)/0.3)
+    return lerpf(AUTO_UP_NORMAL,AUTO_UP_FULL,(t-0.6)/0.4)
+
+## Drive force at the wheels in the given gear at full throttle, for the rpm that gear would run.
+func _drive_force(gear: int, wheel_rpm: float) -> float:
+    var ratio := car.get_gear_ratio(gear)
+    return car.get_torque_at_rpm(wheel_rpm*ratio)*ratio*AUTO_DRIVETRAIN_EFFICIENCY/maxf(car.average_drive_wheel_radius,0.10)
+
+## Resistance the engine must beat to hold speed: slope, rolling, and a trailer if one is hitched.
+func _climb_resistance() -> float:
+    var load := car.mass
+    if is_instance_valid(trailer_rig) and is_instance_valid(trailer_rig.attached):
+        load += trailer_rig.attached.mass
+    var slope := clampf((-car.global_basis.z).y,-0.5,0.5)
+    return load*9.81*(slope+AUTO_ROLLING)
+
+## Rpm-aware automatic gearbox for the ordinary 4x4 (all driving modes, 4L included).
+func _auto_shift(dt: float) -> void:
+    shift_cooldown = maxf(0.0,shift_cooldown-dt)
+    if gear_forward < 1:
+        gear_forward = 1
+    var forward_speed := maxf(car.linear_velocity.dot(-car.global_basis.z),0.0)
+    var wheel_rpm := forward_speed/maxf(car.average_drive_wheel_radius,0.10)*60.0/TAU
+    var throttle := car.throttle_input
+    var up_rpm := _upshift_rpm(throttle)
+    var down_rpm := up_rpm*AUTO_DOWN_FACTOR
+    var top := car.gear_ratios.size()
+    var rpm_now := wheel_rpm*car.get_gear_ratio(gear_forward)
+    if shift_cooldown > 0.0:
+        return
+    if gear_forward < top and rpm_now >= up_rpm:
+        var rpm_next := wheel_rpm*car.get_gear_ratio(gear_forward+1)
+        # Wheelspin shows in the slip ratio, not in the road speed this uses; stale
+        # readings (neutral, 8x8) are zeroed in the vehicle.
+        var slipping := car.drive_slip_ratio > AUTO_SLIP_LIMIT
+        var holds_speed := _drive_force(gear_forward+1,wheel_rpm) >= _climb_resistance()*AUTO_FORCE_MARGIN
+        if rpm_next >= down_rpm+AUTO_DOWN_GAP and not slipping and holds_speed:
+            gear_forward += 1
+            shift_cooldown = AUTO_SHIFT_PAUSE
+    elif gear_forward > 1 and rpm_now < down_rpm:
+        if wheel_rpm*car.get_gear_ratio(gear_forward-1) < car.max_rpm*AUTO_DOWN_CEILING:
+            gear_forward -= 1
+            shift_cooldown = AUTO_SHIFT_PAUSE
+
+func _update_transmission(dt: float) -> void:
     if Input.is_action_just_pressed("toggle_transmission"):
         manual_transmission = not manual_transmission
         if not manual_transmission:
@@ -1054,8 +1117,10 @@ func _update_transmission() -> void:
         var down := int(Input.is_action_just_pressed("gear_down"))
         if up != down:
             _manual_shift(up-down)
+    elif drift.blend < 0.48 and car.eight_by_eight_variant < 0:
+        _auto_shift(dt)
     elif mode >= 2 and drift.blend < 0.48:
-        gear_forward = 1
+        gear_forward = 1 # 8x8 only: it reads current_gear just as a direction sign
     else:
         var speed := car.linear_velocity.length()
         var thresholds := [lerpf(6.8,8.9,drift.blend),lerpf(11.4,14.4,drift.blend),lerpf(16.3,19.5,drift.blend),lerpf(21.7,25.4,drift.blend)]

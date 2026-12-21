@@ -827,6 +827,7 @@ func _physics_process(delta : float) -> void:
 	process_drag()
 	process_braking(delta)
 	if eight_by_eight_variant >= 0:
+		_clear_drive_slip()
 		process_throttle(delta)
 		_drive_eight(delta)
 		process_forces(delta)
@@ -979,6 +980,7 @@ func process_motor(delta : float) -> void:
 
 func process_clutch(delta : float):
 	if current_gear == 0:
+		_clear_drive_slip()
 		return
 	
 	## Formula to calculate the forces needed to keep the drivetrain and motor closely coupled
@@ -1023,6 +1025,13 @@ func process_clutch(delta : float):
 		new_rpm = max_rpm * 1.1
 	
 	motor_rpm = new_rpm
+
+## Neutral and the 8x8 skip the clutch and slip code; zero their readings so a gearbox
+## never acts on stale values.
+func _clear_drive_slip() -> void:
+	tcs_cut = 0.0
+	tcs_active = false
+	drive_slip_ratio = 0.0
 
 ## Updates drive_slip_ratio and returns the largest amount by which a drive wheel exceeds
 ## its surface threshold. Direction follows the selected gear, so reverse works too.
