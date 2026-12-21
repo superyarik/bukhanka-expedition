@@ -31,7 +31,9 @@ const YAW_LIMIT := 0.75
 const AUTO_UP_LIGHT := 2500.0 # automatic upshift rpm by throttle: light, normal, full
 const AUTO_UP_NORMAL := 3250.0
 const AUTO_UP_FULL := 3900.0
-const AUTO_DOWN_FACTOR := 0.48 # downshift rpm as a share of the upshift rpm (hysteresis)
+const AUTO_DOWN_LIGHT := 1100.0 # downshift rpm, gas released / pressed
+const AUTO_DOWN_FULL := 1250.0
+const AUTO_STOP_SPEED := 1.0 # m/s: below this the box drops straight to first
 const AUTO_DOWN_GAP := 120.0 # rpm the next gear must stay above the downshift point
 const AUTO_DOWN_CEILING := 0.94 # never downshift into more than this share of max_rpm
 const AUTO_SHIFT_PAUSE := 0.75
@@ -1084,12 +1086,20 @@ func _auto_shift(dt: float) -> void:
         gear_forward = 1
     var forward_speed := maxf(car.linear_velocity.dot(-car.global_basis.z),0.0)
     var wheel_rpm := forward_speed/maxf(car.average_drive_wheel_radius,0.10)*60.0/TAU
-    var throttle := car.throttle_input
+    # This frame's pedal, not car.throttle_input (that is written later in the frame).
+    var brake := maxf(Input.get_action_strength("Brakes"),Input.get_action_strength("touch_brakes"))
+    var throttle := maxf(maxf(Input.get_action_strength("Throttle"),Input.get_action_strength("drive_backward")),Input.get_action_strength("touch_throttle"))*(1.0-brake)
     var up_rpm := _upshift_rpm(throttle)
-    var down_rpm := up_rpm*AUTO_DOWN_FACTOR
+    # Nearly independent of the pedal: keyboard and touch gas is on/off, and a release upshift
+    # (2500) lands at 1360 rpm in 1->2, which must stay above the pressed-gas downshift point.
+    var down_rpm := lerpf(AUTO_DOWN_LIGHT,AUTO_DOWN_FULL,throttle)
     var top := car.gear_ratios.size()
     var rpm_now := wheel_rpm*car.get_gear_ratio(gear_forward)
     if shift_cooldown > 0.0:
+        return
+    if gear_forward > 1 and forward_speed < AUTO_STOP_SPEED:
+        gear_forward = 1 # stopped dead: one shift straight to first, not a step per pause
+        shift_cooldown = AUTO_SHIFT_PAUSE
         return
     if gear_forward < top and rpm_now >= up_rpm:
         var rpm_next := wheel_rpm*car.get_gear_ratio(gear_forward+1)
