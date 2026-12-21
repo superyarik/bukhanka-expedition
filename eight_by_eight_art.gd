@@ -7,7 +7,10 @@ const CAB := preload("res://art/bukhanka_8x8_cab.glb")
 const TYRE := preload("res://art/bukhanka_8x8_wheel.glb")
 
 static func body(variant: int) -> Node3D:
-    return (CAB if variant==1 else VAN).instantiate() as Node3D
+    var skin := (CAB if variant==1 else VAN).instantiate() as Node3D
+    if variant==1:
+        skin.add_child(gifts(),true)
+    return skin
 
 static func wheel() -> Node3D:
     return TYRE.instantiate() as Node3D
@@ -82,3 +85,64 @@ static func add_lenses(skin: Node3D, variant: int) -> Array:
             _piece(skin,"ReverseLens",box,white,white_pos,Vector3.ZERO)
             pairs.append([white,"reverse"])
     return pairs
+
+const GIFT_PALETTE := {"red":Color("#d8281f"),"green":Color("#1f8a3c"),"blue":Color("#2860c8"),"gold":Color("#e6b422"),"white":Color("#f2f2ec")}
+## Wrapping colour for a box of each colour, so the ribbon always contrasts.
+const GIFT_RIBBON := {"red":"gold","green":"red","blue":"white","gold":"red","white":"red"}
+
+static func _gift_material(colour: String, cache: Dictionary) -> StandardMaterial3D:
+    if not cache.has(colour):
+        var material := StandardMaterial3D.new()
+        material.albedo_color = GIFT_PALETTE[colour]
+        material.roughness = 0.7
+        cache[colour] = material
+    return cache[colour]
+
+static func _gift_part(parent: Node3D, label: String, size: Vector3, material: StandardMaterial3D, p: Vector3, tilt := Vector3.ZERO) -> void:
+    var mesh := BoxMesh.new()
+    mesh.size = size
+    mesh.material = material
+    var node := MeshInstance3D.new()
+    node.name = label
+    node.mesh = mesh
+    node.position = p
+    node.rotation = tilt
+    parent.add_child(node,true)
+
+## Decoration only (no collision): New Year gifts piled on the flatbed deck. `FlatbedDeck` spans
+## x -1.05..1.05, z -0.45..2.17 with its top at y=1.119 in skin coordinates.
+static func gifts() -> Node3D:
+    var root := Node3D.new()
+    root.name = "NewYearGifts"
+    var cache := {}
+    var deck_top := 1.119
+    # [colour, centre x, centre z, size, layer base y offset]
+    var layout := [
+        ["red",-0.65,0.80,Vector3(0.55,0.32,0.50),0.0],
+        ["green",0.0,0.80,Vector3(0.50,0.32,0.50),0.0],
+        ["blue",0.65,0.80,Vector3(0.55,0.32,0.50),0.0],
+        ["white",-0.40,1.45,Vector3(0.50,0.32,0.50),0.0],
+        ["gold",0.40,1.45,Vector3(0.50,0.32,0.50),0.0],
+        ["gold",-0.32,0.80,Vector3(0.45,0.28,0.40),0.32],
+        ["white",0.33,0.80,Vector3(0.40,0.28,0.40),0.32],
+        ["blue",0.0,1.45,Vector3(0.45,0.28,0.40),0.32],
+        ["green",-0.32,0.80,Vector3(0.28,0.25,0.28),0.60]]
+    var index := 0
+    for g: Array in layout:
+        var size: Vector3 = g[3]
+        var box := Node3D.new()
+        box.name = "Gift%d" % index
+        box.position = Vector3(g[1],deck_top+g[4]+size.y*0.5,g[2])
+        box.rotation.y = (index%3-1)*0.12
+        root.add_child(box,true)
+        var colour: String = g[0]
+        var ribbon := _gift_material(GIFT_RIBBON[colour],cache)
+        _gift_part(box,"Body",size,_gift_material(colour,cache),Vector3.ZERO)
+        _gift_part(box,"RibbonX",Vector3(size.x+0.008,size.y+0.008,0.06),ribbon,Vector3.ZERO)
+        _gift_part(box,"RibbonZ",Vector3(0.06,size.y+0.008,size.z+0.008),ribbon,Vector3.ZERO)
+        var top := Vector3(0,size.y*0.5+0.02,0)
+        _gift_part(box,"BowKnot",Vector3(0.05,0.04,0.05),ribbon,top)
+        _gift_part(box,"BowLeft",Vector3(0.12,0.025,0.035),ribbon,top+Vector3(-0.05,0.02,0),Vector3(0,0,0.6))
+        _gift_part(box,"BowRight",Vector3(0.12,0.025,0.035),ribbon,top+Vector3(0.05,0.02,0),Vector3(0,0,-0.6))
+        index += 1
+    return root
