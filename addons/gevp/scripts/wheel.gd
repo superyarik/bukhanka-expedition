@@ -81,14 +81,22 @@ var beam_axle := 0.0
 
 var vehicle : Vehicle
 
+## Accumulated visual spin in radians, kept in -PI..PI. Kept here instead of in
+## wheel_node.rotation.x: writing wheel_node.transform from outside makes Godot rebuild the Euler
+## angles from the basis, and in ZXY order that can turn the X angle into (x, PI, PI), which
+## made the accumulated spin run backwards.
+var spin_angle := 0.0
+
 func _process(delta : float) -> void:
 	if wheel_node:
 		wheel_node.position.y = minf(0.0, -spring_current_length)
+		var z := 0.0
 		if not is_zero_approx(beam_axle):
 			var wheel_lookat_vector := (opposite_wheel.transform * opposite_wheel.wheel_node.position) - (transform * wheel_node.position)
-			wheel_node.rotation.z = wheel_lookat_vector.angle_to(Vector3.RIGHT * beam_axle) * signf(wheel_lookat_vector.y * beam_axle)
-		wheel_node.rotation.x -= (wrapf(spin * delta, 0, TAU))
-		
+			z = wheel_lookat_vector.angle_to(Vector3.RIGHT * beam_axle) * signf(wheel_lookat_vector.y * beam_axle)
+		spin_angle = wrapf(spin_angle - spin * delta, -PI, PI)
+		wheel_node.rotation = Vector3(spin_angle, 0.0, z)
+
 func initialize() -> void:
 	wheel_node.rotation_order = EULER_ORDER_ZXY
 	wheel_moment = 0.5 * wheel_mass * pow(tire_radius, 2)
