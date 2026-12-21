@@ -13,19 +13,27 @@ extends RefCounted
 ##
 ## The current gravity is split into a rotation about the screen's x axis (pitch) and then one about
 ## the screen normal (roll) relative to the calibration vector, so any calibration pose works.
-## Limit: past the point where the screen faces straight up the pitch branch is ambiguous (z alone
-## cannot tell them apart); there pitch folds back instead of growing, which is harmless for flight.
-## Gravity cannot sense rotation about itself: with a phone lying flat, roll reads 0.
+## The current z alone gives two pitch angles: one with the top edge still above the bottom edge,
+## one with the phone tilted past flat. The one that needs the smaller roll to reach the current
+## gravity is the real one; this keeps "away" descending when the phone is held reclined or flat.
+## Calibrated nearly flat (on the lap, on a table, lying down), turning about the vertical cannot be
+## sensed at all, so there pitch is the plain tilt in the y-z plane and steering is the right edge
+## dipping (x > 0), like tilting a tray.
+## No valid reading at calibration (sensor still starting or missing): the first valid reading in
+## `read()` becomes neutral.
 
 const DEAD_ZONE := 4.0
 const FULL_TILT := 25.0
 ## Below this share of gravity in the x-y plane the phone is nearly flat and roll is unreadable.
 const FLAT_LIMIT := 0.15
+## Below this share of gravity in the x-y plane both pitch candidates need the same roll.
+const BRANCH_LIMIT := 0.02
 
 var enabled := false
 var gravity_source: Callable = Input.get_gravity
 var path := "user://settings.cfg"
 var _cal := Vector3(0,-1,0)
+var _calibrated := false
 
 func load_setting(from := "user://settings.cfg") -> void:
     path = from
@@ -39,14 +47,25 @@ func set_enabled(on: bool) -> void:
     cfg.set_value("flight","tilt",on)
     cfg.save(path)
 
+## The pose now is neutral. Without a valid reading the next valid one in `read()` is used instead
+## of keeping an old pose.
 func calibrate(gravity: Vector3) -> void:
-    if gravity.length() >= 1.0:
+    _calibrated = gravity.length() >= 1.0
+    if _calibrated:
         _cal = gravity
+
+func is_calibrated() -> bool:
+    return _calibrated
 
 ## x: steering (+ right), y: climb (+ up), both -1..1.
 func read(gravity: Vector3) -> Vector2:
-    if not enabled or gravity.length() < 1.0 or _cal.length() < 1.0:
+    if not enabled or gravity.length() < 1.0:
         return Vector2.ZERO
+    if not _calibrated:
+        calibrate(gravity)
+        return Vector2.ZERO
+    if Vector2(_cal.x,_cal.y).length() < FLAT_LIMIT*_cal.length():
+        return _read_flat(gravity)
     # pitch: rotation about x keeps g.x and the length of (y,z); find the angle that gives the current z
     var rho := Vector2(_cal.y,_cal.z).length()
     var a0 := atan2(_cal.z,-_cal.y)
@@ -56,19 +75,27 @@ func read(gravity: Vector3) -> Vector2:
         var s := clampf(gravity.z/rho,-1.0,1.0)
         var first := wrapf(asin(s)-a0,-PI,PI)
         var second := wrapf(PI-asin(s)-a0,-PI,PI)
-        # z alone has two solutions; roll keeps the length of (x,y), so that picks the right one
-        var want := Vector2(gravity.x,gravity.y).length()
-        var err_first := absf(Vector2(_cal.x,-rho*cos(a0+first)).length()-want)
-        var err_second := absf(Vector2(_cal.x,-rho*cos(a0+second)).length()-want)
-        if absf(err_first-err_second) < 0.05*gravity.length():
+        # Both give the same z and the same length of (x,y); they differ in which side of the x axis
+        # the (x,y) part ends up. Take the one the smaller roll turns into the current gravity.
+        var now := Vector2(gravity.x,gravity.y)
+        if now.length() < BRANCH_LIMIT*gravity.length():
             pitch = first if absf(first) <= absf(second) else second
         else:
-            pitch = first if err_first < err_second else second
+            var turn_first := absf(Vector2(_cal.x,-rho*cos(a0+first)).angle_to(now))
+            var turn_second := absf(Vector2(_cal.x,-rho*cos(a0+second)).angle_to(now))
+            pitch = first if turn_first <= turn_second else second
         after = Vector3(_cal.x,-rho*cos(a0+pitch),rho*sin(a0+pitch))
     var roll := 0.0
     var flat_after := Vector2(after.x,after.y).length()
     if flat_after > FLAT_LIMIT*_cal.length() and Vector2(gravity.x,gravity.y).length() > FLAT_LIMIT*gravity.length():
         roll = wrapf(atan2(gravity.x,-gravity.y)-atan2(after.x,-after.y),-PI,PI)
+    return Vector2(_axis(rad_to_deg(roll)),_axis(rad_to_deg(pitch)))
+
+## Calibrated nearly flat: pitch is the change of the tilt in the y-z plane, steering the change of
+## the right edge's dip.
+func _read_flat(gravity: Vector3) -> Vector2:
+    var pitch := wrapf(atan2(gravity.z,-gravity.y)-atan2(_cal.z,-_cal.y),-PI,PI)
+    var roll := asin(clampf(gravity.x/gravity.length(),-1.0,1.0))-asin(clampf(_cal.x/_cal.length(),-1.0,1.0))
     return Vector2(_axis(rad_to_deg(roll)),_axis(rad_to_deg(pitch)))
 
 static func _axis(deg: float) -> float:

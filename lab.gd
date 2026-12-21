@@ -105,7 +105,10 @@ const FLIGHT_CUT_BUTTON := Rect2(633,315,88,50)
 const FLIGHT_BUTTON := Rect2(665,433,75,48)
 const FLIGHT_UP_BUTTON := Rect2(725,315,65,50)
 const FLIGHT_DOWN_BUTTON := Rect2(795,315,62,50)
-const TILT_BUTTON := Rect2(633,371,100,32)
+## Left column above СВЕТ: 16+ px from every button, well away from the flight cluster on the right.
+const TILT_BUTTON := Rect2(23,312,100,32)
+## No gravity reading (no sensor, or it is not running): tilt stays neutral until one arrives.
+const TILT_NO_SENSOR := "Датчик наклона недоступен"
 var camera_mouse_button := 0
 var camera_reserved: Array[Rect2] = []
 var camera_help: Label
@@ -618,7 +621,9 @@ func _physics_process(dt: float) -> void:
         tilt.set_enabled(not tilt.enabled)
         if tilt.enabled:
             tilt.calibrate(tilt.gravity_source.call())
-        _notify("Наклон телефона: руль и высота в полёте" if tilt.enabled else "Наклон выключен")
+            _notify("Наклон телефона: руль и высота в полёте" if tilt.is_calibrated() else TILT_NO_SENSOR)
+        else:
+            _notify("Наклон выключен")
     if Input.is_action_just_pressed("toggle_lights"):
         lamps.set_headlights(not lamps.headlights_on)
         _notify("Свет включён" if lamps.headlights_on else "Свет выключен")
@@ -689,7 +694,7 @@ func _physics_process(dt: float) -> void:
             winter.tracks.cut_paths()
             flight.start()
             tilt.calibrate(tilt.gravity_source.call())
-            _notify(_flight_name(false)+": взлёт")
+            _notify(_flight_name(false)+": взлёт"+(" · "+TILT_NO_SENSOR if tilt.enabled and not tilt.is_calibrated() else ""))
     if car.eight_by_eight_variant<0 and drift.advance(dt,free_mode and not flight.active,mode,flight.active):
         _notify("Дрифт-пакет разворачивается" if drift.active else "Дрифт-пакет складывается")
     _discover(dt)
