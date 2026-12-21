@@ -67,13 +67,13 @@ func _power(beam: SpotLight3D,strength: float) -> void:
     if beam.visible:
         beam.light_energy = strength
 
+## Lenses work day and night, like a real car driving with dipped beams on: head and
+## running lights, stop, reversing and turn signals. Only the light-casting beams and
+## ground pools follow `night`; in sunlight they would be invisible and cost a pass.
 func advance(dt: float, night: float, brake: bool, backing: bool, steer: float) -> void:
     var lit := smoothstep(0.0,0.52,night)
     var want := signf(steer) if absf(steer)>0.30 else 0.0
-    if night == 0.0:
-        turn = 0.0
-        release_left = 0.0
-    elif want != 0.0:
+    if want != 0.0:
         if want!=turn:
             blink_time = 0.0
             turn = want
@@ -83,14 +83,14 @@ func advance(dt: float, night: float, brake: bool, backing: bool, steer: float) 
         if release_left==0.0:
             turn = 0.0
     blink_time = fposmod(blink_time+dt,0.72)
-    var pulse := lit if blink_time<0.38 else 0.0
+    var pulse := 1.0 if blink_time<0.38 else 0.0
     var left := pulse if turn>0.0 else 0.0
     var right := pulse if turn<0.0 else 0.0
-    _glow("head",lit*2.9)
-    _glow("tail",lit*(2.85 if brake else 0.62))
-    _glow("reverse",lit*2.03 if backing else 0.0)
-    _glow("corner_l",lit*0.32+left*2.45)
-    _glow("corner_r",lit*0.32+right*2.45)
+    _glow("head",2.9)
+    _glow("tail",2.85 if brake else 0.62)
+    _glow("reverse",2.03 if backing else 0.0)
+    _glow("corner_l",0.32+left*2.45)
+    _glow("corner_r",0.32+right*2.45)
     _glow("blinker_l",left*2.45)
     _glow("blinker_r",right*2.45)
     for beam in beams:

@@ -37,7 +37,7 @@ func _probe() -> void:
         return
     var atmosphere := game.get_node("DayNight")
     await ticks(30)
-    check(not atmosphere.enabled and not lamps.beams[0].visible,"normal daylight starts with headlights off")
+    check(not atmosphere.enabled and not lamps.beams[0].visible,"normal daylight starts without light-casting beams")
     var day_ambient: float = atmosphere.env.ambient_light_energy
     await key(KEY_L)
     await ticks(165)
@@ -84,7 +84,7 @@ func _probe() -> void:
     check(game.winter.enabled and atmosphere.enabled and lamps.beams[0].visible and atmosphere.env.ambient_light_energy < day_ambient*0.50,"blizzard and night coexist without blowing out lighting")
     await key(KEY_L)
     await ticks(170)
-    check(not atmosphere.enabled and game.winter.enabled and not lamps.beams[0].visible and lamps.energy("tail")==0.0,"day returns without switching winter off")
+    check(not atmosphere.enabled and game.winter.enabled and not lamps.beams[0].visible and is_equal_approx(lamps.energy("tail"),0.62),"day returns without switching winter off; beams go dark, running lights stay on")
     if game.touch_ui:
         check(is_instance_valid(game.night_button_label),"touch UI has night button")
     quit(int(fails!=0))
