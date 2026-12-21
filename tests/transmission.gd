@@ -35,8 +35,13 @@ func _probe() -> void:
     var ride: Vehicle = lab.car
     check(not lab.manual_transmission and ride.current_gear==1,"automatic is default")
     if lab.touch_ui:
+        lab._set_touch_menu(true)
+        await ticks(3)
         await tap(2,Vector2(470,457))
         check(lab.manual_transmission,"touch Auto/Manual switches to manual")
+        lab._set_touch_menu(false)
+        await ticks(3)
+        check(lab.gear_plus_button.visible and lab.gear_minus_button.visible,"touch gear buttons show with the menu closed")
         touch(0,Vector2(890,450),true)
         await tap(2,Vector2(542,457))
         check(ride.current_gear==2 and ride.throttle_input>0.95,"touch + shifts without releasing gas")
@@ -51,6 +56,8 @@ func _probe() -> void:
         check(ride.current_gear==-1,"touch minus below neutral selects reverse")
         await tap(2,Vector2(542,457))
         check(ride.current_gear==0,"touch plus from reverse selects neutral")
+        lab._set_touch_menu(true)
+        await ticks(3)
         await tap(2,Vector2(470,457))
         check(not lab.manual_transmission,"touch can return to automatic")
         print("GEAR failures=",failures)

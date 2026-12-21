@@ -129,6 +129,9 @@ func _probe() -> void:
                 clear = false
                 print("button over the vehicle zone: ",name," ",r)
         check(clear,"light and fog buttons lie outside the central vehicle region")
+        game._set_touch_menu(true)
+        await ticks(5)
+        check(actions["toggle_lights"].visible and actions["toggle_fog"].visible,"light buttons show with the menu open")
         var reserved := 0
         for name in ["toggle_lights","toggle_fog"]:
             var b: TouchScreenButton = actions[name]

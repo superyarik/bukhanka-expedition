@@ -49,9 +49,12 @@ func _probe() -> void:
     await ticks(85)
     var from:=ride.position
     if game.touch_ui:
+        game._set_touch_menu(true)
+        await ticks(3)
         touch_drop(true)
         await ticks(3)
         touch_drop(false)
+        game._set_touch_menu(false)
     else:
         await press("flight_cut_engines")
     await ticks(31)
