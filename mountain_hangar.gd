@@ -204,6 +204,11 @@ func _mountain(course: Node3D) -> void:
             var p:=L.world_at(Vector3(x,0,depths[j]))
             var base: float=course.sample(p.x,p.z)-L.FLOOR_TOP-0.14
             var y:=base+hump*heights[j]+hump*uneven*(.18 if j==0 else .89)
+            if j>=depths.size()-2:
+                # The tail runs out into the ground: no noisy fringe poking up as loose slivers.
+                y=base+hump*heights[j]*.5-(.35 if j==depths.size()-1 else 0.0)
+            if i==0 or i==N:
+                y-=.3 # Bury the foot so a falling terrain never shows a gap under the shell.
             if j<12 and absf(x)<8.7:
                 # The rock cannot poke through the outer concrete lining.
                 var arch_y:=START_Y+(RISE+1.08)*sqrt(maxf(0.0,1.0-pow(x/(WIDTH+1.08),2.0)))
@@ -219,7 +224,10 @@ func _mountain(course: Node3D) -> void:
             var c: Vector3=g[j+1][i+1]
             var d: Vector3=g[j+1][i]
             var n: Vector3=(c-a).cross(b-a).normalized()
-            if n.y<0.0: n=-n
+            # Face outward from this section's axis. Flipping by "up" alone turns the steep
+            # flanks inside out, and the culled quads open holes through the whole shell.
+            var axis:=Vector3(0.0,(g[j][0].y+g[j][N].y)*.5,(a.z+c.z)*.5)
+            if n.dot((a+b+c+d)*.25-axis)<0.0: n=-n
             var band:=.36+.14*sin(i*.75+j*.88)+.13*cos(i*2.13-j*1.37)
             var color:=Color("#59574e").lerp(Color("#9f9982"),band)
             var dirt:=clampf(n.y*.27+(0.2 if j>8 else -.08)+maxf(absf(a.x)-8.0,0.0)*.023,0.0,.62)

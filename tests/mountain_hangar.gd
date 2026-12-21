@@ -1,5 +1,6 @@
 extends SceneTree
 const L = preload("res://mountain_hangar_layout.gd")
+const TUNNEL_BACK_LOCAL := -26.0
 var lab: Node3D
 var errors := 0
 
@@ -31,6 +32,112 @@ func clearance(p: Vector3,heading: Basis,w : float=2.45,len : float=7.6) -> bool
     test.exclude=excluded
     return lab.get_world_3d().direct_space_state.intersect_shape(test,1).is_empty()
 
+
+func hangar_meshes(names: Array=[]) -> Array[MeshInstance3D]:
+    var out: Array[MeshInstance3D]=[]
+    for node: Node in lab.course.get_node("MountainHangar").find_children("*","MeshInstance3D",true,false):
+        var mesh_node:=node as MeshInstance3D
+        if names.is_empty() or names.has(String(mesh_node.get_parent().name).rstrip("0123456789")):
+            out.append(mesh_node)
+    return out
+
+# Closest triangle a player could see along the segment: Godot front faces are clockwise,
+# so a triangle whose front normal faces away from the viewer is culled and does not count.
+func first_visible_hit(from: Vector3,to: Vector3,meshes: Array[MeshInstance3D]) -> float:
+    var best:=INF
+    var dir:=to-from
+    for mesh_node: MeshInstance3D in meshes:
+        var faces:=mesh_node.mesh.get_faces()
+        var tr:=mesh_node.global_transform
+        for t: int in range(0,faces.size(),3):
+            var a:=tr*faces[t]
+            var b:=tr*faces[t+1]
+            var c:=tr*faces[t+2]
+            if (c-a).cross(b-a).dot(dir)>=0.0: continue
+            var hit: Variant=Geometry3D.segment_intersects_triangle(from,to,a,b,c)
+            if hit!=null: best=minf(best,from.distance_to(hit))
+    return best
+
+func probe_shell_and_walls() -> void:
+    var hangar: Node3D=lab.course.get_node("MountainHangar")
+    var tr:=hangar.global_transform
+    var shell:=hangar_meshes(["RockOverburden","ClosedBack","Mouth"])
+    var holes: Array[String]=[]
+    var rays:=0
+    for k: int in range(16):
+        var a:=TAU*float(k)/16.0
+        if absf(wrapf(a,-PI,PI))<deg_to_rad(25.0): continue
+        for h: float in [2.0,5.0,8.0]:
+            var local:=Vector3(sin(a)*30.0,h,-13.0+cos(a)*30.0)
+            var target:=Vector3(0.0,2.0,clampf(local.z,-25.0,-5.0))
+            rays+=1
+            if first_visible_hit(tr*local,tr*target,shell)==INF: holes.append("a=%d h=%.0f" % [roundi(rad_to_deg(a)),h])
+    check(holes.is_empty(),"shell_closes_tunnel: %d outside rays all meet a visible shell face; open: %s" % [rays,holes])
+    var gaps: Array[String]=[]
+    var all:=hangar_meshes()
+    var z:=0.0
+    while z>=TUNNEL_BACK_LOCAL:
+        for side: float in [-1.0,1.0]:
+            var from:=tr*Vector3(0,2.0,z)
+            var to:=tr*Vector3(side*(L.CLEAR_HALF_WIDTH+1.5),2.0,z)
+            if first_visible_hit(from,to,all)==INF: gaps.append("z=%.0f side=%d" % [z,int(side)])
+        z-=3.0
+    check(gaps.is_empty(),"tunnel_walls_closed: side wall is a visible face from the axis; gaps: %s" % [gaps])
+    var floating: Array[String]=[]
+    var meshes:=hangar_meshes(["RockOverburden"])
+    for mesh_node: MeshInstance3D in meshes:
+        # Per connected piece: split the mesh into triangle islands that share vertices.
+        var faces:=mesh_node.mesh.get_faces()
+        var tris:=faces.size()/3
+        var owner_of: Dictionary={}
+        var parent: Array[int]=[]
+        for t: int in tris: parent.append(t)
+        for t: int in tris:
+            for v: int in range(3):
+                var key:=Vector3i((faces[t*3+v]*100.0).round())
+                if owner_of.has(key):
+                    var r1:=t
+                    while parent[r1]!=r1: r1=parent[r1]
+                    var r2: int=owner_of[key]
+                    while parent[r2]!=r2: r2=parent[r2]
+                    parent[r1]=r2
+                else:
+                    owner_of[key]=t
+        var lowest: Dictionary={}
+        for t: int in tris:
+            var r:=t
+            while parent[r]!=r: r=parent[r]
+            for v: int in range(3):
+                var w:=mesh_node.global_transform*faces[t*3+v]
+                lowest[r]=minf(float(lowest.get(r,INF)),w.y)
+        for r: int in lowest:
+            var wanted:=INF
+            for t: int in tris:
+                var rr:=t
+                while parent[rr]!=rr: rr=parent[rr]
+                if rr!=r: continue
+                var w:=mesh_node.global_transform*faces[t*3]
+                wanted=minf(wanted,lab.course.sample(w.x,w.z))
+            if float(lowest[r])>wanted+3.0: floating.append("island %d low=%.1f ground=%.1f" % [r,lowest[r],wanted])
+    # An inside-out rock quad is culled from outside: it opens a breach and shows the tube and the
+    # far slabs through it. Every shell face must look away from the tunnel axis.
+    var inverted: Array[String]=[]
+    for mesh_node: MeshInstance3D in meshes:
+        var faces:=mesh_node.mesh.get_faces()
+        for t: int in range(0,faces.size(),3):
+            var a:=faces[t]
+            var b:=faces[t+1]
+            var c:=faces[t+2]
+            var cen:=(a+b+c)/3.0
+            if cen.z>-0.5: continue
+            var world:=mesh_node.global_transform*cen
+            var axis:=Vector3(0.0,lab.course.sample(world.x,world.z)-mesh_node.global_position.y,cen.z)
+            if cen.y<axis.y-.3: continue # buried under the terrain, nobody sees it
+            if cen.z<-34.0: continue # the low tail is covered by the ray check above
+            if (c-a).cross(b-a).dot(cen-axis)<0.0: inverted.append("x=%.1f y=%.1f z=%.1f" % [cen.x,cen.y,cen.z])
+    check(inverted.is_empty(),"no_floating_slabs: no rock face is inside out; %d inverted, first: %s" % [inverted.size(),inverted.slice(0,3)])
+    check(floating.is_empty(),"no_floating_slabs: every rock piece reaches the ground; %s" % [floating])
+
 func _probe() -> void:
     lab=load("res://lab.tscn").instantiate()
     root.add_child(lab);current_scene=lab
@@ -42,6 +149,7 @@ func _probe() -> void:
         var floor:=floor_at(pose.origin)
         check(is_finite(floor) and absf(floor-pose.origin.y)<.085, "floor agrees with transform %d: %.3f" % [i,floor])
         check(clearance(pose.origin,pose.basis),"7.6 m van has clearance at transform %d" % i)
+    probe_shell_and_walls()
     var previous := NAN
     var grade := 0.0
     var support_found := true
