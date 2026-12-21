@@ -666,6 +666,8 @@ func _physics_process(dt: float) -> void:
         elif flight.active:
             flight.toggle_landing()
             _notify("Автопосадка. Замедляюсь." if flight.landing else "Посадка отменена")
+        elif not flight.can_start():
+            _notify("Выедь из-под крыши, чтобы взлететь")
         else:
             grass_tracks.cut_paths()
             winter.tracks.cut_paths()
