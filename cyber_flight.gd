@@ -9,6 +9,11 @@ const FLARE_DECEL := 32.0
 const FLARE_PROFILE_DECEL := 24.0
 const CRAWL_HEIGHT := 0.88
 const DROP_MIN_HEIGHT := 2.0
+# The clearance box `sweep` is centred this high above the axle line.
+const SWEEP_CENTER := 0.93
+# Free air needed above the car to take off: a hangar vault, a garage or any shelter
+# closer than this keeps the vehicle on its wheels.
+const ROOF_REACH := 12.0
 # Four short, broad pools share roughly the world-light budget of the
 # 1.9-energy rear stop lamp, rather than acting like extra headlamps.
 const ENGINE_SPILL_PEAK := 0.47
@@ -168,7 +173,8 @@ func sync_engine_spill(night_blend: float) -> void:
         spill.light_energy = strength if lit else 0.0
 
 func _ground(x: float,z: float) -> float:
-    var sid := Vector3(x,maxf(205.0,body.global_position.y+24.0),z)
+    # Start just above the clearance box: a roof or a vault ceiling over the car is never ground.
+    var sid := Vector3(x,body.global_position.y+SWEEP_CENTER+sweep.size.y*0.5+0.6,z)
     var q := PhysicsRayQueryParameters3D.create(sid,Vector3(x,-190.0,z),1,[body.get_rid()])
     var hit := body.get_world_3d().direct_space_state.intersect_ray(q)
     return hit["position"].y if not hit.is_empty() else course.sample(x,z)
@@ -185,6 +191,18 @@ func _landing_surface_at(p: Vector3) -> Vector2:
 
 func _landing_surface() -> Vector2:
     return _landing_surface_at(body.global_position)
+
+## False under a roof: something solid less than ROOF_REACH above the clearance box.
+func can_start() -> bool:
+    var space := body.get_world_3d().direct_space_state
+    var half := Vector2(sweep.size.x,sweep.size.z)*0.5
+    for x in [-half.x,0.0,half.x]:
+        for z in [-half.y,0.0,half.y]:
+            var from := body.to_global(Vector3(x,SWEEP_CENTER,z))
+            var q := PhysicsRayQueryParameters3D.create(from,from+Vector3.UP*(ROOF_REACH+sweep.size.y*0.5),1,[body.get_rid()])
+            if not space.intersect_ray(q).is_empty():
+                return false
+    return true
 
 func altitude() -> float:
     return maxf(0.0,body.global_position.y - terrain_y - REST_AXLE)
@@ -296,7 +314,7 @@ func _safe_motion(at: Vector3, displacement: Vector3, basis: Basis) -> Vector3:
         return Vector3.ZERO
     var q := PhysicsShapeQueryParameters3D.new()
     q.shape = sweep
-    q.transform = Transform3D(basis,at+Vector3.UP*0.93)
+    q.transform = Transform3D(basis,at+Vector3.UP*SWEEP_CENTER)
     q.collision_mask = 1
     q.exclude = [body.get_rid()]
     q.motion = displacement

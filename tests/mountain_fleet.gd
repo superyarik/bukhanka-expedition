@@ -66,16 +66,24 @@ func _probe() -> void:
     check(game.car==van and van.eight_by_eight_variant==0 and van.wheel_array.size()==8 and van.drive_wheels.size()==8,"swap into full van, one chassis, eight live driven wheels")
     check(van.get_wheel_contact_count()>=7 and not fleet.parked[0].visible and fleet.parked[1].visible,"eight-wheel stance with the other model still parked")
     await press("toggle_flight")
-    check(game.flight.active,"H takes the 8×8 into the air as well (eight_by_eight_flight.gd covers the flight)")
-    await park(fleet.exit_transform(0),0.0)
-    check(not game.flight.active and van.eight_by_eight_variant==0,"back on the ground at the hangar exit")
+    check(not game.flight.active and not van.freeze and van.eight_by_eight_variant==0 and van.wheel_array.size()==8 and String(game.message.text).contains("крыш"),
+        "H under the hangar vault is refused with a notice, the 8×8 stays parked")
     await press("mode")
     check(van.drive_wheels.size()==8,"transfer key cannot disable 8x8 drive")
     var start := van.global_position
     Input.action_press("Throttle")
     await ticks(240)
-    Input.action_release("Throttle")
     check(van.global_position.distance_to(start)>2.0,"van drives away under its own power")
+    # Out through the portal (the vault starts at x ≈ 478) into open sky, where H works.
+    for frame in 900:
+        if van.global_position.x<472.0:
+            break
+        await physics_frame
+    Input.action_release("Throttle")
+    await ticks(60)
+    check(van.global_position.x<474.0,"drives out of the vault")
+    await press("toggle_flight")
+    check(game.flight.active,"H works again outside the vault")
     await park(fleet.select_transform(1),0.68)
     await swap()
     await ticks(115)

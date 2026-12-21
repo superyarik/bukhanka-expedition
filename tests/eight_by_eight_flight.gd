@@ -196,6 +196,28 @@ func _probe() -> void:
     check(rig.attached==trailer and not flight.active and car.eight_by_eight_variant==0,"8×8 with a trailer refuses H")
     await press("trailer_hitch")
 
+    # Roofs: no take-off under the hangar vault. Flying in low through the portal is fine, and
+    # the ridge above the vault never reads as ground, so the 8×8 lands inside on eight wheels.
+    var floor_y: float = game.course.sample(489.6,341.0)
+    game._teleport(Vector3(489.6,floor_y+0.68,341.0),-PI*0.5)
+    await ticks(120)
+    await press("toggle_flight")
+    check(not flight.active and not car.freeze and car.get_wheel_contact_count()==8 and String(game.message.text).contains("крыш"),"8×8 under the hangar vault refuses H with a notice")
+    game._teleport(Vector3(460.0,game.course.sample(460.0,341.0)+0.68,341.0),-PI*0.5)
+    await ticks(120)
+    await press("toggle_flight")
+    await ticks(300)
+    check(flight.active and flight.gear_tuck>0.97,"8×8 takes off just outside the portal")
+    await hold("Throttle",200)
+    await ticks(120)
+    var inside := car.global_position
+    print("VAULT inside=",inside," floor=",floor_y," altitude=",flight.altitude())
+    check(flight.active and inside.x>482.0 and inside.y<floor_y+4.5 and flight.altitude()<4.0,"flies in under the vault ceiling without being pushed into it")
+    await press("toggle_flight")
+    await ticks(720)
+    check(not flight.active and car.get_wheel_contact_count()==8 and car.global_position.x>480.0 and absf(car.global_position.y-floor_y-0.63)<0.2,
+        "lands inside the vault on all eight wheels")
+
     # E in mid-air: the timed run takes the stock van, so the 8×8 wheels and skin are put back first.
     await open_ground(0.68)
     await press("toggle_flight")
@@ -242,5 +264,15 @@ func _probe() -> void:
     await press("toggle_flight")
     await ticks(760)
     check(not flight.active and car.get_wheel_contact_count()==4 and not flight.fx.visible,"stock van lands on four wheels")
+    # A roof over the stock van blocks H too: inside a garage bay, then on the open apron.
+    var g: Vector2 = game.garage.GARAGES[0]
+    game._teleport(Vector3(g.x,game.course.sample(g.x,g.y-4.0)+0.60,g.y-4.0),0.0)
+    await ticks(120)
+    await press("toggle_flight")
+    check(not flight.active and not car.freeze and car.get_wheel_contact_count()==4 and String(game.message.text).contains("крыш"),"stock van under a garage roof refuses H with a notice")
+    game._teleport(Vector3(g.x,game.course.sample(g.x,g.y-11.0)+0.60,g.y-11.0),0.0)
+    await ticks(120)
+    await press("toggle_flight")
+    check(flight.active,"on the open apron in front of the garage H works")
     print("EIGHT_FLIGHT failures=",fails)
     quit(int(fails!=0))
