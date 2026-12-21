@@ -43,7 +43,7 @@ func _probe() -> void:
     await ticks(165)
     check(atmosphere.enabled and atmosphere.env.ambient_light_energy<day_ambient*0.41,"L actually transitions the world to night")
     check(lamps.beams.size()==2 and lamps.beams.all(func(beam: SpotLight3D) -> bool: return beam.visible and beam.spot_range>=115.0 and beam.light_energy>=7.0 and (-beam.transform.basis.z).z < -0.97),"two real high-power forward beams exceed 115 m")
-    check(lamps.groups.size()==7 and lamps.energy("head")>1.0 and lamps.energy("tail")>0.0 and lamps.energy("corner_l")>0.0 and lamps.energy("corner_r")>0.0,"original forward lenses and running lights light up")
+    check(lamps.groups.size()==9 and lamps.energy("head")>1.0 and lamps.energy("tail")>0.0 and lamps.energy("corner_l")>0.0 and lamps.energy("corner_r")>0.0,"original forward lenses and running lights light up")
     var base_tail: float = lamps.energy("tail")
     Input.action_press("Brakes")
     await ticks(25)

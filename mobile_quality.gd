@@ -33,6 +33,9 @@ static func apply(game: Node3D) -> int:
     for beam: SpotLight3D in game.lamps.beams:
         beam.shadow_enabled = false
         beam.spot_range = minf(beam.spot_range,HEADLIGHT_REACH)
+    for beam: SpotLight3D in game.lamps.fog_beams:
+        beam.shadow_enabled = false
+        beam.spot_range = minf(beam.spot_range,HEADLIGHT_REACH)
     game.flight_far = FLIGHT_FAR
     if is_instance_valid(game.plush):
         for g: GeometryInstance3D in game.plush.find_children("*","GeometryInstance3D",true,false):
