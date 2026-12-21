@@ -4,6 +4,8 @@ var beams: Array[SpotLight3D] = []
 var reverse_pool: SpotLight3D
 var tail_pool: SpotLight3D
 var fog_beams: Array[SpotLight3D] = []
+var fog_front_lenses: Array[MeshInstance3D] = []
+var fog_rear_lens: MeshInstance3D
 var headlights_on := true
 var fog_on := false
 var groups := {}
@@ -58,6 +60,8 @@ func add_lens(material: StandardMaterial3D, id: String) -> void:
     var collection: Array = groups.get(id,[])
     collection.append(material)
     groups[id] = collection
+    # a lens added later must start at the group's current brightness, `_glow` skips unchanged values
+    material.emission_energy_multiplier = energy(id)
 
 func set_headlights(on: bool) -> void:
     headlights_on = on
@@ -65,25 +69,38 @@ func set_headlights(on: bool) -> void:
 func set_fog(on: bool) -> void:
     fog_on = on
 
+## Moves the long beams (left, right) and the rear ground pools to a vehicle's lamps.
+## The stock van's own points are `EightArt.lamp_mounts(-1)`.
+func set_mounts(head: Array[Vector3], tail_y: float, tail_z := 2.14) -> void:
+    for i in mini(beams.size(),head.size()):
+        beams[i].position = head[i]
+    tail_pool.position = Vector3(0,tail_y,tail_z)
+    reverse_pool.position = Vector3(0,tail_y+0.061,tail_z-0.01)
+
 ## Fog lamp lenses (round at the front, a bar at the rear) and one wide, low beam per front lamp.
+## Safe to call again for another vehicle: the existing lenses and beams are moved, never added twice.
 func mount_fog(front: Array[Vector3], rear: Vector3) -> void:
-    for p in front:
-        var disc := CylinderMesh.new()
-        disc.top_radius = 0.08
-        disc.bottom_radius = 0.08
-        disc.height = 0.03
-        disc.radial_segments = 24
-        disc.rings = 1
-        var lens := _lens_mesh("FogLensFront",disc,Color("#fff6d8"),"fog_front")
-        lens.position = p
-        lens.rotation = Vector3(PI*0.5,0,0)
-        var beam := _spot("FogBeam",p+Vector3(0,0,-0.05),Vector3(-0.12,0,0),28.0,62.0,Color("#ffe9a8"))
-        beam.spot_attenuation = 1.1
-        fog_beams.append(beam)
-    var bar := BoxMesh.new()
-    bar.size = Vector3(0.12,0.06,0.02)
-    var tail := _lens_mesh("FogLensRear",bar,Color("#ff3a24"),"fog_rear")
-    tail.position = rear
+    if fog_front_lenses.is_empty():
+        for p in front:
+            var disc := CylinderMesh.new()
+            disc.top_radius = 0.08
+            disc.bottom_radius = 0.08
+            disc.height = 0.03
+            disc.radial_segments = 24
+            disc.rings = 1
+            var lens := _lens_mesh("FogLensFront",disc,Color("#fff6d8"),"fog_front")
+            lens.rotation = Vector3(PI*0.5,0,0)
+            fog_front_lenses.append(lens)
+            var beam := _spot("FogBeam",p,Vector3(-0.12,0,0),28.0,62.0,Color("#ffe9a8"))
+            beam.spot_attenuation = 1.1
+            fog_beams.append(beam)
+        var bar := BoxMesh.new()
+        bar.size = Vector3(0.12,0.06,0.02)
+        fog_rear_lens = _lens_mesh("FogLensRear",bar,Color("#ff3a24"),"fog_rear")
+    for i in mini(fog_front_lenses.size(),front.size()):
+        fog_front_lenses[i].position = front[i]
+        fog_beams[i].position = front[i]+Vector3(0,0,-0.05)
+    fog_rear_lens.position = rear
 
 func _lens_mesh(label: String, mesh: Mesh, tint: Color, id: String) -> MeshInstance3D:
     var material := StandardMaterial3D.new()

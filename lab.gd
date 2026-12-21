@@ -220,7 +220,7 @@ func _ready() -> void:
     lamps.name = "VehicleLamps"
     car.add_child(lamps)
     lamps.setup(body_art)
-    lamps.mount_fog([Vector3(-0.50,0.38,-2.17),Vector3(0.50,0.38,-2.17)],Vector3(0.45,0.34,2.20))
+    _mount_lamps(-1)
     drift = DriftKit.new()
     drift.name = "DriftKit"
     add_child(drift)
@@ -795,6 +795,12 @@ func _make_eight_hull() -> void:
         car.add_child(node)
         big_hull.append(node)
 
+## Puts beams, ground pools and fog lamps on the points of the current vehicle (-1 is the stock van).
+func _mount_lamps(variant: int) -> void:
+    var m := EightArt.lamp_mounts(variant)
+    lamps.set_mounts(m.head,m.tail[0].y,m.tail_z)
+    lamps.mount_fog(m.fog,m.fog_rear)
+
 func _set_eight_variant(variant: int) -> void:
     var previous := car.eight_by_eight_variant
     if previous==variant:
@@ -821,6 +827,8 @@ func _set_eight_variant(variant: int) -> void:
             grime.add_eight_by_eight(skin)
             for lens in skin.find_children("*","MeshInstance3D",true,false):
                 lamps._material_lenses(lens as MeshInstance3D)
+            for pair in EightArt.add_lenses(skin,i):
+                lamps.add_lens(pair[0],pair[1])
     for i in big_body_art.size():
         big_body_art[i].visible=i==variant
     if variant>=0:
@@ -830,14 +838,13 @@ func _set_eight_variant(variant: int) -> void:
                 art.name="BalloonTyreArt"
                 wheel.wheel_node.add_child(art)
                 grime.add_eight_by_eight(art)
-        lamps.position.y=0.16
         grime.set_grime(big_grime[variant])
         if camera_mode==DRIVER_MODE or camera_mode==REAR_CABIN_MODE:
             camera_mode=0
     else:
-        lamps.position.y=0.0
         grime.set_grime(stock_grime_before_hangar)
         set_mode(stock_mode_before_hangar,false)
+    _mount_lamps(variant)
     garage.update_modes(1.0 if variant>=0 else 0.0,0.0)
     mountain_fleet.set_active(variant,garage.active_id)
 
