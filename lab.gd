@@ -843,6 +843,7 @@ func _set_eight_variant(variant: int) -> void:
             car.add_child(skin)
             big_body_art.append(skin)
             grime.add_eight_by_eight(skin)
+            winter.add_wipers(skin,EightArt.wiper_mount(i))
             for lens in skin.find_children("*","MeshInstance3D",true,false):
                 lamps._material_lenses(lens as MeshInstance3D)
             for pair in EightArt.add_lenses(skin,i):

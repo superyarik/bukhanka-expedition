@@ -12,6 +12,12 @@ static func body(variant: int) -> Node3D:
         skin.add_child(gifts(),true)
     return skin
 
+## Where the wiper rig sits on a shell: the stock pair raised with the 0.3 m body offset, at the
+## base of the windshield. Both GLBs already carry that pair; `WinterWeather.add_wipers` uses it
+## as the fallback mount for a skin without one.
+static func wiper_mount(_variant: int) -> Transform3D:
+    return Transform3D(Basis.IDENTITY,Vector3(0,0.3,0))
+
 static func wheel() -> Node3D:
     return TYRE.instantiate() as Node3D
 
