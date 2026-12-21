@@ -1,0 +1,5 @@
+# Windows batch files need CRLF; keep the committed bytes as they are.
+*.cmd -text
+# PowerShell 5.1 needs the UTF-8 BOM kept intact.
+*.ps1 -text
+*.command text eol=lf
