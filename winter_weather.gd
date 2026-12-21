@@ -77,19 +77,29 @@ func _make_snow(camera: Camera3D) -> void:
     snow.position = Vector3(-3.1,4.0,-11.0)
 
 func _make_wipers(body: Node3D) -> void:
-    var rig := STOCK_WIPERS.instantiate() as Node3D
-    rig.name = "StockWindshieldWipers"
-    body.add_child(rig)
-    for id in ["StockWiperLeft","StockWiperRight"]:
-        var pivot := rig.find_child(id,true,false) as Node3D
-        assert(pivot != null, "Missing factory wiper pivot: " + id)
+    add_wipers(body,Transform3D.IDENTITY)
+
+## Connects the wiper pair of `skin` to the blizzard sweep. The 8×8 shells carry their own pair
+## at the base of the glass (see `EightArt.wiper_mount`); a skin without one gets the factory rig at `mount`.
+func add_wipers(skin: Node3D, mount: Transform3D) -> void:
+    var left := skin.find_child("StockWiperLeft",true,false) as Node3D
+    var right := skin.find_child("StockWiperRight",true,false) as Node3D
+    if left == null or right == null:
+        var rig := STOCK_WIPERS.instantiate() as Node3D
+        rig.name = "StockWindshieldWipers"
+        rig.transform = mount
+        skin.add_child(rig)
+        left = rig.find_child("StockWiperLeft",true,false) as Node3D
+        right = rig.find_child("StockWiperRight",true,false) as Node3D
+    assert(left != null and right != null, "Missing factory wiper pivots")
+    for pivot in [left,right]:
         wiper_rigs.append(pivot)
         wiper_rest.append(pivot.basis)
 
 func _draw_wipers() -> void:
     for i in wiper_rigs.size():
         # Both lower outer pivots sweep inwards and upwards on the plane of the glass.
-        var side := 1.0 if i == 0 else -1.0
+        var side := 1.0 if wiper_rigs[i].name == &"StockWiperLeft" else -1.0
         wiper_rigs[i].basis = wiper_rest[i] * Basis(Vector3.BACK,side*WIPER_SWEEP*sweep)
 
 func parked() -> bool:
