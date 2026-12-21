@@ -79,6 +79,7 @@ func extra() -> void:
     lab.reset_vehicle()
     await ticks(3)
     check(lab.gear_forward==1 and not lab.reverse,"reset returns to forward first")
+    await gearbox_edge_cases()
     # Trailer on a hill: no gear hunting.
     for hill_mode in [1,2]:
         lab.set_mode(hill_mode,false)
@@ -123,6 +124,74 @@ func extra() -> void:
         (hill["body"] as Node).free()
         lab.reset_vehicle()
         await ticks(30)
+
+## Puts the van on a platform parallel to it, rolling at `speed` m/s in `gear` (wheels spinning to match).
+func place_rolling(hill: Dictionary, speed: float, gear: int) -> void:
+    var ride: Vehicle = lab.car
+    lab.set_mode(1,false)
+    lab._teleport(hill["start"],PI)
+    ride.transform = Transform3D(hill["basis"],hill["start"])
+    PhysicsServer3D.body_set_state(ride.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,ride.transform)
+    ride.previous_global_position = hill["start"]
+    ride.linear_velocity = -ride.global_basis.z*speed
+    for wheel: Wheel in ride.wheel_array:
+        wheel.spin = speed/maxf(wheel.tire_radius,0.1)
+    lab.gear_forward = gear
+    lab.shift_cooldown = 0.0
+
+func shift_list(log: Array) -> String:
+    return "none" if log.is_empty() else ", ".join(log.map(func(e: Dictionary) -> String: return "%.2fs %d>%d" % [e["t"],e["from"],e["to"]]))
+
+## Gas tapping at about 36 km/h, and a dead stop at speed with gas held.
+func gearbox_edge_cases() -> void:
+    var ride: Vehicle = lab.car
+    var flat := make_hill(0.0)
+    place_rolling(flat,10.0,2)
+    await ticks(60)
+    var log: Array = []
+    var prev := ride.current_gear
+    for i in 864:
+        if i % 72 == 0:
+            Input.action_press("Throttle") if (i/72) % 2 == 0 else Input.action_release("Throttle")
+        await physics_frame
+        if ride.current_gear != prev:
+            log.append({"t": float(i)/120.0,"from": prev,"to": ride.current_gear})
+            prev = ride.current_gear
+    Input.action_release("Throttle")
+    print("TAP RUN shifts: ",shift_list(log))
+    var tap_hunt := false
+    for k in range(2,log.size()):
+        if log[k-2]["to"]>log[k-2]["from"] and log[k-1]["to"]<log[k-1]["from"] and log[k]["to"]>log[k]["from"] and log[k]["t"]-log[k-2]["t"]<3.0:
+            tap_hunt = true
+    check(log.size()<=2,"gas taps 0.6 s on / 0.6 s off from 36 km/h in 2nd: at most 2 shifts in 7 s (%d)" % log.size())
+    check(not tap_hunt,"gas taps: no up-down-up within 3 s")
+    (flat["body"] as Node).free()
+    for grade in [0.0,0.2]:
+        var hill := make_hill(grade)
+        for gear in [4,5]:
+            place_rolling(hill,0.0,gear)
+            ride.linear_velocity = Vector3.ZERO
+            ride.angular_velocity = Vector3.ZERO
+            Input.action_press("Throttle")
+            var p0 := ride.global_position
+            var fwd := -ride.global_basis.z
+            var low_at := -1.0
+            for i in 360:
+                await physics_frame
+                if low_at < 0.0 and ride.current_gear >= 1 and ride.current_gear <= 2:
+                    low_at = float(i+1)/120.0
+            Input.action_release("Throttle")
+            var moved := (ride.global_position-p0).dot(fwd)
+            print("STOP RUN grade %.2f from gear %d: 1st/2nd at %.2f s, moved %.2f m" % [grade,gear,low_at,moved])
+            check(low_at >= 0.0 and low_at <= 0.8,"dead stop in gear %d on %d%% dirt with gas held: 1st or 2nd within 0.8 s (%.2f s)" % [gear,int(grade*100.0),low_at])
+            if grade > 0.0:
+                check(moved > 0.0,"dead stop in gear %d on %d%% dirt: no roll back (%.2f m)" % [gear,int(grade*100.0),moved])
+            Input.action_press("Brakes")
+            await ticks(120)
+            Input.action_release("Brakes")
+        (hill["body"] as Node).free()
+    lab.reset_vehicle()
+    await ticks(30)
 
 func _initialize() -> void:
     call_deferred("_probe")
