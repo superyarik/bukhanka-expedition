@@ -75,6 +75,8 @@ var zoom_visual := 1.0
 var mud_fx: MudSpray
 var wet_fx: WetSpray
 var flight: CyberFlight
+## Player-facing switch for the stock van's traction control (the bench turns it off for comparison).
+var traction_control_on := true
 var grass_tracks: GrassTracks
 var winter: WinterWeather
 var day_night: DayNight
@@ -711,6 +713,7 @@ func _physics_process(dt: float) -> void:
             _notify(_flight_name(false)+": взлёт"+(" · "+TILT_NO_SENSOR if tilt.enabled and not tilt.is_calibrated() else ""))
     if car.eight_by_eight_variant<0 and drift.advance(dt,free_mode and not flight.active,mode,flight.active):
         _notify("Дрифт-пакет разворачивается" if drift.active else "Дрифт-пакет складывается")
+    car.traction_control_enabled = traction_control_on and car.eight_by_eight_variant<0 and not flight.active and drift.blend<0.48
     _discover(dt)
     local_wash.step(dt,car,grime,free_mode and not flight.active,audio_on,_notify)
     grime.sync()
