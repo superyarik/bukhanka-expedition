@@ -69,18 +69,19 @@ extends RigidBody3D
 ## along the drive direction) / max(ground speed, traction_control_min_speed), so
 ## 0.2 means the tyre runs 20% faster than the ground. Positive means wheelspin.
 @export var traction_control_enabled := false
-## Slip ratio at which torque starts (chosen on the hill-climb bench; this tyre model keeps
-## pulling at ratios far above road-car values, and the +3 m/s floor makes launches tolerant) to be reduced, per surface name.
-@export var traction_control_thresholds := {"Road": 0.30, "Dirt": 0.45, "Gravel": 0.60, "Grass": 0.45, "WetClay": 0.75}
-@export var traction_control_default_threshold := 0.45
+## Slip ratio at which torque starts to be reduced, per surface name. This is a safety net
+## against runaway wheelspin, not a grip optimiser: this tyre model keeps pulling at ratios up to
+## about 1.5, so a lower threshold only costs climbing distance (hill-climb bench, Ruling P3).
+@export var traction_control_thresholds := {"Road": 0.75, "Dirt": 1.125, "Gravel": 1.5, "Grass": 1.125, "WetClay": 1.875}
+@export var traction_control_default_threshold := 1.125
 ## Slip above the threshold at which the reduction reaches its maximum.
 @export var traction_control_band := 0.40
 ## The largest share of clutch torque the system removes; it never cuts to zero.
-@export_range(0.0, 0.95) var traction_control_max_cut := 0.3
+@export_range(0.0, 0.95) var traction_control_max_cut := 0.15
 ## Seconds for the cut to build up from zero to the maximum, and to release again.
 @export var traction_control_ramp_in := 0.15
 @export var traction_control_ramp_out := 0.3
-## Floor for the ground speed in the slip denominator, in m/s.
+## Floor for the ground speed in the slip denominator, in m/s (makes launches tolerant).
 @export var traction_control_min_speed := 3.0
 
 @export_subgroup("Front Axle", "front_")
