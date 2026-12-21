@@ -17,6 +17,10 @@ const BALL_YAW_TRAVEL := 1.30
 const SURFACE_MASK := 1
 const STOCK_BALL := Vector3(0,-0.015,2.37)
 const TRAILER_LAYER := 4
+## Most the trailer is pitched about its rear axle to meet a raised ball (about 23 degrees).
+const MAX_COUPLE_PITCH := 0.4
+## Parked trailer: drawbar height above the ground, with the wheels and the leg on it.
+const PARK_HEIGHT := 0.58
 var car: Vehicle
 var attached: RigidBody3D
 var trailers: Array[RigidBody3D] = []
@@ -47,7 +51,7 @@ func setup(van: Vehicle, course: Node3D) -> void:
     _mesh(tow_bar,sphere,Vector3.ZERO,Color("#aeb6b4"))
     for i in Layout.PARKS.size():
         var p: Vector2 = Layout.PARKS[i]
-        _spawn(i,Vector3(p.x,course.sample(p.x,p.y)+0.58,p.y))
+        _spawn(i,Vector3(p.x,course.sample(p.x,p.y)+PARK_HEIGHT,p.y))
     refresh_hitch()
 
 func hitch_offset() -> Vector3:
@@ -132,6 +136,11 @@ func toggle() -> String:
 
 func _connect_hitch(trailer: RigidBody3D) -> void:
     var hitch := ball()
+    if hitch_lift() > 0.0:
+        # The 8x8 ball rides about 0.4 m above any resting drawbar. Lifting the whole trailer by
+        # that made it jump up and then slam down on its wheels; pitch it about its rear axle
+        # instead, so the wheels stay on the ground and only the drawbar rises to the ball.
+        _pitch_to(trailer,hitch.y)
     var gap := hitch-tongue(trailer)
     # Align only the brief final drawbar gap, not the trailer's yaw or pitch.
     var pose := trailer.global_transform
@@ -159,6 +168,35 @@ func _connect_hitch(trailer: RigidBody3D) -> void:
     _limit_axis("x",-0.65,0.65)
     _limit_axis("y",bend-BALL_YAW_TRAVEL,bend+BALL_YAW_TRAVEL)
     _limit_axis("z",-0.52,0.52)
+
+## Turn the frozen trailer about its rear axle (the line through the rear hubs, along its own x)
+## until the drawbar is at `height`, or by at most MAX_COUPLE_PITCH. The caller moves it the
+## rest of the way.
+func _pitch_to(trailer: RigidBody3D, height: float) -> void:
+    var rear: Node3D
+    for hub: Node3D in tyre_hubs[trailer]:
+        if rear == null or hub.position.z < rear.position.z:
+            rear = hub
+    var pose := trailer.global_transform
+    var pivot := pose*Vector3(0,rear.position.y,rear.position.z)
+    var axis := pose.basis.x.normalized()
+    var arm := tongue(trailer)-pivot
+    # The arm turned by t about the axis: along + across*cos(t) + side*sin(t). Solve its height.
+    var along := axis*axis.dot(arm)
+    var across := arm-along
+    var side := axis.cross(arm)
+    var reach := Vector2(across.y,side.y).length()
+    if reach < 0.01:
+        return
+    var base := atan2(side.y,across.y)
+    var spread := acos(clampf((height-pivot.y-along.y)/reach,-1.0,1.0))
+    var up := wrapf(base+spread,-PI,PI)
+    var down := wrapf(base-spread,-PI,PI)
+    var turn := clampf(up if absf(up) < absf(down) else down,-MAX_COUPLE_PITCH,MAX_COUPLE_PITCH)
+    var swing := Basis(axis,turn)
+    pose.basis = swing*pose.basis
+    pose.origin = pivot+swing*(pose.origin-pivot)
+    trailer.global_transform = pose
 
 func _limit_axis(axis: String, angular_min: float, angular_max: float) -> void:
     var set_flag := "set_flag_"+axis
@@ -191,10 +229,26 @@ func detach() -> void:
     attached.freeze = true
     attached.linear_velocity = Vector3.ZERO
     attached.angular_velocity = Vector3.ZERO
+    _settle(attached)
     var leg: Node3D = legs[attached]
     leg.show()
     trailer_lamps[attached].darken()
     attached = null
+
+## Behind the 8x8's raised ball the drawbar rides about 0.4 m above its parked height. Frozen
+## there, the trailer would hang nose-up with its leg in the air, out of the stock van's reach:
+## pitch it back down about its rear axle until the drawbar rests on its leg again. A drawbar at
+## or below its parked height (the stock van) is left as before.
+func _settle(trailer: RigidBody3D) -> void:
+    var drawbar := tongue(trailer)
+    var ray := PhysicsRayQueryParameters3D.create(drawbar+Vector3.UP,drawbar+Vector3.DOWN*3.0,SURFACE_MASK,[car.get_rid(),trailer.get_rid()])
+    var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+    if hit.is_empty():
+        return
+    var parked: float = hit.position.y+PARK_HEIGHT
+    if drawbar.y > parked+0.05:
+        _pitch_to(trailer,parked)
+        PhysicsServer3D.body_set_state(trailer.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,trailer.global_transform)
 
 func _physics_process(dt: float) -> void:
     if not is_instance_valid(attached):
