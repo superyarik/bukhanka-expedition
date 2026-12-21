@@ -815,7 +815,7 @@ func _flight_name(hud: bool) -> String:
 ## Hover engines, clearance box, wheel tuck and banked skin of the current vehicle (-1 is the stock van).
 func _configure_flight(variant: int) -> void:
     var p := EightArt.flight_profile(variant)
-    flight.configure(body_art if variant<0 else big_body_art[variant],p.pods,p.sweep,p.tuck_side,p.tuck_lift,p.footprint)
+    flight.configure(body_art if variant<0 else big_body_art[variant],p.pods,p.sweep,p.tuck_side,p.tuck_lift,p.footprint,p.spills)
 
 func _set_eight_variant(variant: int) -> void:
     var previous := car.eight_by_eight_variant

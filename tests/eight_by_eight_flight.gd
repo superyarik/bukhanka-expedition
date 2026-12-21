@@ -78,9 +78,17 @@ func pod_points() -> Array[Vector3]:
     var found: Array[Vector3] = []
     if not is_instance_valid(flight.fx):
         return found
-    for spot in flight.fx.find_children("EngineSpill*","SpotLight3D",true,false):
-        found.append((spot.get_parent() as Node3D).position)
+    for pod in flight.fx.get_children():
+        if pod.get_class()=="Node3D" and pod.get_child_count()>0:
+            found.append((pod as Node3D).position)
     return found
+
+func spill_count() -> int:
+    return flight.fx.find_children("EngineSpill*","SpotLight3D",true,false).size() if is_instance_valid(flight.fx) else -1
+
+## Visible lights under the car: headlights, tail pool, fog beams, engine spills.
+func lights_under_car() -> int:
+    return car.find_children("*","Light3D",true,false).filter(func(l: Light3D) -> bool: return l.is_visible_in_tree()).size()
 
 func same_points(found: Array[Vector3], wanted: Array) -> bool:
     if found.size()!=wanted.size():
@@ -120,8 +128,10 @@ func fly_eight(variant: int) -> void:
     var p := profile(variant)
     var art: Node3D = game.big_body_art[variant] if game.big_body_art.size()>variant else null
     check(car.eight_by_eight_variant==variant and car.wheel_array.size()==8,tag+"U at the hangar bay puts us in the 8×8")
-    check(not p.is_empty() and p.pods.size()==4 and p.pods.all(func(q: Vector3) -> bool: return absf(absf(q.x)-1.0)<0.12 and absf(absf(q.z)-1.75)<0.15),
-        tag+"profile: four engines near x ±1.0, z ±1.75")
+    check(not p.is_empty() and p.pods.size()==8 and p.pods.all(func(q: Vector3) -> bool: return absf(absf(q.x)-1.0)<0.12 and p.pods.any(func(o: Vector3) -> bool: return is_equal_approx(o.z,q.z) and o.x*q.x<0.0))
+        and [-1.69,-0.64,0.64,1.69].all(func(z: float) -> bool: return p.pods.any(func(q: Vector3) -> bool: return absf(q.z-z)<0.15)),
+        tag+"profile: eight engines at x ±1.0, one at each wheel")
+    check(not p.is_empty() and p.get("spills",[]).size()==4 and p.spills.all(func(i: int) -> bool: return i>=0 and i<8),tag+"profile: four of the engines carry a ground light")
     check(not p.is_empty() and p.sweep.x>1.8 and p.sweep.z>4.1 and p.sweep.y>1.6,tag+"profile sweep covers the big body")
     check(configured_for(p,art),tag+"vehicle switch configures the 8×8 profile and its art")
     check(not game.camera_help.text.is_empty() and (game.touch_ui or game.camera_help.text.contains("H — взлёт")),tag+"8×8 key hint lists H — take-off")
@@ -134,9 +144,23 @@ func fly_eight(variant: int) -> void:
     await ticks(360)
     var tucked: bool = flight.gear_tuck>0.97 and wheels_hidden()
     check(flight.active and tucked and flight.altitude()>2.0 and car.global_position.y-start.y>2.0,tag+"after 3 s all eight wheels are folded away and the body is above 2 m")
-    check(flight.fx.visible and flight.fx.get_parent()==car and same_points(pod_points(),p.get("pods",[])) and flight.thrust_discs.size()==4 and flight.thrust_discs.all(func(n: Node3D) -> bool: return n.visible),
-        tag+"four engines out at the profile points")
+    check(flight.fx.visible and flight.fx.get_parent()==car and same_points(pod_points(),p.get("pods",[])) and flight.thrust_discs.size()==8 and flight.thrust_discs.all(func(n: Node3D) -> bool: return n.visible),
+        tag+"eight engines out at the profile points")
+    check(spill_count()==4,tag+"exactly four engine ground lights")
     check(is_instance_valid(art) and art.visible and not game.body_art.visible,tag+"only the 8×8 skin is shown in flight")
+    # Night with headlights and fog lights: the light budget per object is 8.
+    if not game.day_night.enabled:
+        await press("toggle_night")
+    if not game.lamps.headlights_on:
+        game.lamps.set_headlights(true)
+    game.lamps.set_fog(true)
+    await ticks(240)
+    var lit := lights_under_car()
+    print(tag,"NIGHT lights=",lit)
+    check(game.day_night.blend>0.9 and lit<=8 and lit>=6,tag+"night flight: headlights, fog and engines stay within 8 lights ("+str(lit)+")")
+    if game.day_night.enabled:
+        await press("toggle_night")
+    await ticks(120)
     # A short hop forward, then H lands on new ground.
     await hold("Throttle",90)
     await ticks(30)
@@ -197,7 +221,7 @@ func _probe() -> void:
     flight = game.flight
     fleet = game.get_node_or_null("MountainFleet")
     await ticks(60)
-    check(not profile(-1).is_empty() and same_points(pod_points(),profile(-1).pods),"stock profile from EightArt drives the stock hover kit")
+    check(not profile(-1).is_empty() and same_points(pod_points(),profile(-1).pods) and spill_count()==4 and profile(-1).get("spills",[]).size()==4,"stock profile from EightArt drives the stock hover kit with four engines and four ground lights")
 
     await swap_at_hangar(0)
     await fly_eight(0)
@@ -267,7 +291,7 @@ func _probe() -> void:
     await swap_at_hangar(fleet.RETURN_TO_STOCK)
     check(car.eight_by_eight_variant<0 and car.wheel_array.size()==4,"U at the hangar returns to the stock van")
     var stock := profile(-1)
-    check(configured_for(stock,game.body_art) and same_points(pod_points(),STOCK_PODS) and flight.sweep.size.is_equal_approx(Vector3(1.75,1.48,4.0))
+    check(configured_for(stock,game.body_art) and same_points(pod_points(),STOCK_PODS) and spill_count()==4 and flight.sweep.size.is_equal_approx(Vector3(1.75,1.48,4.0))
         and is_equal_approx(flight.tuck_side,0.32) and is_equal_approx(flight.tuck_lift,0.52),"swap back restores the original stock values")
     var launch := await open_ground(0.60)
     await press("toggle_flight")
