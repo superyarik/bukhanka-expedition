@@ -33,6 +33,22 @@ static func lamp_mounts(variant: int) -> Dictionary:
     return {"head":head,"tail":[Vector3(-0.863,0.855,2.095),Vector3(0.863,0.855,2.095)] as Array[Vector3],
         "fog":fog,"fog_rear":Vector3(0.40,0.58,2.31),"tail_z":2.12}
 
+## Hover kit for `CyberFlight.configure`, in car coordinates. Variant -1 is the stock van with
+## the original flight values. `pods`: the four engines. `sweep`: the clearance box cast before
+## every move, centred 0.93 m above the axle line. `tuck_side`/`tuck_lift`: how far each wheel
+## moves inwards and up as it folds. `footprint`: half-extents of the rectangle sampled under
+## the wheels before touchdown.
+static func flight_profile(variant: int) -> Dictionary:
+    if variant<0:
+        return {"pods":[Vector3(-0.73,0.03,-1.13),Vector3(-0.73,0.03,1.13),Vector3(0.73,0.03,-1.13),Vector3(0.73,0.03,1.13)] as Array[Vector3],
+            "sweep":Vector3(1.75,1.48,4.0),"tuck_side":0.32,"tuck_lift":0.52,"footprint":Vector2(0.73,1.15)}
+    # Both bodies share the chassis. The engines sit in the arches of the outer axles (wheels at
+    # x ±0.98, z ±1.69), raised to the frame. The sweep follows the physics hull from
+    # `lab._make_eight_hull` (1.94 m wide, y 0.04..1.89, 4.37 m long). The 0.49 m balloon tyres
+    # fold further in and up than the stock ones, so they end up inside the body.
+    return {"pods":[Vector3(-1.0,0.06,-1.75),Vector3(-1.0,0.06,1.75),Vector3(1.0,0.06,-1.75),Vector3(1.0,0.06,1.75)] as Array[Vector3],
+        "sweep":Vector3(1.86,1.74,4.24),"tuck_side":0.46,"tuck_lift":0.58,"footprint":Vector2(0.98,1.69)}
+
 static func _glass(tint: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
     material.albedo_color = tint.darkened(0.45)

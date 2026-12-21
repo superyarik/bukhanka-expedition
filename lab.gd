@@ -204,6 +204,7 @@ func _ready() -> void:
     flight = CyberFlight.new()
     add_child(flight)
     flight.setup(car,course,world_bounds)
+    _configure_flight(-1)
     grass_tracks = GrassTracks.new()
     grass_tracks.name = "GrassTireMarks"
     add_child(grass_tracks)
@@ -656,8 +657,6 @@ func _physics_process(dt: float) -> void:
     if Input.is_action_just_pressed("toggle_flight"):
         if trailer_rig.attached != null:
             _notify("Перед взлётом отцепи прицеп")
-        elif car.eight_by_eight_variant>=0:
-            _notify("8×8 · наземный вездеход. Полёт в обычной Буханке.")
         elif taxi.enabled:
             _notify("Выключи такси, чтобы взлететь")
         elif not free_mode:
@@ -801,10 +800,17 @@ func _mount_lamps(variant: int) -> void:
     lamps.set_mounts(m.head,m.tail[0].y,m.tail_z)
     lamps.mount_fog(m.fog,m.fog_rear)
 
+## Hover engines, clearance box, wheel tuck and banked skin of the current vehicle (-1 is the stock van).
+func _configure_flight(variant: int) -> void:
+    var p := EightArt.flight_profile(variant)
+    flight.configure(body_art if variant<0 else big_body_art[variant],p.pods,p.sweep,p.tuck_side,p.tuck_lift,p.footprint)
+
 func _set_eight_variant(variant: int) -> void:
     var previous := car.eight_by_eight_variant
     if previous==variant:
         return
+    # E, N, Tab or a stage key can swap the vehicle mid-air: restore the current wheels and skin first.
+    flight.stop()
     if previous<0:
         stock_grime_before_hangar=grime.level
         stock_mode_before_hangar=mode
@@ -845,6 +851,7 @@ func _set_eight_variant(variant: int) -> void:
         grime.set_grime(stock_grime_before_hangar)
         set_mode(stock_mode_before_hangar,false)
     _mount_lamps(variant)
+    _configure_flight(variant)
     garage.update_modes(1.0 if variant>=0 else 0.0,0.0)
     mountain_fleet.set_active(variant,garage.active_id)
 
@@ -1028,8 +1035,9 @@ func _process(dt: float) -> void:
     camera_help.text = ("Свайп — обзор   ·   щипок — зум" if touch_ui else
         ("H — посадка  ·  Y — выкл. двигатели  ·  Space / Shift — высота" if flight.active else
          "H — взлёт   ·   тяни — обзор   ·   прокрутка / + / − — зум   ·   V — камера сзади"))
-    if not touch_ui and car.eight_by_eight_variant>=0:
-        camera_help.text = "A/D — поворот бортами   ·   K — карта   ·   U — пересесть в ангаре   ·   Q — свет · O — ПТФ"
+    var eight_ground := not touch_ui and car.eight_by_eight_variant>=0 and not flight.active
+    if eight_ground:
+        camera_help.text = "H — взлёт   ·   A/D — поворот бортами   ·   K — карта   ·   U — пересесть в ангаре   ·   Q — свет · O — ПТФ"
     elif not touch_ui and free_mode and not flight.active:
         camera_help.text += "   ·   T — такси"
     if _inside_camera():
@@ -1037,7 +1045,7 @@ func _process(dt: float) -> void:
                             "Тяни мышью — оглядеться  ·  C — сменить ракурс  ·  V — вид сзади")
     if not touch_ui:
         camera_help.text += "   ·   J — зима   ·   L — ночь"
-        if car.eight_by_eight_variant<0:
+        if not eight_ground:
             camera_help.text += "   ·   Q — свет · O — ПТФ"
     elif is_instance_valid(winter_button_label):
         winter_button_label.text = "МЕТЕЛЬ" if winter.enabled else "ЗИМА"
@@ -1076,7 +1084,7 @@ func _process(dt: float) -> void:
     if touch_ui:
         taxi_button.visible = free_mode and not flight.active and car.eight_by_eight_variant<0
         taxi_button_label.text = "ТАКСИ ✓" if taxi.enabled else "ТАКСИ"
-        flight_button.visible = free_mode and not taxi.enabled and car.eight_by_eight_variant<0
+        flight_button.visible = free_mode and not taxi.enabled
         flight_button_label.text = ("АВТО" if flight.engine_cut or flight.drop_flare else ("ОТМЕНА" if flight.landing else "СЕСТЬ")) if flight.active else "ПОЛЁТ"
         var can_maneuver := flight.active and not flight.engine_cut and not flight.drop_flare
         flight_up_button.visible = can_maneuver

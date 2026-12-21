@@ -66,7 +66,9 @@ func _probe() -> void:
     check(game.car==van and van.eight_by_eight_variant==0 and van.wheel_array.size()==8 and van.drive_wheels.size()==8,"swap into full van, one chassis, eight live driven wheels")
     check(van.get_wheel_contact_count()>=7 and not fleet.parked[0].visible and fleet.parked[1].visible,"eight-wheel stance with the other model still parked")
     await press("toggle_flight")
-    check(not game.flight.active,"heavy layouts do not trigger the stock flight rig")
+    check(game.flight.active,"H takes the 8×8 into the air as well (eight_by_eight_flight.gd covers the flight)")
+    await park(fleet.exit_transform(0),0.0)
+    check(not game.flight.active and van.eight_by_eight_variant==0,"back on the ground at the hangar exit")
     await press("mode")
     check(van.drive_wheels.size()==8,"transfer key cannot disable 8x8 drive")
     var start := van.global_position
