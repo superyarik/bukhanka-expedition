@@ -138,34 +138,75 @@ func place_rolling(hill: Dictionary, speed: float, gear: int) -> void:
         wheel.spin = speed/maxf(wheel.tire_radius,0.1)
     lab.gear_forward = gear
     lab.shift_cooldown = 0.0
+    lab.set("auto_throttle",0.0)
 
 func shift_list(log: Array) -> String:
     return "none" if log.is_empty() else ", ".join(log.map(func(e: Dictionary) -> String: return "%.2fs %d>%d" % [e["t"],e["from"],e["to"]]))
 
-## Gas tapping at about 36 km/h, and a dead stop at speed with gas held.
-func gearbox_edge_cases() -> void:
+## Gas tapped 0.6 s on / 0.6 s off for 7.2 s from `kmh` in `gear`; logs every shift from the first tick.
+func tap_run(hill: Dictionary, kmh: float, gear: int) -> void:
     var ride: Vehicle = lab.car
-    var flat := make_hill(0.0)
-    place_rolling(flat,10.0,2)
-    await ticks(60)
+    place_rolling(hill,kmh/3.6,gear)
     var log: Array = []
     var prev := ride.current_gear
     for i in 864:
         if i % 72 == 0:
-            Input.action_press("Throttle") if (i/72) % 2 == 0 else Input.action_release("Throttle")
+            if (i/72) % 2 == 0:
+                Input.action_press("Throttle")
+            else:
+                Input.action_release("Throttle")
         await physics_frame
         if ride.current_gear != prev:
             log.append({"t": float(i)/120.0,"from": prev,"to": ride.current_gear})
             prev = ride.current_gear
     Input.action_release("Throttle")
-    print("TAP RUN shifts: ",shift_list(log))
+    print("TAP RUN %d km/h gear %d shifts: %s" % [int(kmh),gear,shift_list(log)])
     var tap_hunt := false
     for k in range(2,log.size()):
         if log[k-2]["to"]>log[k-2]["from"] and log[k-1]["to"]<log[k-1]["from"] and log[k]["to"]>log[k]["from"] and log[k]["t"]-log[k-2]["t"]<3.0:
             tap_hunt = true
-    check(log.size()<=2,"gas taps 0.6 s on / 0.6 s off from 36 km/h in 2nd: at most 2 shifts in 7 s (%d)" % log.size())
-    check(not tap_hunt,"gas taps: no up-down-up within 3 s")
+    check(log.size()<=2,"gas taps 0.6 s on / 0.6 s off, start %d km/h in gear %d: at most 2 shifts in 7 s, the first upshift included (%d)" % [int(kmh),gear,log.size()])
+    check(not tap_hunt,"gas taps from %d km/h in gear %d: no up-down-up within 3 s" % [int(kmh),gear])
+
+## Full gas held from `kmh` in `gear`: the first downshift time and the speed after `seconds`.
+func kickdown_run(hill: Dictionary, kmh: float, gear: int, seconds: float) -> Dictionary:
+    var ride: Vehicle = lab.car
+    place_rolling(hill,kmh/3.6,gear)
+    await ticks(5)
+    Input.action_press("Throttle")
+    var first_down := -1.0
+    var prev := ride.current_gear
+    var log: Array = []
+    var steps := int(seconds*120.0)
+    for i in steps:
+        await physics_frame
+        if ride.current_gear != prev:
+            log.append({"t": float(i)/120.0,"from": prev,"to": ride.current_gear})
+            if first_down < 0.0 and ride.current_gear < prev:
+                first_down = float(i)/120.0
+            prev = ride.current_gear
+    Input.action_release("Throttle")
+    var kmh_after := ride.linear_velocity.length()*3.6
+    print("KICKDOWN %d km/h gear %d: first downshift %.2f s, %.1f km/h after %.0f s, shifts: %s" % [int(kmh),gear,first_down,kmh_after,seconds,shift_list(log)])
+    return {"down": first_down,"kmh": kmh_after}
+
+## Gas tapping, full-gas kickdown, and a dead stop at speed with gas held.
+func gearbox_edge_cases() -> void:
+    var ride: Vehicle = lab.car
+    var flat := make_hill(0.0)
+    await tap_run(flat,36.0,2)
+    await tap_run(flat,50.0,3)
+    var kd := await kickdown_run(flat,45.0,5,3.0)
+    check(kd["down"] >= 0.0 and kd["down"] <= 1.0,"full gas at 45 km/h in 5th on flat dirt: downshift within 1.0 s (%.2f s)" % kd["down"])
+    check(kd["kmh"] >= 45.0,"full gas at 45 km/h in 5th: speed after 3 s at least 45 km/h (%.1f)" % kd["kmh"])
+    Input.action_press("Brakes")
+    await ticks(120)
+    Input.action_release("Brakes")
     (flat["body"] as Node).free()
+    var slope := make_hill(0.10)
+    var kd2 := await kickdown_run(slope,40.0,4,4.0)
+    check(kd2["kmh"] >= 38.0,"full gas at 40 km/h in 4th on 10%% dirt: speed after 4 s at least 38 km/h (%.1f)" % kd2["kmh"])
+    (slope["body"] as Node).free()
     for grade in [0.0,0.2]:
         var hill := make_hill(grade)
         for gear in [4,5]:
