@@ -152,13 +152,31 @@ func _probe() -> void:
     check(main["advance"] > 0.0,"main climb 4H 4 s: advances, no roll back (%.1f)" % main["advance"])
     check(flat["time_over_4400_first"] <= 0.0,"flat dirt 4H: no time above 4400 rpm in 1st gear (%.2f s)" % flat["time_over_4400_first"])
 
-    # Traction control: wet clay 20%, 4H, on versus off (the lab ANDs this switch into its own rule)
-    var clay_on := await run("clay",0.20,1,6.0)
-    game.traction_control_on = false
-    var clay_off := await run("clay",0.20,1,6.0)
-    game.traction_control_on = true
+    # Ruling P3: traction control must not cost progress. Every climb is run with it off from the same start.
+    var clay_on := {}
+    var clay_off := {}
+    for climb in [["dirt",0.10],["dirt",0.20],["clay",0.10],["clay",0.20],["grass",0.10],["grass",0.20],["main",1],["main",2]]:
+        var on: Dictionary
+        var off: Dictionary
+        for flag in [true,false]:
+            game.test_traction_control_allowed = flag
+            var r: Dictionary
+            if climb[0] == "main":
+                r = await run_main_climb(climb[1],4.0)
+            else:
+                r = await run(climb[0],climb[1],1,6.0)
+            if flag:
+                on = r
+            else:
+                off = r
+        game.test_traction_control_allowed = true
+        var name := "%s %s mode %d" % [climb[0],("z=318" if climb[0] == "main" else "%d%%" % int(climb[1]*100.0)),(climb[1] if climb[0] == "main" else 1)]
+        var floor_adv: float = off["advance"]-maxf(0.03*absf(off["advance"]),0.2)
+        check(on["advance"] >= floor_adv,"%s: advance on %.2f m >= off %.2f m - max(3%%, 0.2 m) = %.2f" % [name,on["advance"],off["advance"],floor_adv])
+        if climb[0] == "clay" and climb[1] == 0.20:
+            clay_on = on
+            clay_off = off
     check(clay_on["slip_avg"] < clay_off["slip_avg"],"clay 20%% 4H: mean drive-wheel slip lower with traction control (%.3f vs %.3f)" % [clay_on["slip_avg"],clay_off["slip_avg"]])
-    check(clay_on["advance"] >= clay_off["advance"]-0.25,"clay 20%% 4H: advance not lower with traction control, 0.25 m tolerance for the free-rev burst it removes (%.2f vs %.2f m)" % [clay_on["advance"],clay_off["advance"]])
     check(clay_on["tcs_time"] > 0.0 and clay_off["tcs_time"] == 0.0,"tcs_active fires with traction control (%.2f s) and never without (%.2f s)" % [clay_on["tcs_time"],clay_off["tcs_time"]])
     check(flat["tcs_time"] < 2.0,"flat dirt: traction control mostly stays out of the way (%.2f s)" % flat["tcs_time"])
     await ticks(2)
@@ -174,14 +192,6 @@ func _probe() -> void:
     car.set_eight_by_eight(-1)
     await ticks(30)
     check(car.eight_by_eight_variant < 0 and car.traction_control_enabled,"traction control is back after leaving the 8x8")
-
-    # Informational runs (printed only)
-    await run("dirt",0.10,1,6.0)
-    for surface in ["clay","grass"]:
-        for grade in [0.10,0.20]:
-            await run(surface,grade,1,6.0)
-    for mode in [0,2,3]:
-        await run_main_climb(mode,4.0)
 
     game.flight.start()
     await ticks(5)
