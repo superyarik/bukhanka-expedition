@@ -49,6 +49,13 @@ func drive(label: String) -> void:
             bad += 1
     check(bad == 0 and s.size() > 0, label + " all " + str(s.size()) + " wheels roll forward " + str(s.map(func(v: float) -> String: return "%.2f" % v)))
 
+## Rewrite every wheel visual with a basis turned past 90 degrees about X: Godot then rebuilds the
+## ZXY Euler angles as (x, PI, PI). Deterministic stand-in for what flight.stop() does on landing.
+func flip_wheels() -> void:
+    for w in lab.car.wheel_array:
+        var n: Node3D = w.wheel_node
+        n.transform = Transform3D(Basis(Vector3.RIGHT, 2.0), n.position)
+
 func _run() -> void:
     lab = load("res://lab.tscn").instantiate()
     lab._setup_actions()
@@ -59,6 +66,17 @@ func _run() -> void:
         lab._set_eight_variant(variant)
         await ticks(60)
         await drive("v%d before flight:" % variant)
+        flip_wheels()
+        await drive("v%d flipped basis:" % variant)
+        # The stock van has beam axles: its per-frame z write hides the flip. Repeat without it.
+        var beams := {}
+        for w in lab.car.wheel_array:
+            beams[w] = w.beam_axle
+            w.beam_axle = 0.0
+        flip_wheels()
+        await drive("v%d flipped basis, no beam axle:" % variant)
+        for w in beams:
+            w.beam_axle = beams[w]
         for cycle in 3:
             lab.flight.start()
             await ticks(30)
