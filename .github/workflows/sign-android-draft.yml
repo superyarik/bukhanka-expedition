@@ -1,4 +1,4 @@
-name: Sign Android APK in a private draft
+name: Sign Android APK in a draft release
 
 'on':
   workflow_dispatch:
@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   sign:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'superyarik/bukhanka-expedition' && github.event.repository.private == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'superyarik/bukhanka-expedition' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     environment: android-signing
@@ -42,7 +42,7 @@ jobs:
       GH_NO_UPDATE_NOTIFIER: '1'
       BUILD_TOOLS_VERSION: 36.1.0
       PACKAGE_ID: org.bukhankalab.expedition.android
-      CERT_FINGERPRINT: 89954babdd42f82ac205c5faf5461e0f9c37358586f68f17ffcd02fe45217d72
+      CERT_FINGERPRINT: bdb7bfb1e2eed041595ff5e41b9814de2fab3e5b06a56ce33f4c4d5ae6baff37
       APP_VERSION: ${{ inputs.version_name }}
       APP_VERSION_CODE: ${{ inputs.version_code }}
       DRAFT_TAG: ${{ inputs.release_tag }}
@@ -78,7 +78,7 @@ jobs:
           cat > "$work/check-draft.sh" <<'SH'
           set -euo pipefail
           gh api "/repos/$GH_REPO" | jq -e --arg repo "$GH_REPO" \
-            '.private == true and .full_name == $repo' > /dev/null
+            '.full_name == $repo' > /dev/null
           gh api "/repos/$GH_REPO/releases/$DRAFT_ID" > "$WORK/draft.json"
           jq -e --arg tag "$DRAFT_TAG" --arg id "$DRAFT_ID" '
             .draft == true and .tag_name == $tag
@@ -132,7 +132,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "/repos/$GH_REPO" | jq -e --arg repo "$GH_REPO" '.private == true and .full_name == $repo' > /dev/null
+          gh api "/repos/$GH_REPO" | jq -e --arg repo "$GH_REPO" '.full_name == $repo' > /dev/null
           DRAFT_ID="$(gh api --paginate "/repos/$GH_REPO/releases?per_page=100" | jq -ser --arg tag "$DRAFT_TAG" '
             [ .[][] | select(.draft == true and .tag_name == $tag) | .id | tostring ]
             | select(length == 1) | .[0] | select(test("^[1-9][0-9]{0,14}$"))
@@ -194,7 +194,7 @@ jobs:
           set -euo pipefail
           bash "$WORK/check-draft.sh"
           jq -e --arg name "$SIGNED_NAME" 'all(.[][]; .name != $name)' "$WORK/assets.json" > /dev/null
-          # Upload host is fixed, same private repository and validated release ID.
+          # Upload host is fixed, same repository and validated release ID.
           # No redirect following; the bearer is consumed only by uploads.github.com.
           # Send the header through stdin so the token is not in the process arguments.
           printf 'Authorization: Bearer %s\n' "$GH_TOKEN" |
@@ -223,7 +223,7 @@ jobs:
           [[ "$signed_id" != "$UNSIGNED_ID" ]]
           gh api --method DELETE "/repos/$GH_REPO/releases/assets/$UNSIGNED_ID" >/dev/null
           {
-            printf 'Signed private draft asset: `%s`\n\n' "$SIGNED_NAME"
+            printf 'Signed draft asset: `%s`\n\n' "$SIGNED_NAME"
             printf 'SHA-256: `%s`\n\n' "$signed_sha"
             printf 'Draft retained. The verified unsigned staging asset was removed.\n'
           } >> "$GITHUB_STEP_SUMMARY"

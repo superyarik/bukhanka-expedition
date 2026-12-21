@@ -3,12 +3,11 @@
 set -u
 set -o pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
-export GH_HOST=github.com GH_PROMPT_DISABLED=1
 umask 077
 REPO=superyarik/bukhanka-expedition
 ROOT="$HOME/Library/Application Support/Bukhanka Expedition Launcher"
 GODOT="${BUKHANKA_GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
-GH="${BUKHANKA_GH:-gh}"
+API="https://api.github.com/repos/$REPO/releases/latest"
 mode="${1:-}"
 stage=''
 say() { printf '%s\n' "$*"; }
@@ -61,22 +60,32 @@ activate() {
   write_version current "$v" || return 1
   current="$v"
 }
+# The repository is public: no GitHub account or CLI is needed. plutil ships with macOS.
+field() { /usr/bin/plutil -extract "$2" raw -o - "$1" 2>/dev/null; }
 update() {
-  local record tag asset digest extra actual project
-  command -v "$GH" >/dev/null 2>&1 || { say 'Нужен GitHub CLI: brew install gh'; return 1; }
-  record=$("$GH" api --hostname github.com "repos/$REPO/releases/latest" --jq '.tag_name as $v | .assets[] | select(.state == "uploaded" and .name == ("Bukhanka-Expedition-" + ($v | ltrimstr("v")) + "-Godot.zip")) | [$v, .name, .digest] | @tsv') || return 1
-  [[ "$record" != *$'\n'* ]] || return 1
-  IFS=$'\t' read -r tag asset digest extra <<< "$record"
+  local meta tag asset digest url count i actual project
+  stage=$(mktemp -d "$ROOT/versions/.install.XXXXXXXX") || return 1
+  meta="$stage/release.json"
+  curl -fsSL --retry 2 --max-time 30 -H 'Accept: application/vnd.github+json' "$API" -o "$meta" || { say 'Не удалось получить сведения о последнем релизе.'; return 1; }
+  tag=$(field "$meta" tag_name) || return 1
   valid_tag "$tag" || { say 'В последнем релизе нет ZIP проекта нужного формата.'; return 1; }
-  [[ "$asset" == "Bukhanka-Expedition-${tag#v}-Godot.zip" && "$digest" =~ ^sha256:[0-9a-f]{64}$ && -z "$extra" ]] || { say 'GitHub не вернул имя ZIP или его контрольную сумму.'; return 1; }
+  asset="Bukhanka-Expedition-${tag#v}-Godot.zip"
+  count=$(field "$meta" assets) && [[ "$count" =~ ^[0-9]+$ ]] || return 1
+  digest='' url=''
+  for ((i = 0; i < count; i++)); do
+    [[ "$(field "$meta" "assets.$i.name")" == "$asset" && "$(field "$meta" "assets.$i.state")" == uploaded ]] || continue
+    [[ -z "$digest" ]] || { say 'В релизе два ZIP с одинаковым именем.'; return 1; }
+    digest=$(field "$meta" "assets.$i.digest")
+    url=$(field "$meta" "assets.$i.browser_download_url")
+  done
+  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ && "$url" == "https://github.com/$REPO/releases/download/$tag/$asset" ]] || { say 'GitHub не вернул имя ZIP или его контрольную сумму.'; return 1; }
   if installed "$tag"; then
     [[ "$(cat "$ROOT/versions/$tag/.ready")" == "$digest" ]] || { say 'ZIP у существующего тега поменялся. Нужен новый номер версии.'; return 1; }
     if [[ "$current" != "$tag" ]]; then activate "$tag" || return 1; fi
     return 0
   fi
-  stage=$(mktemp -d "$ROOT/versions/.install.XXXXXXXX") || return 1
   say "Скачиваю ${tag}…"
-  "$GH" release download "$tag" --repo "$REPO" --pattern "$asset" --output "$stage/game.zip" || return 1
+  curl -fL --retry 2 --progress-bar -o "$stage/game.zip" "$url" || return 1
   actual=$(shasum -a 256 "$stage/game.zip") || return 1
   [[ "sha256:${actual%% *}" == "$digest" ]] || { say 'Контрольная сумма ZIP не совпала.'; return 1; }
   project="$stage/project"
@@ -91,7 +100,7 @@ update() {
     cp "$stage/startup.log" "$ROOT/last-error.log"
     return 1
   fi
-  rm "$stage/game.zip" || return 1
+  rm "$stage/game.zip" "$meta" || return 1
   printf '%s\n' "$digest" > "$stage/.ready" || return 1
   [[ ! -e "$ROOT/versions/$tag" ]] || return 1
   mv "$stage" "$ROOT/versions/$tag" || return 1
@@ -100,7 +109,7 @@ update() {
 }
 if [[ -z "$mode" ]] && ! update; then
   say 'Обновление не установлено. Уже скачанные версии сохранены.'
-  [[ -n "$current" ]] || die 'Нет скачанной версии. Проверь интернет, выполни gh auth login в Терминале под аккаунтом superyarik и попробуй снова.'
+  [[ -n "$current" ]] || die 'Нет скачанной версии. Проверь интернет и попробуй снова.'
 fi
 [[ -n "$current" ]] || die 'Сначала запусти обновление без параметров.'
 say "Запускаю $current во весь экран."

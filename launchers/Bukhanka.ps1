@@ -5,17 +5,18 @@
 # without BOM in the ANSI code page and would break the Russian messages.
 param([switch]$Offline, [switch]$Previous)
 Set-StrictMode -Version 2
-# Not 'Stop': in Windows PowerShell 5.1 that turns any stderr output of gh or
+# Not 'Stop': in Windows PowerShell 5.1 that turns any stderr output of
 # Godot into a terminating error. Failures are checked explicitly below.
 $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
-$env:GH_HOST = 'github.com'
-$env:GH_PROMPT_DISABLED = '1'
+# The repository is public: plain HTTPS, no GitHub account or CLI.
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+$ProgressPreference = 'SilentlyContinue'   # Windows PowerShell 5.1 downloads far slower with the progress bar
 
 $Repo = 'superyarik/bukhanka-expedition'
 function Under([string]$Base, [string]$Child) { if ($Base) { return (Join-Path $Base $Child) } return '' }
 if ($env:BUKHANKA_ROOT) { $Root = $env:BUKHANKA_ROOT } else { $Root = Under $env:LOCALAPPDATA 'Bukhanka Expedition Launcher' }
-if ($env:BUKHANKA_GH) { $Gh = $env:BUKHANKA_GH } else { $Gh = 'gh' }
+$Api = "https://api.github.com/repos/$Repo/releases/latest"
 $Versions = Join-Path $Root 'versions'
 $Lock = Join-Path $Root 'launch.lock'
 $script:Stage = ''
@@ -158,22 +159,26 @@ function Test-CleanLog([string]$Log) {
 }
 
 function Update-Game([string]$GodotConsole) {
-    if (-not (Get-Command $Gh -ErrorAction SilentlyContinue)) {
-        Say 'Нужен GitHub CLI: winget install --id GitHub.cli, затем gh auth login.'
+    try {
+        $release = Invoke-RestMethod -Uri $Api -TimeoutSec 30 -Headers @{ Accept = 'application/vnd.github+json' }
+    } catch {
+        Say 'Не удалось получить сведения о последнем релизе.'
         return $false
     }
-    # Parse JSON here instead of gh --jq: Windows PowerShell 5.1 mangles double
-    # quotes inside arguments passed to native programs.
-    $json = & $Gh api --hostname github.com "repos/$Repo/releases/latest"
-    if ($LASTEXITCODE -ne 0 -or -not $json) { return $false }
-    try { $release = ($json -join "`n") | ConvertFrom-Json } catch { return $false }
     $tag = [string]$release.tag_name
     if (-not (Test-Tag $tag)) { Say 'В последнем релизе нет ZIP проекта нужного формата.'; return $false }
     $asset = 'Bukhanka-Expedition-' + $tag.Substring(1) + '-Godot.zip'
     $found = @($release.assets | Where-Object { $_.state -eq 'uploaded' -and $_.name -eq $asset })
     $digest = ''
-    if ($found.Count -eq 1 -and $found[0].PSObject.Properties['digest']) { $digest = [string]$found[0].digest }
-    if ($digest -cnotmatch '^sha256:[0-9a-f]{64}$') { Say 'GitHub не вернул имя ZIP или его контрольную сумму.'; return $false }
+    $url = ''
+    if ($found.Count -eq 1 -and $found[0].PSObject.Properties['digest']) {
+        $digest = [string]$found[0].digest
+        $url = [string]$found[0].browser_download_url
+    }
+    if ($digest -cnotmatch '^sha256:[0-9a-f]{64}$' -or $url -ne "https://github.com/$Repo/releases/download/$tag/$asset") {
+        Say 'GitHub не вернул имя ZIP или его контрольную сумму.'
+        return $false
+    }
 
     if (Test-Installed $tag) {
         $ready = ([string](Get-Content -LiteralPath (Join-Path (Join-Path $Versions $tag) '.ready') -TotalCount 1)).Trim()
@@ -186,8 +191,8 @@ function Update-Game([string]$GodotConsole) {
     [void](New-Item -ItemType Directory -Path $script:Stage)
     $zip = Join-Path $script:Stage 'game.zip'
     Say "Скачиваю ${tag}…"
-    & $Gh release download $tag --repo $Repo --pattern $asset --output $zip
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $zip -PathType Leaf)) { return $false }
+    try { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -TimeoutSec 900 } catch { Say "Не удалось скачать ZIP: $($_.Exception.Message)"; return $false }
+    if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) { return $false }
     $actual = 'sha256:' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -ne $digest) { Say 'Контрольная сумма ZIP не совпала.'; return $false }
 
@@ -263,7 +268,7 @@ try {
         if (-not $updated) {
             Say 'Обновление не установлено. Уже скачанные версии сохранены.'
             if (-not $script:Current) {
-                Stop-Launcher 'Нет скачанной версии. Проверь интернет, выполни gh auth login под аккаунтом с доступом к репозиторию и попробуй снова.'
+                Stop-Launcher 'Нет скачанной версии. Проверь интернет и попробуй снова.'
             }
         }
     }
