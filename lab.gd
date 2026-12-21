@@ -850,6 +850,9 @@ func _set_eight_variant(variant: int) -> void:
                 lamps.add_lens(pair[0],pair[1])
     for i in big_body_art.size():
         big_body_art[i].visible=i==variant
+    if is_instance_valid(trailer_rig) and trailer_rig.tow_bar != null:
+        trailer_rig.detach()
+        trailer_rig.refresh_hitch()
     if variant>=0:
         for wheel: Wheel in car.eight_by_eight_wheels:
             if not wheel.wheel_node.has_node("BalloonTyreArt"):

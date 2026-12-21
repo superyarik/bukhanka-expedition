@@ -3,6 +3,7 @@ extends Node3D
 ## sideways motion at the axle, so reversing really bends the combination.
 const Layout = preload("res://trailer_layout.gd")
 const Art = preload("res://trailer_art.gd")
+const EightArt = preload("res://eight_by_eight_art.gd")
 const TrailerLamps = preload("res://trailer_lamps.gd")
 const TITLES := ["Мотоцикл","Кросскарт","Лодка","Спорткар"]
 const LENGTHS := Art.HITCH
@@ -14,6 +15,7 @@ const COUPLE_RADIUS := 1.05
 const REVERSE_STOP_ANGLE := 1.12
 const BALL_YAW_TRAVEL := 1.30
 const SURFACE_MASK := 1
+const STOCK_BALL := Vector3(0,-0.015,2.37)
 const TRAILER_LAYER := 4
 var car: Vehicle
 var attached: RigidBody3D
@@ -23,6 +25,8 @@ var tyre_hubs: Dictionary = {}
 var legs: Dictionary = {}
 var trailer_lamps: Dictionary = {}
 var tow_bar: Node3D
+var stock_bar: MeshInstance3D
+var eight_bracket: Node3D
 
 func setup(van: Vehicle, course: Node3D) -> void:
     car = van
@@ -31,7 +35,12 @@ func setup(van: Vehicle, course: Node3D) -> void:
     tow_bar.name = "TrailerHitch"
     car.add_child(tow_bar)
     var steel := Color("#272a2a")
-    _box_mesh(tow_bar,Vector3(0,-0.05,-0.14),Vector3(0.20,0.12,0.36),steel)
+    stock_bar = _box_mesh(tow_bar,Vector3(0,-0.05,-0.14),Vector3(0.20,0.12,0.36),steel)
+    eight_bracket = Node3D.new()
+    eight_bracket.name = "EightBracket"
+    tow_bar.add_child(eight_bracket)
+    for part: Array in EightArt.hitch_bracket():
+        _box_mesh(eight_bracket,part[0],part[1],steel)
     var sphere := SphereMesh.new()
     sphere.radius = 0.047
     sphere.height = 0.094
@@ -42,13 +51,18 @@ func setup(van: Vehicle, course: Node3D) -> void:
     refresh_hitch()
 
 func hitch_offset() -> Vector3:
-    var rear := 2.37
     if car.eight_by_eight_variant >= 0:
-        rear = 2.44
-    return Vector3(0,-0.015,rear)
+        return EightArt.hitch_point(car.eight_by_eight_variant)
+    return STOCK_BALL
+
+func hitch_lift() -> float:
+    return hitch_offset().y-STOCK_BALL.y
 
 func refresh_hitch() -> void:
     tow_bar.position = hitch_offset()
+    var eight: bool = car.eight_by_eight_variant >= 0
+    stock_bar.visible = not eight
+    eight_bracket.visible = eight
 
 func ball() -> Vector3:
     return car.to_global(hitch_offset())
@@ -71,9 +85,12 @@ func can_hook(trailer: RigidBody3D) -> bool:
     if trailer == null or car.linear_velocity.length() > STOP_SPEED:
         return false
     var gap := tongue(trailer)-ball()
-    var aligned_height := absf(gap.y)
+    # The 8x8 ball rides on the frame, higher than any drawbar rests: allow the drawbar to be
+    # that much lower than the ball too. The trailer then tilts nose-up on its coupling, like
+    # behind any lifted truck. The stock van keeps the plain +-0.37 window.
+    var aligned_height := gap.y < 0.37 and gap.y > -0.37-maxf(hitch_lift(),0.0)
     var horizontal := Vector2(gap.x,gap.z).length()
-    return aligned_height < 0.37 and ((horizontal < 0.18 and absf(_bend(trailer)) < 1.41) or
+    return aligned_height and ((horizontal < 0.18 and absf(_bend(trailer)) < 1.41) or
         (horizontal <= COUPLE_RADIUS and trailer.global_basis.z.dot(-car.global_basis.z) > 0.66))
 
 func reverse_blocked() -> bool:
@@ -296,10 +313,10 @@ func _wheel(parent: Node3D, radius: float, width: float, color: Color) -> void:
     tube.radial_segments = 24
     _mesh(parent,tube,Vector3.ZERO,color).rotation.z = PI*0.5
 
-func _box_mesh(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> void:
+func _box_mesh(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
     var cube := BoxMesh.new()
     cube.size = size
-    _mesh(parent,cube,at,color)
+    return _mesh(parent,cube,at,color)
 
 func _mesh(parent: Node3D, source: Mesh, at: Vector3, color: Color) -> MeshInstance3D:
     var node := MeshInstance3D.new()
