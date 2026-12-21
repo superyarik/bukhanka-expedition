@@ -64,9 +64,24 @@ extends RigidBody3D
 ## Ratio of total brake force applied as front wheels : back wheels. If this value is
 ## below 0.0, this value will be automatically calculated instead.
 @export var front_brake_bias := -1.0
-## Prevents engine power from causing the tires to slip beyond this value.
-## Values below 0 disable the effect.
-@export var traction_control_max_slip := 8.0
+## Smooth traction control for the stock van. Off by default; the lab switches it
+## on by driving mode. Slip is a ratio: (drive wheel surface speed - ground speed
+## along the drive direction) / max(ground speed, traction_control_min_speed), so
+## 0.2 means the tyre runs 20% faster than the ground. Positive means wheelspin.
+@export var traction_control_enabled := false
+## Slip ratio at which torque starts (chosen on the hill-climb bench; this tyre model keeps
+## pulling at ratios far above road-car values, and the +3 m/s floor makes launches tolerant) to be reduced, per surface name.
+@export var traction_control_thresholds := {"Road": 0.30, "Dirt": 0.45, "Gravel": 0.60, "Grass": 0.45, "WetClay": 0.75}
+@export var traction_control_default_threshold := 0.45
+## Slip above the threshold at which the reduction reaches its maximum.
+@export var traction_control_band := 0.40
+## The largest share of clutch torque the system removes; it never cuts to zero.
+@export_range(0.0, 0.95) var traction_control_max_cut := 0.3
+## Seconds for the cut to build up from zero to the maximum, and to release again.
+@export var traction_control_ramp_in := 0.15
+@export var traction_control_ramp_out := 0.3
+## Floor for the ground speed in the slip denominator, in m/s.
+@export var traction_control_min_speed := 3.0
 
 @export_subgroup("Front Axle", "front_")
 ## How long the ABS releases the brake, in seconds, when the
@@ -387,6 +402,10 @@ var is_shifting := false
 var is_up_shifting := false
 var need_clutch := false
 var tcs_active := false
+## Mean drive-wheel slip ratio, positive on wheelspin (see traction_control_enabled).
+var drive_slip_ratio := 0.0
+## Current share of clutch torque removed by traction control, 0..traction_control_max_cut.
+var tcs_cut := 0.0
 var stability_active := false
 var stability_yaw_torque := 0.0
 var stability_torque_vector := Vector3.ZERO
@@ -977,17 +996,19 @@ func process_clutch(delta : float):
 	clutch_torque = ((a - b + c)/(motor_moment + drive_inertia_R)) * clutch_factor
 	clutch_torque = clampf(clutch_torque, -max_clutch_torque * clutch_factor, max_clutch_torque * clutch_factor)
 	
-	## Check if traction control is needed and adjust motor speed and clutch torque if needed
-	if traction_control_max_slip > 0.0:
-		var slip_y := 0.0
-		for axle in axles:
-			slip_y = maxf(slip_y, axle.get_max_wheel_slip_y())
-		if slip_y > traction_control_max_slip:
-			tcs_torque_reduction = torque_output
-			clutch_torque = 0.0
-			tcs_active = true
-		else:
-			tcs_active = false
+	## Smooth traction control: remove a share of the clutch torque in proportion to how far
+	## the worst drive wheel is above its surface threshold. The engine still sees the full
+	## load (like a fuel cut), so rpm behaves as without it.
+	var tcs_excess := _update_drive_slip()
+	var tcs_target := 0.0
+	if traction_control_enabled and torque_output > 0.0:
+		tcs_target = clampf(tcs_excess / maxf(traction_control_band, 0.001), 0.0, 1.0) * traction_control_max_cut
+	var tcs_rate := traction_control_max_cut / maxf(traction_control_ramp_in if tcs_target > tcs_cut else traction_control_ramp_out, 0.01)
+	tcs_cut = move_toward(tcs_cut, tcs_target, tcs_rate * delta)
+	tcs_active = tcs_cut > 0.01
+	if tcs_cut > 0.0:
+		tcs_torque_reduction = clutch_torque * tcs_cut
+		clutch_torque -= tcs_torque_reduction
 	
 	var clutch_reaction_torque := clutch_torque + tcs_torque_reduction
 	var new_rpm := motor_rpm - ((ANGULAR_VELOCITY_TO_RPM * delta * clutch_reaction_torque) / motor_moment)
@@ -1001,6 +1022,25 @@ func process_clutch(delta : float):
 		new_rpm = max_rpm * 1.1
 	
 	motor_rpm = new_rpm
+
+## Updates drive_slip_ratio and returns the largest amount by which a drive wheel exceeds
+## its surface threshold. Direction follows the selected gear, so reverse works too.
+func _update_drive_slip() -> float:
+	var dir := -1.0 if current_gear < 0 else 1.0
+	var total := 0.0
+	var excess := 0.0
+	var counted := 0
+	for wheel in drive_wheels:
+		if not wheel.is_colliding():
+			continue
+		var ground := maxf(-wheel.local_velocity.z * dir, 0.0)
+		var slip := (wheel.spin * wheel.tire_radius * dir - ground) / maxf(ground, traction_control_min_speed)
+		total += slip
+		counted += 1
+		var threshold: float = traction_control_thresholds.get(wheel.surface_type, traction_control_default_threshold)
+		excess = maxf(excess, slip - threshold)
+	drive_slip_ratio = total / counted if counted > 0 else 0.0
+	return excess
 
 func process_transmission() -> void:
 	if is_shifting:

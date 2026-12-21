@@ -80,9 +80,15 @@ func drive(start: Vector3, yaw: float, expect_surface: String, mode: int, second
     var rpm_peak := 0.0
     var over := 0
     var upshift := -1.0
+    var slip_sum := 0.0
+    var slip_n := 0
+    var tcs_ticks := 0
     var steps := int(seconds*HZ)
     for i in steps:
         await physics_frame
+        slip_sum += car.drive_slip_ratio
+        slip_n += 1
+        tcs_ticks += int(car.tcs_active)
         if car.current_gear == 1:
             rpm_peak = maxf(rpm_peak,car.motor_rpm)
             if car.motor_rpm > 4400.0:
@@ -100,6 +106,7 @@ func drive(start: Vector3, yaw: float, expect_surface: String, mode: int, second
         "heading_deg": rad_to_deg(wrapf(head-head0,-PI,PI)),
         "rpm_peak_first": rpm_peak, "time_over_4400_first": float(over)/HZ,
         "upshift_time": upshift, "surfaces_ok": surfaces_ok,
+        "slip_avg": slip_sum/maxf(1.0,float(slip_n)), "tcs_time": float(tcs_ticks)/HZ,
     }
 
 ## surface: "dirt" | "clay" | "grass"; grade: rise/run, e.g. 0.2; mode: 0 2H, 1 4H, 2 4L, 3 4L+lock
@@ -122,8 +129,8 @@ func run_main_climb(mode: int, seconds: float) -> Dictionary:
     return r
 
 func record(label: String, r: Dictionary) -> void:
-    var line := "BENCH | %-34s | adv %7.2f | lat %6.2f | head %6.1f | rpm1 %5.0f | >4400 %4.2f s | up %5.2f" % [
-        label,r["advance"],r["lateral"],r["heading_deg"],r["rpm_peak_first"],r["time_over_4400_first"],r["upshift_time"]]
+    var line := "BENCH | %-34s | adv %7.2f | lat %6.2f | head %6.1f | rpm1 %5.0f | >4400 %4.2f s | up %5.2f | slip %5.3f | tcs %4.2f s" % [
+        label,r["advance"],r["lateral"],r["heading_deg"],r["rpm_peak_first"],r["time_over_4400_first"],r["upshift_time"],r["slip_avg"],r["tcs_time"]]
     table.append(line)
     print(line)
 
@@ -137,13 +144,36 @@ func _probe() -> void:
 
     # Gating landmarks (4H = mode 1)
     var flat := await run("dirt",0.0,1,6.0)
-    check(absf(flat["lateral"]) < 0.5,"flat dirt 4H 6 s: sideways drift < 0.5 m (%.2f)" % flat["lateral"])
-    check(absf(flat["heading_deg"]) < 3.0,"flat dirt 4H 6 s: heading change < 3 deg (%.1f)" % flat["heading_deg"])
+    check(flat["advance"] > 20.0 and absf(flat["lateral"]) < 0.5,"flat dirt 4H 6 s: moved > 20 m (%.1f), sideways drift < 0.5 m (%.2f)" % [flat["advance"],flat["lateral"]])
+    check(flat["advance"] > 20.0 and absf(flat["heading_deg"]) < 3.0,"flat dirt 4H 6 s: heading change < 3 deg (%.1f)" % flat["heading_deg"])
     var steep := await run("dirt",0.20,1,6.0)
     check(steep["advance"] >= 12.0,"dirt 20%% 4H 6 s: at least 12 m (%.1f)" % steep["advance"])
     var main := await run_main_climb(1,4.0)
     check(main["advance"] > 0.0,"main climb 4H 4 s: advances, no roll back (%.1f)" % main["advance"])
-    check_expected_fail(flat["time_over_4400_first"] <= 0.0,"flat dirt 4H: no time above 4400 rpm in 1st gear (%.2f s)" % flat["time_over_4400_first"],"Task 5")
+    check(flat["time_over_4400_first"] <= 0.0,"flat dirt 4H: no time above 4400 rpm in 1st gear (%.2f s)" % flat["time_over_4400_first"])
+
+    # Traction control: wet clay 20%, 4H, on versus off (the lab ANDs this switch into its own rule)
+    var clay_on := await run("clay",0.20,1,6.0)
+    game.traction_control_on = false
+    var clay_off := await run("clay",0.20,1,6.0)
+    game.traction_control_on = true
+    check(clay_on["slip_avg"] < clay_off["slip_avg"],"clay 20%% 4H: mean drive-wheel slip lower with traction control (%.3f vs %.3f)" % [clay_on["slip_avg"],clay_off["slip_avg"]])
+    check(clay_on["advance"] >= clay_off["advance"]-0.25,"clay 20%% 4H: advance not lower with traction control, 0.25 m tolerance for the free-rev burst it removes (%.2f vs %.2f m)" % [clay_on["advance"],clay_off["advance"]])
+    check(clay_on["tcs_time"] > 0.0 and clay_off["tcs_time"] == 0.0,"tcs_active fires with traction control (%.2f s) and never without (%.2f s)" % [clay_on["tcs_time"],clay_off["tcs_time"]])
+    check(flat["tcs_time"] < 2.0,"flat dirt: traction control mostly stays out of the way (%.2f s)" % flat["tcs_time"])
+    await ticks(2)
+    check(car.traction_control_enabled,"lab enables traction control on the stock van on the ground")
+    game.drift.progress = 1.0
+    await ticks(3)
+    check(game.drift.blend >= 0.48 and not car.traction_control_enabled,"lab disables traction control in the drift zone (blend %.2f)" % game.drift.blend)
+    await ticks(240)
+    check(game.drift.blend == 0.0 and car.traction_control_enabled,"traction control returns once the drift blend has faded")
+    car.set_eight_by_eight(0)
+    await ticks(3)
+    check(not car.traction_control_enabled,"lab keeps traction control off on the 8x8")
+    car.set_eight_by_eight(-1)
+    await ticks(30)
+    check(car.eight_by_eight_variant < 0 and car.traction_control_enabled,"traction control is back after leaving the 8x8")
 
     # Informational runs (printed only)
     await run("dirt",0.10,1,6.0)
@@ -152,6 +182,10 @@ func _probe() -> void:
             await run(surface,grade,1,6.0)
     for mode in [0,2,3]:
         await run_main_climb(mode,4.0)
+
+    game.flight.start()
+    await ticks(5)
+    check(game.flight.active and not car.traction_control_enabled,"lab keeps traction control off in flight")
 
     print("BENCH TABLE")
     for line in table:
