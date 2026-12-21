@@ -42,14 +42,33 @@ var art: Node3D
 var art_rest := Vector3.ZERO
 var flight_pitch := 0.0
 var flight_roll := 0.0
+# Set per vehicle by configure(): how far each wheel moves inwards and up as it folds, and
+# the half-extents of the rectangle sampled under the wheels before touchdown.
+var tuck_side := 0.0
+var tuck_lift := 0.0
+var footprint := Vector2.ZERO
+var profile_key := []
 
 func setup(vehicle: Vehicle, landscape: Node3D, area: Rect2) -> void:
     body = vehicle
     course = landscape
     bounds = area.grow(-5.0)
-    sweep.size = Vector3(1.75,1.48,4.0)
-    art = body.get_node_or_null("ArtBody") as Node3D
-    _make_fx()
+
+## Fits the hover kit to the current vehicle; `lab.gd` passes `EightArt.flight_profile`.
+## Rebuilds `fx` with engines at `pods` and neon strips along `sweep_size`, keeps `art_node`
+## to bank in flight, and stores the wheel tuck and the landing footprint. The same values
+## again keep the existing kit. Call it on the ground: `lab.gd` ends a flight before a swap.
+func configure(art_node: Node3D, pods: Array[Vector3], sweep_size: Vector3, side: float, lift: float, landing_footprint: Vector2) -> void:
+    var key := [art_node,pods,sweep_size,side,lift,landing_footprint]
+    if key == profile_key and is_instance_valid(fx):
+        return
+    profile_key = key
+    art = art_node
+    sweep.size = sweep_size
+    tuck_side = side
+    tuck_lift = lift
+    footprint = landing_footprint
+    _make_fx(pods,sweep_size)
 
 func _cover(color: Color, glow: bool) -> StandardMaterial3D:
     var mat := StandardMaterial3D.new()
@@ -74,7 +93,12 @@ func _part(parent: Node3D, mesh: Mesh, position: Vector3, mat: Material) -> Mesh
     parent.add_child(n)
     return n
 
-func _make_fx() -> void:
+func _make_fx(pods: Array[Vector3], sweep_size: Vector3) -> void:
+    if is_instance_valid(fx):
+        body.remove_child(fx)
+        fx.queue_free()
+    thrust_discs.clear()
+    engine_spills.clear()
     fx = Node3D.new()
     fx.name = "CyberHoverPads"
     body.add_child(fx)
@@ -97,19 +121,21 @@ func _make_fx() -> void:
     plume.top_radius = 0.128
     plume.bottom_radius = 0.036
     plume.radial_segments = 8
-    for x in [-0.73,0.73]:
-        for z in [-1.13,1.13]:
-            var pod := Node3D.new()
-            pod.position = Vector3(x,0.03,z)
-            fx.add_child(pod)
-            _part(pod,hub,Vector3.ZERO,graphite)
-            _part(pod,ring,Vector3(0,-0.085,0),neon)
-            var wash := _part(pod,plume,Vector3(0,-0.48,0),jet)
-            thrust_discs.append(wash)
-            _make_engine_spill(pod)
-    for x in [-0.935,0.935]:
+    for at in pods:
+        var pod := Node3D.new()
+        pod.position = at
+        fx.add_child(pod)
+        _part(pod,hub,Vector3.ZERO,graphite)
+        _part(pod,ring,Vector3(0,-0.085,0),neon)
+        var wash := _part(pod,plume,Vector3(0,-0.48,0),jet)
+        thrust_discs.append(wash)
+        _make_engine_spill(pod)
+    # Side strips just outside the clearance box, a quarter of its length
+    # (the stock van: x ±0.935, 1.0 m).
+    var rail := sweep_size.x*0.5+0.06
+    for x in [-rail,rail]:
         var strip := BoxMesh.new()
-        strip.size = Vector3(0.031,0.027,1.0)
+        strip.size = Vector3(0.031,0.027,sweep_size.z*0.25)
         _part(fx,strip,Vector3(x,0.13,0.02),neon)
     fx.hide()
 
@@ -151,8 +177,8 @@ func _landing_surface_at(p: Vector3) -> Vector2:
     var front := Vector3.FORWARD.rotated(Vector3.UP,yaw)
     var side := Vector3.RIGHT.rotated(Vector3.UP,yaw)
     var levels: Array[float] = [_ground(p.x,p.z)]
-    for x in [-0.73,0.73]:
-        for z in [-1.15,1.15]:
+    for x in [-footprint.x,footprint.x]:
+        for z in [-footprint.y,footprint.y]:
             var at: Vector3 = p + side*x + front*z
             levels.append(_ground(at.x,at.z))
     return Vector2(levels.min(),levels.max())
@@ -246,7 +272,7 @@ func _update_landing_gear(dt: float) -> void:
         var home := gear_home[i]
         var side := signf(wheel.position.x)
         var axis := Basis(Vector3.FORWARD,side*deg_to_rad(81.0)*tucked)
-        var q := home.origin + Vector3(-side*0.32*tucked,0.52*tucked,0.0)
+        var q := home.origin + Vector3(-side*tuck_side*tucked,tuck_lift*tucked,0.0)
         display.transform = Transform3D(axis*home.basis,q)
         display.visible = gear_visible[i] and gear_tuck < 0.975
 
