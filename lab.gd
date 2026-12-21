@@ -54,6 +54,10 @@ var trailer_label: Label
 const TRAILER_BUTTON := Rect2(679,226,111,40)
 var taxi_button: TouchScreenButton
 var taxi_button_label: Label
+var light_button: TouchScreenButton
+var light_button_label: Label
+var fog_button: TouchScreenButton
+var fog_button_label: Label
 var cabin_look := Vector2.ZERO
 const ORBIT_DEFAULT_PITCH := PI / 7.0
 const ORBIT_DEFAULT_DISTANCE := 7.9
@@ -602,7 +606,7 @@ func _physics_process(dt: float) -> void:
     winter.advance(dt,flight.active)
     if Input.is_action_just_pressed("toggle_night"):
         day_night.toggle()
-        _notify("Ночь · фары включены" if day_night.enabled else "День")
+        _notify(("Ночь · фары включены" if lamps.headlights_on else "Ночь · свет выключен (Q)") if day_night.enabled else "День")
     if Input.is_action_just_pressed("toggle_lights"):
         lamps.set_headlights(not lamps.headlights_on)
         _notify("Свет включён" if lamps.headlights_on else "Свет выключен")
@@ -660,7 +664,7 @@ func _physics_process(dt: float) -> void:
         elif taxi.enabled:
             _notify("Выключи такси, чтобы взлететь")
         elif not free_mode:
-            _notify("Кибербуханка летает только в свободной езде")
+            _notify(_flight_name(false)+" летает только в свободной езде")
         elif flight.active and (flight.engine_cut or flight.drop_flare):
             _notify("Аварийная посадка уже началась")
         elif flight.active:
@@ -672,7 +676,7 @@ func _physics_process(dt: float) -> void:
             grass_tracks.cut_paths()
             winter.tracks.cut_paths()
             flight.start()
-            _notify("Кибербуханка: взлёт")
+            _notify(_flight_name(false)+": взлёт")
     if car.eight_by_eight_variant<0 and drift.advance(dt,free_mode and not flight.active,mode,flight.active):
         _notify("Дрифт-пакет разворачивается" if drift.active else "Дрифт-пакет складывается")
     _discover(dt)
@@ -800,7 +804,13 @@ func _make_eight_hull() -> void:
 func _mount_lamps(variant: int) -> void:
     var m := EightArt.lamp_mounts(variant)
     lamps.set_mounts(m.head,m.tail[0].y,m.tail_z)
-    lamps.mount_fog(m.fog,m.fog_rear)
+    lamps.mount_fog(m.fog,m.fog_rear,body_art if variant<0 else big_body_art[variant])
+
+## Flight name for notices and the HUD: the stock van is the Cyber-Bukhanka, the 8×8 are neutral.
+func _flight_name(hud: bool) -> String:
+    if car.eight_by_eight_variant>=0:
+        return "КИБЕР 8×8" if hud else "Кибер 8×8"
+    return "КИБЕРБУХАНКА" if hud else "Кибербуханка"
 
 ## Hover engines, clearance box, wheel tuck and banked skin of the current vehicle (-1 is the stock van).
 func _configure_flight(variant: int) -> void:
@@ -1019,6 +1029,7 @@ func _process(dt: float) -> void:
     _camera(dt)
     garage.update_modes(1.0 if car.eight_by_eight_variant>=0 else flight.gear_tuck,drift.blend)
     var signal_turn := Input.get_axis("Steer Right","Steer Left") if not flight.active else 0.0
+    lamps.set_airborne(flight.active)
     lamps.advance(dt,day_night.blend, not flight.active and (car.brake_input>0.11 or car.handbrake_input>0.15),not flight.active and car.current_gear<0,signal_turn)
     if is_instance_valid(trailer_rig.attached):
         trailer_rig.trailer_lamps[trailer_rig.attached].mirror(lamps)
@@ -1052,6 +1063,11 @@ func _process(dt: float) -> void:
     elif is_instance_valid(winter_button_label):
         winter_button_label.text = "МЕТЕЛЬ" if winter.enabled else "ЗИМА"
         night_button_label.text = "ДЕНЬ" if day_night.enabled else "НОЧЬ"
+        light_button_label.text = "СВЕТ ✓" if lamps.headlights_on else "СВЕТ"
+        fog_button_label.text = "ПТФ ✓" if lamps.fog_on else "ПТФ"
+        var panel_open := full_map or (is_instance_valid(finish_panel) and finish_panel.visible)
+        light_button.visible = not panel_open
+        fog_button.visible = not panel_open
     _update_audio(dt)
     expires = maxf(0.0,expires-dt)
     message.visible = expires > 0.0
@@ -1081,7 +1097,7 @@ func _process(dt: float) -> void:
     tach_fill.visible = not flight.active
     tach_text.visible = not flight.active
     if flight.active:
-        timer.text = "СТАБИЛИЗАЦИЯ" if flight.drop_flare else ("СВОБОДНОЕ ПАДЕНИЕ" if flight.engine_cut else ("ПОСАДКА" if flight.landing else "КИБЕРБУХАНКА"))
+        timer.text = "СТАБИЛИЗАЦИЯ" if flight.drop_flare else ("СВОБОДНОЕ ПАДЕНИЕ" if flight.engine_cut else ("ПОСАДКА" if flight.landing else _flight_name(true)))
         info.text = "ВЫСОТА  %d м" % roundi(flight.altitude())
     if touch_ui:
         taxi_button.visible = free_mode and not flight.active and car.eight_by_eight_variant<0
@@ -1546,11 +1562,13 @@ func _make_ui() -> void:
         var night_button := _touch(canvas,"toggle_night","НОЧЬ",night_rect.position,night_rect.size)
         night_button_label = night_button.get_child(1) as Label
         camera_reserved.append(night_rect.grow(4.0))
-        var light_rect := Rect2(589,273,84,29)
-        _touch(canvas,"toggle_lights","СВЕТ",light_rect.position,light_rect.size)
+        var light_rect := Rect2(23,364,91,32)
+        light_button = _touch(canvas,"toggle_lights","СВЕТ",light_rect.position,light_rect.size)
+        light_button_label = light_button.get_child(1) as Label
         camera_reserved.append(light_rect.grow(4.0))
-        var fog_rect := Rect2(499,273,84,29)
-        _touch(canvas,"toggle_fog","ПТФ",fog_rect.position,fog_rect.size)
+        var fog_rect := Rect2(124,364,91,32)
+        fog_button = _touch(canvas,"toggle_fog","ПТФ",fog_rect.position,fog_rect.size)
+        fog_button_label = fog_button.get_child(1) as Label
         camera_reserved.append(fog_rect.grow(4.0))
         garage_button = _touch(canvas,"garage_swap","СМЕНА",GARAGE_BUTTON.position,GARAGE_BUTTON.size)
         garage_button.hide()

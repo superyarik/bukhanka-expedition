@@ -55,9 +55,12 @@ func beams_at(head: Array[Vector3], d: float) -> bool:
     return true
 
 func fog_at(front: Array[Vector3], rear: Vector3) -> bool:
-    var lens: Array = lamps.get_children().filter(func(n: Node) -> bool: return n.name.begins_with("FogLensFront"))
-    var back: Array = lamps.get_children().filter(func(n: Node) -> bool: return n.name.begins_with("FogLensRear"))
-    if lens.size()!=2 or back.size()!=1 or lamps.fog_beams.size()!=2:
+    # the lenses ride on the active skin so they bank with it; positions are skin-local
+    var lens: Array = lamps.fog_front_lenses
+    var back: Array = [lamps.fog_rear_lens]
+    if lens.size()!=2 or lamps.fog_beams.size()!=2 or not is_instance_valid(lamps.fog_rear_lens) or not lens.all(func(n: Node3D) -> bool: return n.get_parent()==game.big_body_art[car.eight_by_eight_variant] if car.eight_by_eight_variant>=0 else n.get_parent()==game.body_art):
+        return false
+    if lamps.get_children().any(func(n: Node) -> bool: return n.name.begins_with("FogLens")):
         return false
     for p in front:
         if not lens.any(func(n: Node3D) -> bool: return near(n.position,p,0.01)):
@@ -73,6 +76,7 @@ func _probe() -> void:
     await ticks(30)
     var stock := EightArt.lamp_mounts(-1)
     check(beams_at(stock.head,0.001) and fog_at(stock.fog,stock.fog_rear),"stock van starts on its own beam and fog points")
+    check(stock.fog_rear.x<0.0 and EightArt.lamp_mounts(0).fog_rear.x<0.0 and EightArt.lamp_mounts(1).fog_rear.x<0.0,"rear fog lamp is on the driver's left (-X) like the trailers")
     game.day_night.toggle()
     await ticks(240)
     for variant in [0,1]:
@@ -107,6 +111,24 @@ func _probe() -> void:
         await key(KEY_Q)
         await ticks(10)
         check(lamps.energy("head")>1.0,name+": Q brings them back")
+    # The flatbed has rear turn signals: steering left blinks the left amber lens only.
+    game._set_eight_variant(1)
+    await ticks(30)
+    var amber_l: Array = lamps.groups.get("blinker_l",[])
+    var rear_pos := {}
+    for node in car.find_children("BlinkerLens*","MeshInstance3D",true,false):
+        rear_pos[node.name] = car.to_local((node as Node3D).global_position)
+    check(rear_pos.has("BlinkerLensL") and rear_pos.has("BlinkerLensR") and rear_pos["BlinkerLensL"].x<-0.5 and rear_pos["BlinkerLensR"].x>0.5 and rear_pos["BlinkerLensL"].z>2.0,"flatbed: amber lenses sit on the rear bumper, left at -X")
+    Input.action_press("Steer Left")
+    var left_seen := false
+    var right_seen := false
+    for i in 120:
+        await physics_frame
+        left_seen = left_seen or lit_meshes("blinker_l",0.6).any(func(p: Vector3) -> bool: return p.z>2.0 and p.x<-0.5)
+        right_seen = right_seen or lit_meshes("blinker_r",0.01).size()>0
+    Input.action_release("Steer Left")
+    check(left_seen and not right_seen,"flatbed: steering left blinks a rear amber lens on the left side only")
+    await ticks(60)
     # Lights off, fog on: switching bodies must not relight anything but keeps the fog lamps.
     await key(KEY_Q)
     await key(KEY_O)

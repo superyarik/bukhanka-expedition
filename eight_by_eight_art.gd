@@ -23,15 +23,15 @@ static func lamp_mounts(variant: int) -> Dictionary:
         return {"head":[Vector3(-0.641,0.633,-2.066),Vector3(0.641,0.633,-2.066)] as Array[Vector3],
             "tail":[Vector3(-0.45,0.564,2.14),Vector3(0.45,0.564,2.14)] as Array[Vector3],
             "fog":[Vector3(-0.50,0.38,-2.17),Vector3(0.50,0.38,-2.17)] as Array[Vector3],
-            "fog_rear":Vector3(0.45,0.34,2.20),"tail_z":2.14}
+            "fog_rear":Vector3(-0.45,0.34,2.20),"tail_z":2.14}
     var head: Array[Vector3] = [Vector3(-0.641,0.932,-2.066),Vector3(0.641,0.932,-2.066)]
     var fog: Array[Vector3] = [Vector3(-0.50,0.56,-2.325),Vector3(0.50,0.56,-2.325)]
     if variant==1:
         # The flatbed has only the bumper lamps: red and white lenses on its rear bumper.
         return {"head":head,"tail":[Vector3(-0.75,0.55,2.296),Vector3(0.75,0.55,2.296)] as Array[Vector3],
-            "fog":fog,"fog_rear":Vector3(0.40,0.58,2.31),"tail_z":2.30}
+            "fog":fog,"fog_rear":Vector3(-0.40,0.58,2.31),"tail_z":2.30}
     return {"head":head,"tail":[Vector3(-0.863,0.855,2.095),Vector3(0.863,0.855,2.095)] as Array[Vector3],
-        "fog":fog,"fog_rear":Vector3(0.40,0.58,2.31),"tail_z":2.12}
+        "fog":fog,"fog_rear":Vector3(-0.40,0.58,2.31),"tail_z":2.12}
 
 ## Hover kit for `CyberFlight.configure`, in car coordinates. Variant -1 is the stock van with
 ## the original flight values. `pods`: the four engines. `sweep`: the clearance box cast before
@@ -100,6 +100,13 @@ static func add_lenses(skin: Node3D, variant: int) -> Array:
             var white := _glass(Color("#fff9e8"))
             _piece(skin,"ReverseLens",box,white,white_pos,Vector3.ZERO)
             pairs.append([white,"reverse"])
+        # Turn signals beside the bumper lamps: left is the driver's side (-X, the front is -Z).
+        for side in [-1.0,1.0]:
+            var amber := _glass(Color("#ff991c"))
+            var tab := BoxMesh.new()
+            tab.size = Vector3(0.10,0.055,0.022)
+            _piece(skin,"BlinkerLens"+("L" if side<0.0 else "R"),tab,amber,Vector3(side*0.93,m.tail[0].y,m.tail[0].z+0.001),Vector3.ZERO)
+            pairs.append([amber,"blinker_l" if side<0.0 else "blinker_r"])
     return pairs
 
 const GIFT_PALETTE := {"red":Color("#d8281f"),"green":Color("#1f8a3c"),"blue":Color("#2860c8"),"gold":Color("#e6b422"),"white":Color("#f2f2ec")}

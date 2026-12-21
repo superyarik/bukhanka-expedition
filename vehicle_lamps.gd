@@ -8,6 +8,8 @@ var fog_front_lenses: Array[MeshInstance3D] = []
 var fog_rear_lens: MeshInstance3D
 var headlights_on := true
 var fog_on := false
+## True while the car hovers: the fog beams stay off so the car keeps within the light budget.
+var airborne := false
 var groups := {}
 var last_energy := {}
 var turn := 0.0
@@ -69,6 +71,9 @@ func set_headlights(on: bool) -> void:
 func set_fog(on: bool) -> void:
     fog_on = on
 
+func set_airborne(on: bool) -> void:
+    airborne = on
+
 ## Moves the long beams (left, right) and the rear ground pools to a vehicle's lamps.
 ## The stock van's own points are `EightArt.lamp_mounts(-1)`.
 func set_mounts(head: Array[Vector3], tail_y: float, tail_z := 2.14) -> void:
@@ -79,7 +84,9 @@ func set_mounts(head: Array[Vector3], tail_y: float, tail_z := 2.14) -> void:
 
 ## Fog lamp lenses (round at the front, a bar at the rear) and one wide, low beam per front lamp.
 ## Safe to call again for another vehicle: the existing lenses and beams are moved, never added twice.
-func mount_fog(front: Array[Vector3], rear: Vector3) -> void:
+## The lenses ride on `art` (the vehicle's skin, banked in flight), the beams stay on the lamps node.
+func mount_fog(front: Array[Vector3], rear: Vector3, art: Node3D = null) -> void:
+    var holder: Node3D = art if is_instance_valid(art) else self
     if fog_front_lenses.is_empty():
         for p in front:
             var disc := CylinderMesh.new()
@@ -97,6 +104,9 @@ func mount_fog(front: Array[Vector3], rear: Vector3) -> void:
         var bar := BoxMesh.new()
         bar.size = Vector3(0.12,0.06,0.02)
         fog_rear_lens = _lens_mesh("FogLensRear",bar,Color("#ff3a24"),"fog_rear")
+    for lens in fog_front_lenses+[fog_rear_lens]:
+        if lens.get_parent()!=holder:
+            lens.reparent(holder,false)
     for i in mini(fog_front_lenses.size(),front.size()):
         fog_front_lenses[i].position = front[i]
         fog_beams[i].position = front[i]+Vector3(0,0,-0.05)
@@ -165,6 +175,6 @@ func advance(dt: float, night: float, brake: bool, backing: bool, steer: float) 
     for beam in beams:
         _power(beam,lit*13.5 if headlights_on else 0.0)
     for beam in fog_beams:
-        _power(beam,lit*6.0 if fog_on else 0.0)
+        _power(beam,lit*6.0 if fog_on and not airborne else 0.0)
     _power(tail_pool,lit*(1.9 if brake else 0.26*base))
     _power(reverse_pool,lit*2.35 if backing else 0.0)
