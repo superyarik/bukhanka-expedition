@@ -220,6 +220,7 @@ func _ready() -> void:
     lamps.name = "VehicleLamps"
     car.add_child(lamps)
     lamps.setup(body_art)
+    lamps.mount_fog([Vector3(-0.50,0.38,-2.17),Vector3(0.50,0.38,-2.17)],Vector3(0.45,0.34,2.20))
     drift = DriftKit.new()
     drift.name = "DriftKit"
     add_child(drift)
@@ -272,7 +273,7 @@ func _setup_actions() -> void:
         "toggle_transmission": [KEY_G], "gear_up": [KEY_X], "gear_down": [KEY_Z],
         "zoom_in": [KEY_EQUAL, KEY_KP_ADD], "zoom_out": [KEY_MINUS, KEY_KP_SUBTRACT],
         "toggle_flight": [KEY_H], "flight_cut_engines": [KEY_Y], "flight_up": [KEY_SPACE], "flight_down": [KEY_SHIFT],
-        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P]
+        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P]
     }
     for i in STAGES.size():
         bindings["stage_" + str(i)] = [KEY_1+i]
@@ -601,6 +602,12 @@ func _physics_process(dt: float) -> void:
     if Input.is_action_just_pressed("toggle_night"):
         day_night.toggle()
         _notify("Ночь · фары включены" if day_night.enabled else "День")
+    if Input.is_action_just_pressed("toggle_lights"):
+        lamps.set_headlights(not lamps.headlights_on)
+        _notify("Свет включён" if lamps.headlights_on else "Свет выключен")
+    if Input.is_action_just_pressed("toggle_fog"):
+        lamps.set_fog(not lamps.fog_on)
+        _notify("Противотуманки включены" if lamps.fog_on else "Противотуманки выключены")
     day_night.advance(dt,winter.haze)
     if Input.is_action_just_pressed("switch_mode"):
         if free_mode:
@@ -1013,7 +1020,7 @@ func _process(dt: float) -> void:
         ("H — посадка  ·  Y — выкл. двигатели  ·  Space / Shift — высота" if flight.active else
          "H — взлёт   ·   тяни — обзор   ·   прокрутка / + / − — зум   ·   V — камера сзади"))
     if not touch_ui and car.eight_by_eight_variant>=0:
-        camera_help.text = "A/D — поворот бортами   ·   K — карта   ·   U — пересесть в ангаре"
+        camera_help.text = "A/D — поворот бортами   ·   K — карта   ·   U — пересесть в ангаре   ·   Q — свет · O — ПТФ"
     elif not touch_ui and free_mode and not flight.active:
         camera_help.text += "   ·   T — такси"
     if _inside_camera():
@@ -1021,6 +1028,8 @@ func _process(dt: float) -> void:
                             "Тяни мышью — оглядеться  ·  C — сменить ракурс  ·  V — вид сзади")
     if not touch_ui:
         camera_help.text += "   ·   J — зима   ·   L — ночь"
+        if car.eight_by_eight_variant<0:
+            camera_help.text += "   ·   Q — свет · O — ПТФ"
     elif is_instance_valid(winter_button_label):
         winter_button_label.text = "МЕТЕЛЬ" if winter.enabled else "ЗИМА"
         night_button_label.text = "ДЕНЬ" if day_night.enabled else "НОЧЬ"
@@ -1518,6 +1527,12 @@ func _make_ui() -> void:
         var night_button := _touch(canvas,"toggle_night","НОЧЬ",night_rect.position,night_rect.size)
         night_button_label = night_button.get_child(1) as Label
         camera_reserved.append(night_rect.grow(4.0))
+        var light_rect := Rect2(589,273,84,29)
+        _touch(canvas,"toggle_lights","СВЕТ",light_rect.position,light_rect.size)
+        camera_reserved.append(light_rect.grow(4.0))
+        var fog_rect := Rect2(499,273,84,29)
+        _touch(canvas,"toggle_fog","ПТФ",fog_rect.position,fog_rect.size)
+        camera_reserved.append(fog_rect.grow(4.0))
         garage_button = _touch(canvas,"garage_swap","СМЕНА",GARAGE_BUTTON.position,GARAGE_BUTTON.size)
         garage_button.hide()
         trailer_button = _touch(canvas,"trailer_hitch","СЦЕПКА",TRAILER_BUTTON.position,TRAILER_BUTTON.size)

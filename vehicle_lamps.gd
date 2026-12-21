@@ -3,6 +3,9 @@ extends Node3D
 var beams: Array[SpotLight3D] = []
 var reverse_pool: SpotLight3D
 var tail_pool: SpotLight3D
+var fog_beams: Array[SpotLight3D] = []
+var headlights_on := true
+var fog_on := false
 var groups := {}
 var last_energy := {}
 var turn := 0.0
@@ -47,10 +50,56 @@ func _material_lenses(m: MeshInstance3D) -> void:
         clone.emission_enabled = true
         clone.emission = Color("#fff9e8") if id=="head" or id=="reverse" else (Color("#ff2919") if id=="tail" else Color("#ff991c"))
         clone.emission_energy_multiplier = 0.0
-        var collection: Array = groups.get(id,[])
-        collection.append(clone)
-        groups[id] = collection
+        add_lens(clone,id)
         m.set_surface_override_material(i,clone)
+
+## Registers a lens material so `_glow(id)` drives its emission.
+func add_lens(material: StandardMaterial3D, id: String) -> void:
+    var collection: Array = groups.get(id,[])
+    collection.append(material)
+    groups[id] = collection
+
+func set_headlights(on: bool) -> void:
+    headlights_on = on
+
+func set_fog(on: bool) -> void:
+    fog_on = on
+
+## Fog lamp lenses (round at the front, a bar at the rear) and one wide, low beam per front lamp.
+func mount_fog(front: Array[Vector3], rear: Vector3) -> void:
+    for p in front:
+        var disc := CylinderMesh.new()
+        disc.top_radius = 0.08
+        disc.bottom_radius = 0.08
+        disc.height = 0.03
+        disc.radial_segments = 24
+        disc.rings = 1
+        var lens := _lens_mesh("FogLensFront",disc,Color("#fff6d8"),"fog_front")
+        lens.position = p
+        lens.rotation = Vector3(PI*0.5,0,0)
+        var beam := _spot("FogBeam",p+Vector3(0,0,-0.05),Vector3(-0.12,0,0),28.0,62.0,Color("#ffe9a8"))
+        beam.spot_attenuation = 1.1
+        fog_beams.append(beam)
+    var bar := BoxMesh.new()
+    bar.size = Vector3(0.12,0.06,0.02)
+    var tail := _lens_mesh("FogLensRear",bar,Color("#ff3a24"),"fog_rear")
+    tail.position = rear
+
+func _lens_mesh(label: String, mesh: Mesh, tint: Color, id: String) -> MeshInstance3D:
+    var material := StandardMaterial3D.new()
+    material.albedo_color = tint.darkened(0.45)
+    material.roughness = 0.25
+    material.emission_enabled = true
+    material.emission = tint
+    material.emission_energy_multiplier = 0.0
+    mesh.surface_set_material(0,material)
+    var node := MeshInstance3D.new()
+    node.name = label
+    node.mesh = mesh
+    node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(node,true)
+    add_lens(material,id)
+    return node
 
 func energy(id: String) -> float:
     return float(last_energy.get(id,0.0))
@@ -86,14 +135,19 @@ func advance(dt: float, night: float, brake: bool, backing: bool, steer: float) 
     var pulse := 1.0 if blink_time<0.38 else 0.0
     var left := pulse if turn>0.0 else 0.0
     var right := pulse if turn<0.0 else 0.0
-    _glow("head",2.9)
-    _glow("tail",2.85 if brake else 0.62)
+    var base := 1.0 if headlights_on else 0.0
+    _glow("head",2.9*base)
+    _glow("tail",2.85 if brake else 0.62*base)
     _glow("reverse",2.03 if backing else 0.0)
-    _glow("corner_l",0.32+left*2.45)
-    _glow("corner_r",0.32+right*2.45)
+    _glow("corner_l",0.32*base+left*2.45)
+    _glow("corner_r",0.32*base+right*2.45)
     _glow("blinker_l",left*2.45)
     _glow("blinker_r",right*2.45)
+    _glow("fog_front",2.4 if fog_on else 0.0)
+    _glow("fog_rear",2.2 if fog_on else 0.0)
     for beam in beams:
-        _power(beam,lit*13.5)
-    _power(tail_pool,lit*(1.9 if brake else 0.26))
+        _power(beam,lit*13.5 if headlights_on else 0.0)
+    for beam in fog_beams:
+        _power(beam,lit*6.0 if fog_on else 0.0)
+    _power(tail_pool,lit*(1.9 if brake else 0.26*base))
     _power(reverse_pool,lit*2.35 if backing else 0.0)
