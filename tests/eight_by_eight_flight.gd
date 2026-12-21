@@ -136,7 +136,10 @@ func fly_eight(variant: int) -> void:
     check(configured_for(p,art),tag+"vehicle switch configures the 8×8 profile and its art")
     check(not game.camera_help.text.is_empty() and (game.touch_ui or game.camera_help.text.contains("H — взлёт")),tag+"8×8 key hint lists H — take-off")
     if game.touch_ui:
+        game._set_touch_menu(true)
+        await ticks(3)
         check(game.flight_button.visible,tag+"touch flight button shows on the 8×8")
+        game._set_touch_menu(false)
     var start := await open_ground(0.68)
     check(car.get_wheel_contact_count()==8,tag+"parked on eight wheels before take-off")
     await press("toggle_flight")

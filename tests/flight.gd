@@ -31,8 +31,11 @@ func _probe() -> void:
     var launch := ride.global_position
     check(not lab.flight.active and ride.is_physics_processing(),"starts on wheels")
     if lab.touch_ui:
+        lab._set_touch_menu(true)
+        await ticks(3)
         touch(2,Vector2(703,457),true); await ticks(3)
         touch(2,Vector2(703,457),false); await ticks(165)
+        lab._set_touch_menu(false)
         check(lab.flight.active and ride.position.y>launch.y+2.2,"mobile flight button produces takeoff")
         var from := ride.global_position
         touch(0,Vector2(890,450),true)

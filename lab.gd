@@ -107,10 +107,22 @@ const FLIGHT_UP_BUTTON := Rect2(725,315,65,50)
 const FLIGHT_DOWN_BUTTON := Rect2(795,315,62,50)
 ## Left column above СВЕТ: 16+ px from every button, well away from the flight cluster on the right.
 const TILT_BUTTON := Rect2(23,312,100,32)
+## ☰ sits in the top-right corner; the menu row beside it is shifted left and narrowed to clear the speed panel.
+const MENU_BUTTON := Rect2(891,16,52,53)
+const TOUCH_FILL_REST := 0.34
+const TOUCH_FILL_PRESSED := 0.8
+const TOUCH_LABEL_REST := 0.5
 ## No gravity reading (no sensor, or it is not running): tilt stays neutral until one arrives.
 const TILT_NO_SENSOR := "Датчик наклона недоступен"
 var camera_mouse_button := 0
 var camera_reserved: Array[Rect2] = []
+## Parallel to camera_reserved: the button that owns each rect (null = always reserved). A swipe may start under a hidden button.
+var camera_reserved_owner: Array = []
+## Phone only: the ☰ menu. Closed at every start and never saved.
+var touch_menu_open := false
+## Menu buttons whose only extra rule is that the menu is open.
+var touch_menu_plain: Array[TouchScreenButton] = []
+var menu_label: Label
 var camera_help: Label
 var run = Run.new()
 var practice := false
@@ -288,7 +300,7 @@ func _setup_actions() -> void:
         "toggle_transmission": [KEY_G], "gear_up": [KEY_X], "gear_down": [KEY_Z],
         "zoom_in": [KEY_EQUAL, KEY_KP_ADD], "zoom_out": [KEY_MINUS, KEY_KP_SUBTRACT],
         "toggle_flight": [KEY_H], "flight_cut_engines": [KEY_Y], "flight_up": [KEY_SPACE], "flight_down": [KEY_SHIFT],
-        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P], "toggle_tilt": []
+        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P], "toggle_tilt": [], "touch_menu": []
     }
     for i in STAGES.size():
         bindings["stage_" + str(i)] = [KEY_1+i]
@@ -617,6 +629,8 @@ func _physics_process(dt: float) -> void:
     if Input.is_action_just_pressed("toggle_night"):
         day_night.toggle()
         _notify(("Ночь · фары включены" if lamps.headlights_on else "Ночь · свет выключен (Q)") if day_night.enabled else "День")
+    if touch_ui and Input.is_action_just_pressed("touch_menu"):
+        _set_touch_menu(not touch_menu_open)
     if touch_ui and Input.is_action_just_pressed("toggle_tilt"):
         tilt.set_enabled(not tilt.enabled)
         if tilt.enabled:
@@ -1093,9 +1107,11 @@ func _process(dt: float) -> void:
         fog_button_label.text = "ПТФ ✓" if lamps.fog_on else "ПТФ"
         tilt_button_label.text = "НАКЛОН ✓" if tilt.enabled else "НАКЛОН"
         var panel_open := full_map or (is_instance_valid(finish_panel) and finish_panel.visible)
-        light_button.visible = not panel_open
-        fog_button.visible = not panel_open
-        tilt_button.visible = not panel_open and free_mode and not taxi.enabled
+        light_button.visible = touch_menu_open and not panel_open
+        fog_button.visible = touch_menu_open and not panel_open
+        tilt_button.visible = touch_menu_open and not panel_open and free_mode and not taxi.enabled
+        for menu_button in touch_menu_plain:
+            menu_button.visible = touch_menu_open
     _update_audio(dt)
     expires = maxf(0.0,expires-dt)
     message.visible = expires > 0.0
@@ -1116,7 +1132,7 @@ func _process(dt: float) -> void:
         gear_minus_button.visible = manual_transmission and not flight.active
         gear_plus_button.visible = manual_transmission and not flight.active
         gear_mode_label.text = "РУЧН." if manual_transmission else "АВТО"
-        (gear_mode_label.get_parent() as CanvasItem).visible = not flight.active
+        (gear_mode_label.get_parent() as CanvasItem).visible = touch_menu_open and not flight.active
     timer.text = "СВОБОДНАЯ ЕЗДА" if free_mode else ("%s    •    %d/%d" % [_clock(run.total()),run.done,STAGES.size()] if not practice else "ТРЕНИРОВКА")
     if car.eight_by_eight_variant>=0 and free_mode:
         timer.text = MountainFleet.NAMES[car.eight_by_eight_variant].to_upper()
@@ -1128,14 +1144,14 @@ func _process(dt: float) -> void:
         timer.text = "СТАБИЛИЗАЦИЯ" if flight.drop_flare else ("СВОБОДНОЕ ПАДЕНИЕ" if flight.engine_cut else ("ПОСАДКА" if flight.landing else _flight_name(true)))
         info.text = "ВЫСОТА  %d м" % roundi(flight.altitude())
     if touch_ui:
-        taxi_button.visible = free_mode and not flight.active and car.eight_by_eight_variant<0
+        taxi_button.visible = touch_menu_open and free_mode and not flight.active and car.eight_by_eight_variant<0
         taxi_button_label.text = "ТАКСИ ✓" if taxi.enabled else "ТАКСИ"
-        flight_button.visible = free_mode and not taxi.enabled
+        flight_button.visible = free_mode and not taxi.enabled and (touch_menu_open or flight.active)
         flight_button_label.text = ("АВТО" if flight.engine_cut or flight.drop_flare else ("ОТМЕНА" if flight.landing else "СЕСТЬ")) if flight.active else "ПОЛЁТ"
         var can_maneuver := flight.active and not flight.engine_cut and not flight.drop_flare
         flight_up_button.visible = can_maneuver
         flight_down_button.visible = can_maneuver
-        flight_cut_button.visible = can_maneuver and not flight.landing
+        flight_cut_button.visible = touch_menu_open and can_maneuver and not flight.landing
     var stage_hint := stage_name
     if not practice and not run.is_finished():
         stage_hint = "Створ пропущен  ·  вернись" if z > target + 1.5 else stage_name + ("   ·   створ в %d м" % maxi(0,roundi(target-z)))
@@ -1275,17 +1291,16 @@ func _unhandled_input(event: InputEvent) -> void:
             return
         if not touch_ui or not _orbit_allowed() or camera_touches.size() >= 2:
             return
-        for reserved in camera_reserved:
-            if reserved.has_point(event.position):
+        for i in camera_reserved.size():
+            var owner_button = camera_reserved_owner[i] if i<camera_reserved_owner.size() else null
+            if owner_button!=null and (not is_instance_valid(owner_button) or not owner_button.visible):
+                continue
+            if camera_reserved[i].has_point(event.position):
                 return
-        if manual_transmission and (SHIFT_UP_BUTTON.grow(6.0).has_point(event.position) or SHIFT_DOWN_BUTTON.grow(6.0).has_point(event.position)):
-            return
-        if is_instance_valid(garage_button) and garage_button.visible and GARAGE_BUTTON.has_point(event.position):
-            return
-        if free_mode and FLIGHT_BUTTON.grow(5.0).has_point(event.position):
-            return
-        if flight.active and (FLIGHT_CUT_BUTTON.grow(3.0).has_point(event.position) or FLIGHT_UP_BUTTON.grow(5.0).has_point(event.position) or FLIGHT_DOWN_BUTTON.grow(5.0).has_point(event.position)):
-            return
+        for extra in [[gear_plus_button,SHIFT_UP_BUTTON.grow(6.0)],[gear_minus_button,SHIFT_DOWN_BUTTON.grow(6.0)],[garage_button,GARAGE_BUTTON],[flight_button,FLIGHT_BUTTON.grow(5.0)],
+                [flight_cut_button,FLIGHT_CUT_BUTTON.grow(3.0)],[flight_up_button,FLIGHT_UP_BUTTON.grow(5.0)],[flight_down_button,FLIGHT_DOWN_BUTTON.grow(5.0)]]:
+            if is_instance_valid(extra[0]) and extra[0].visible and extra[1].has_point(event.position):
+                return
         camera_touches[event.index] = event.position
     elif event is InputEventScreenDrag and touch_ui and camera_touches.has(event.index) and _orbit_allowed():
         var previous: Vector2 = camera_touches[event.index]
@@ -1563,53 +1578,62 @@ func _make_ui() -> void:
     camera_help = _label("",Vector2(350 if touch_ui else 20,506 if touch_ui else 520),12)
     canvas.add_child(camera_help)
     var controls := [
-        ["Steer Left","ВЛЕВО",Vector2(23,416),Vector2(91,88)],
-        ["Steer Right","ВПРАВО",Vector2(124,416),Vector2(91,88)],
-        ["touch_brakes","ТОРМОЗ",Vector2(744,416),Vector2(91,88)],
-        ["touch_throttle","ГАЗ",Vector2(845,396),Vector2(91,108)],
-        ["touch_reverse","R",Vector2(874,305),Vector2(60,55)],
-        ["mode","РАЗДАТКА",Vector2(627,16),Vector2(127,53)],
-        ["overview","ВИД",Vector2(761,16),Vector2(57,53)],
-        ["switch_mode","РЕЖИМ",Vector2(824,16),Vector2(61,53)],
-        ["reset_car","СБРОС",Vector2(891,16),Vector2(52,53)],
-        ["full_map","КАРТА",Vector2(859,229),Vector2(84,39)]
+        ["Steer Left","ВЛЕВО",Vector2(23,416),Vector2(91,88),true],
+        ["Steer Right","ВПРАВО",Vector2(124,416),Vector2(91,88),true],
+        ["touch_brakes","ТОРМОЗ",Vector2(744,416),Vector2(91,88),true],
+        ["touch_throttle","ГАЗ",Vector2(845,396),Vector2(91,108),true],
+        ["touch_reverse","R",Vector2(874,305),Vector2(60,55),true],
+        ["mode","РАЗДАТКА",Vector2(617,16),Vector2(96,53),false],
+        ["overview","ВИД",Vector2(717,16),Vector2(50,53),false],
+        ["switch_mode","РЕЖИМ",Vector2(771,16),Vector2(58,53),false],
+        ["reset_car","СБРОС",Vector2(833,16),Vector2(52,53),false],
+        ["full_map","КАРТА",Vector2(859,229),Vector2(84,39),false]
     ]
     for item in controls:
-        _touch(canvas,item[0],item[1],item[2],item[3])
-        camera_reserved.append(Rect2(item[2],item[3]).grow(6.0))
+        var control_button := _touch(canvas,item[0],item[1],item[2],item[3],item[4])
+        _reserve(control_button,Rect2(item[2],item[3]).grow(6.0))
+        if not item[4]:
+            touch_menu_plain.append(control_button)
+    if touch_ui:
+        var menu_button := _touch(canvas,"touch_menu","☰",MENU_BUTTON.position,MENU_BUTTON.size)
+        menu_label = menu_button.get_child(1) as Label
+        menu_label.add_theme_font_size_override("font_size",26)
+        _reserve(menu_button,MENU_BUTTON.grow(6.0))
     var taxi_rect := Rect2(859,273,84,29)
     taxi_button = _touch(canvas,"toggle_taxi","ТАКСИ",taxi_rect.position,taxi_rect.size)
     taxi_button_label = taxi_button.get_child(1) as Label
-    camera_reserved.append(taxi_rect.grow(6.0))
+    _reserve(taxi_button,taxi_rect.grow(6.0))
     if touch_ui:
         var winter_rect := Rect2(769,273,84,29)
         var winter_button := _touch(canvas,"toggle_winter","ЗИМА",winter_rect.position,winter_rect.size)
         winter_button_label = winter_button.get_child(1) as Label
-        camera_reserved.append(winter_rect.grow(4.0))
+        _reserve(winter_button,winter_rect.grow(4.0))
+        touch_menu_plain.append(winter_button)
         var night_rect := Rect2(679,273,84,29)
         var night_button := _touch(canvas,"toggle_night","НОЧЬ",night_rect.position,night_rect.size)
         night_button_label = night_button.get_child(1) as Label
-        camera_reserved.append(night_rect.grow(4.0))
+        _reserve(night_button,night_rect.grow(4.0))
+        touch_menu_plain.append(night_button)
         var light_rect := Rect2(23,364,91,32)
         light_button = _touch(canvas,"toggle_lights","СВЕТ",light_rect.position,light_rect.size)
         light_button_label = light_button.get_child(1) as Label
-        camera_reserved.append(light_rect.grow(4.0))
+        _reserve(light_button,light_rect.grow(4.0))
         var fog_rect := Rect2(124,364,91,32)
         fog_button = _touch(canvas,"toggle_fog","ПТФ",fog_rect.position,fog_rect.size)
         fog_button_label = fog_button.get_child(1) as Label
-        camera_reserved.append(fog_rect.grow(4.0))
+        _reserve(fog_button,fog_rect.grow(4.0))
         tilt_button = _touch(canvas,"toggle_tilt","НАКЛОН",TILT_BUTTON.position,TILT_BUTTON.size)
         tilt_button_label = tilt_button.get_child(1) as Label
-        camera_reserved.append(TILT_BUTTON.grow(4.0))
+        _reserve(tilt_button,TILT_BUTTON.grow(4.0))
         garage_button = _touch(canvas,"garage_swap","СМЕНА",GARAGE_BUTTON.position,GARAGE_BUTTON.size)
         garage_button.hide()
         trailer_button = _touch(canvas,"trailer_hitch","СЦЕПКА",TRAILER_BUTTON.position,TRAILER_BUTTON.size)
         trailer_label = trailer_button.get_child(1) as Label
         trailer_button.hide()
-        camera_reserved.append(TRAILER_BUTTON.grow(5.0))
+        _reserve(trailer_button,TRAILER_BUTTON.grow(5.0))
     var gearbox_button := _touch(canvas,"toggle_transmission","АВТО",SHIFT_MODE_BUTTON.position,SHIFT_MODE_BUTTON.size)
     gear_mode_label = gearbox_button.get_child(1) as Label
-    camera_reserved.append(SHIFT_MODE_BUTTON.grow(6.0))
+    _reserve(gearbox_button,SHIFT_MODE_BUTTON.grow(6.0))
     gear_minus_button = _touch(canvas,"gear_down","−",SHIFT_DOWN_BUTTON.position,SHIFT_DOWN_BUTTON.size)
     gear_plus_button = _touch(canvas,"gear_up","+",SHIFT_UP_BUTTON.position,SHIFT_UP_BUTTON.size)
     gear_minus_button.hide()
@@ -1622,6 +1646,12 @@ func _make_ui() -> void:
     flight_cut_button.hide()
     flight_up_button.hide()
     flight_down_button.hide()
+    if touch_ui:
+        # Nothing but the five driving buttons, ☰ and the situational ones is on screen until ☰ is pressed.
+        for hidden_at_start in [taxi_button,flight_button,gearbox_button]:
+            hidden_at_start.hide()
+        for plain in touch_menu_plain:
+            plain.hide()
     finish_panel = _panel(canvas,Vector2(255,131),Vector2(450,263),Color(0.053,0.113,0.107,0.96))
     finish_text = _label("",Vector2(0,18),22)
     finish_text.size = Vector2(450,228)
@@ -1781,7 +1811,17 @@ func _label(words: String, at: Vector2, fontsize: int) -> Label:
     l.add_theme_constant_override("shadow_offset_y",2)
     return l
 
-func _touch(layer: CanvasLayer, action: String, words: String, at: Vector2, s: Vector2) -> TouchScreenButton:
+func _reserve(button: TouchScreenButton, rect: Rect2) -> void:
+    camera_reserved.append(rect)
+    camera_reserved_owner.append(button)
+
+func _set_touch_menu(open: bool) -> void:
+    touch_menu_open = open and touch_ui
+    if is_instance_valid(menu_label):
+        menu_label.text = "✕" if touch_menu_open else "☰"
+
+## `translucent` marks the translucent driving buttons: faint at rest, clearly lit while a finger is on them.
+func _touch(layer: CanvasLayer, action: String, words: String, at: Vector2, s: Vector2, translucent := false) -> TouchScreenButton:
     var b := TouchScreenButton.new()
     b.name = "Touch_" + action.replace(" ","_")
     b.action = action
@@ -1805,4 +1845,13 @@ func _touch(layer: CanvasLayer, action: String, words: String, at: Vector2, s: V
     l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     b.add_child(l)
+    if translucent:
+        var dim := func() -> void:
+            p.color.a = TOUCH_FILL_REST
+            l.modulate.a = TOUCH_LABEL_REST
+        dim.call()
+        b.pressed.connect(func() -> void:
+            p.color.a = TOUCH_FILL_PRESSED
+            l.modulate.a = 1.0)
+        b.released.connect(dim)
     return b
