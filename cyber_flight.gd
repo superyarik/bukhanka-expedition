@@ -62,9 +62,10 @@ func setup(vehicle: Vehicle, landscape: Node3D, area: Rect2) -> void:
 ## Fits the hover kit to the current vehicle; `lab.gd` passes `EightArt.flight_profile`.
 ## Rebuilds `fx` with engines at `pods` and neon strips along `sweep_size`, keeps `art_node`
 ## to bank in flight, and stores the wheel tuck and the landing footprint. The same values
-## again keep the existing kit. Call it on the ground: `lab.gd` ends a flight before a swap.
-func configure(art_node: Node3D, pods: Array[Vector3], sweep_size: Vector3, side: float, lift: float, landing_footprint: Vector2) -> void:
-    var key := [art_node,pods,sweep_size,side,lift,landing_footprint]
+## again keep the existing kit. `spills` lists the pod indices with a ground light (the
+## per-object light budget is 8); empty means none. Call it on the ground: `lab.gd` ends a flight before a swap.
+func configure(art_node: Node3D, pods: Array[Vector3], sweep_size: Vector3, side: float, lift: float, landing_footprint: Vector2, spills: Array[int] = []) -> void:
+    var key := [art_node,pods,spills,sweep_size,side,lift,landing_footprint]
     if key == profile_key and is_instance_valid(fx):
         return
     profile_key = key
@@ -73,7 +74,7 @@ func configure(art_node: Node3D, pods: Array[Vector3], sweep_size: Vector3, side
     tuck_side = side
     tuck_lift = lift
     footprint = landing_footprint
-    _make_fx(pods,sweep_size)
+    _make_fx(pods,sweep_size,spills)
 
 func _cover(color: Color, glow: bool) -> StandardMaterial3D:
     var mat := StandardMaterial3D.new()
@@ -98,7 +99,7 @@ func _part(parent: Node3D, mesh: Mesh, position: Vector3, mat: Material) -> Mesh
     parent.add_child(n)
     return n
 
-func _make_fx(pods: Array[Vector3], sweep_size: Vector3) -> void:
+func _make_fx(pods: Array[Vector3], sweep_size: Vector3, spills: Array[int]) -> void:
     if is_instance_valid(fx):
         body.remove_child(fx)
         fx.queue_free()
@@ -126,7 +127,8 @@ func _make_fx(pods: Array[Vector3], sweep_size: Vector3) -> void:
     plume.top_radius = 0.128
     plume.bottom_radius = 0.036
     plume.radial_segments = 8
-    for at in pods:
+    for i in pods.size():
+        var at := pods[i]
         var pod := Node3D.new()
         pod.position = at
         fx.add_child(pod)
@@ -134,7 +136,8 @@ func _make_fx(pods: Array[Vector3], sweep_size: Vector3) -> void:
         _part(pod,ring,Vector3(0,-0.085,0),neon)
         var wash := _part(pod,plume,Vector3(0,-0.48,0),jet)
         thrust_discs.append(wash)
-        _make_engine_spill(pod)
+        if i in spills:
+            _make_engine_spill(pod)
     # Side strips just outside the clearance box, a quarter of its length
     # (the stock van: x ±0.935, 1.0 m).
     var rail := sweep_size.x*0.5+0.06

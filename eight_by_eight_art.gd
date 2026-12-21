@@ -41,12 +41,19 @@ static func lamp_mounts(variant: int) -> Dictionary:
 static func flight_profile(variant: int) -> Dictionary:
     if variant<0:
         return {"pods":[Vector3(-0.73,0.03,-1.13),Vector3(-0.73,0.03,1.13),Vector3(0.73,0.03,-1.13),Vector3(0.73,0.03,1.13)] as Array[Vector3],
+            "spills":[0,1,2,3] as Array[int],
             "sweep":Vector3(1.75,1.48,4.0),"tuck_side":0.32,"tuck_lift":0.52,"footprint":Vector2(0.73,1.15)}
-    # Both bodies share the chassis. The engines sit in the arches of the outer axles (wheels at
-    # x ±0.98, z ±1.69), raised to the frame. The sweep follows the physics hull from
-    # `lab._make_eight_hull` (1.94 m wide, y 0.04..1.89, 4.37 m long). The 0.49 m balloon tyres
-    # fold further in and up than the stock ones, so they end up inside the body.
-    return {"pods":[Vector3(-1.0,0.06,-1.75),Vector3(-1.0,0.06,1.75),Vector3(1.0,0.06,-1.75),Vector3(1.0,0.06,1.75)] as Array[Vector3],
+    # Both bodies share the chassis. One engine sits in the arch of every wheel (x ±0.98, axles
+    # at z ±1.69 and ±0.64), raised to the frame, ordered left then right per axle from the front.
+    # Only the outer axles (pods 0, 1, 6, 7) carry a ground light: the car already lights two
+    # headlight beams and the tail pool, and an object takes at most 8 lights. The sweep follows
+    # the physics hull from `lab._make_eight_hull` (1.94 m wide, y 0.04..1.89, 4.37 m long). The
+    # 0.49 m balloon tyres fold further in and up than the stock ones, so they end up inside the body.
+    var pods: Array[Vector3] = []
+    for z in [-1.69,-0.64,0.64,1.69]:
+        pods.append(Vector3(-1.0,0.06,z))
+        pods.append(Vector3(1.0,0.06,z))
+    return {"pods":pods,"spills":[0,1,6,7] as Array[int],
         "sweep":Vector3(1.86,1.74,4.24),"tuck_side":0.46,"tuck_lift":0.58,"footprint":Vector2(0.98,1.69)}
 
 static func _glass(tint: Color) -> StandardMaterial3D:
