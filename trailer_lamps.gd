@@ -5,7 +5,10 @@ extends Node3D
 ## driver's left is local +X. The van's lamps are the source (`mirror`).
 const TAIL_COLOR := Color("#ff2919")
 const BLINKER_COLOR := Color("#ff991c")
-const PANE := Vector3(0.10,0.08,0.03)
+const PANE := Vector3(0.18,0.12,0.03)
+## Gap from the outer frame edge to the lamp block, and between its two panes.
+const EDGE_INSET := 0.10
+const PANE_GAP := 0.01
 const FRAME_NODE := "TrailerFrame"
 var panes := {}
 var materials := {}
@@ -35,12 +38,14 @@ static func _frame_bounds(trailer: Node3D) -> AABB:
 func _build(bounds: AABB) -> void:
     var z := bounds.position.z-PANE.z*0.5
     var y := bounds.get_center().y
-    var half := bounds.size.x*0.5-0.40
+    # One block per corner: tail glass inboard, amber turn glass outboard, edge-aligned.
+    var outer := bounds.size.x*0.5-EDGE_INSET
+    var blinker_x := outer-PANE.x*0.5
+    var tail_x := blinker_x-PANE.x-PANE_GAP
     for side in ["l","r"]:
         var dir := 1.0 if side=="l" else -1.0
-        # Tail glass inboard, amber turn glass outboard.
-        _pane("tail_"+side,Vector3(dir*(half-PANE.x*0.5),y,z),TAIL_COLOR)
-        _pane("blinker_"+side,Vector3(dir*(half+PANE.x*0.5+0.01),y,z),BLINKER_COLOR)
+        _pane("tail_"+side,Vector3(dir*tail_x,y,z),TAIL_COLOR)
+        _pane("blinker_"+side,Vector3(dir*blinker_x,y,z),BLINKER_COLOR)
 
 func _pane(id: String, at: Vector3, tint: Color) -> void:
     var material := StandardMaterial3D.new()
