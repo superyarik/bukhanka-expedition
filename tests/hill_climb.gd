@@ -8,6 +8,7 @@ var car: Vehicle
 var failures := 0
 var expected_failures := 0
 var table: Array[String] = []
+var global_min_gap := 99.0
 
 const PLATFORM_Y := 600.0
 const BRAKE_STEPS := 150
@@ -54,6 +55,7 @@ func reset_drivetrain(mode: int) -> void:
     for axle in car.axles:
         axle.rotation_split = 0.0
     game.reverse = false
+    game.shift_cooldown = 0.0
 
 ## Returns {advance, lateral, heading_deg, rpm_peak_first, time_over_4400_first, upshift_time, surfaces_ok}
 func drive(start: Vector3, yaw: float, expect_surface: String, mode: int, seconds: float, basis := Basis.IDENTITY) -> Dictionary:
@@ -83,9 +85,16 @@ func drive(start: Vector3, yaw: float, expect_surface: String, mode: int, second
     var slip_sum := 0.0
     var slip_n := 0
     var tcs_ticks := 0
+    var shifts: Array = []
+    var speeds: Array[float] = []
+    var prev_gear := car.current_gear
     var steps := int(seconds*HZ)
     for i in steps:
         await physics_frame
+        speeds.append(car.linear_velocity.length()*3.6)
+        if car.current_gear != prev_gear and car.current_gear > 0 and prev_gear > 0:
+            shifts.append({"t": float(i+1)/HZ, "i": i, "from": prev_gear, "to": car.current_gear, "kmh": speeds[i]})
+        prev_gear = car.current_gear
         slip_sum += car.drive_slip_ratio
         slip_n += 1
         tcs_ticks += int(car.tcs_active)
@@ -101,7 +110,16 @@ func drive(start: Vector3, yaw: float, expect_surface: String, mode: int, second
     var fwd := -car.global_basis.z
     fwd.y = 0.0
     var head := atan2(fwd.x,fwd.z)
+    var min_gap := 99.0
+    for k in range(1,shifts.size()):
+        min_gap = minf(min_gap,shifts[k]["t"]-shifts[k-1]["t"])
+    var worst_drop := 0.0
+    for sh in shifts:
+        if sh["to"] > sh["from"]:
+            for j in range(sh["i"]+1,mini(sh["i"]+1+int(HZ),speeds.size())):
+                worst_drop = maxf(worst_drop,sh["kmh"]-speeds[j])
     return {
+        "shifts": shifts, "min_gap": min_gap, "worst_upshift_drop": worst_drop,
         "advance": d.dot(fwd0), "lateral": d.dot(side0),
         "heading_deg": rad_to_deg(wrapf(head-head0,-PI,PI)),
         "rpm_peak_first": rpm_peak, "time_over_4400_first": float(over)/HZ,
@@ -128,7 +146,15 @@ func run_main_climb(mode: int, seconds: float) -> Dictionary:
     record("main climb z=318 mode %d, %.0f s" % [mode,seconds],r)
     return r
 
+func shift_log(r: Dictionary) -> String:
+    var parts: Array[String] = []
+    for sh in r["shifts"]:
+        parts.append("%.2fs %d>%d @%.1f km/h" % [sh["t"],sh["from"],sh["to"],sh["kmh"]])
+    return "none" if parts.is_empty() else ", ".join(parts)
+
 func record(label: String, r: Dictionary) -> void:
+    if r["min_gap"] < global_min_gap:
+        global_min_gap = r["min_gap"]
     var line := "BENCH | %-34s | adv %7.2f | lat %6.2f | head %6.1f | rpm1 %5.0f | >4400 %4.2f s | up %5.2f | slip %5.3f | tcs %4.2f s" % [
         label,r["advance"],r["lateral"],r["heading_deg"],r["rpm_peak_first"],r["time_over_4400_first"],r["upshift_time"],r["slip_avg"],r["tcs_time"]]
     table.append(line)
@@ -158,7 +184,9 @@ func _probe() -> void:
     for climb in [["dirt",0.10],["dirt",0.20],["clay",0.10],["clay",0.20],["grass",0.10],["grass",0.20],["main",1],["main",2]]:
         var on: Dictionary
         var off: Dictionary
-        for flag in [true,false]:
+        # The first run after a different climb comes out a few percent off (state the 150-step brake
+        # hold does not settle), so the traction-control-on climb runs once as a discarded warm-up.
+        for flag in [true,true,false]:
             game.test_traction_control_allowed = flag
             var r: Dictionary
             if climb[0] == "main":
@@ -179,6 +207,16 @@ func _probe() -> void:
     check(clay_on["slip_avg"] < clay_off["slip_avg"],"clay 20%% 4H: mean drive-wheel slip lower with traction control (%.3f vs %.3f)" % [clay_on["slip_avg"],clay_off["slip_avg"]])
     check(clay_on["tcs_time"] > 0.0 and clay_off["tcs_time"] == 0.0,"tcs_active fires with traction control (%.2f s) and never without (%.2f s)" % [clay_on["tcs_time"],clay_off["tcs_time"]])
     check(flat["tcs_time"] < 2.0,"flat dirt: traction control mostly stays out of the way (%.2f s)" % flat["tcs_time"])
+    # Rpm-aware automatic gearbox (release 0.29.0, task 5).
+    var low := await run("dirt",0.0,2,6.0)
+    print("SHIFTS dirt 0% 4L: ",shift_log(low))
+    check(low["upshift_time"] > 0.0,"flat dirt 4L: the automatic reaches 2nd within 6 s (%.2f s)" % low["upshift_time"])
+    print("SHIFTS dirt 0% 4H: ",shift_log(flat))
+    var hill := await run("dirt",0.20,1,14.0)
+    print("SHIFTS dirt 20% 4H, 14 s: ",shift_log(hill))
+    check(hill["worst_upshift_drop"] <= 1.0,"dirt 20%% 4H: no upshift is followed by a speed drop over 1 km/h within 1 s (%.2f km/h, %d shifts)" % [hill["worst_upshift_drop"],hill["shifts"].size()])
+    check(global_min_gap >= 0.7,"every interval between shifts is at least 0.7 s (smallest so far %.2f s)" % global_min_gap)
+
     await ticks(2)
     check(car.traction_control_enabled,"lab enables traction control on the stock van on the ground")
     game.drift.progress = 1.0
@@ -197,6 +235,7 @@ func _probe() -> void:
     await ticks(5)
     check(game.flight.active and not car.traction_control_enabled,"lab keeps traction control off in flight")
 
+    check(global_min_gap >= 0.7,"every interval between shifts, all runs, is at least 0.7 s (smallest %.2f s)" % global_min_gap)
     print("BENCH TABLE")
     for line in table:
         print(line)
