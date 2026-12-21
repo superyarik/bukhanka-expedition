@@ -31,8 +31,9 @@ const YAW_LIMIT := 0.75
 const AUTO_UP_LIGHT := 2500.0 # automatic upshift rpm by throttle: light, normal, full
 const AUTO_UP_NORMAL := 3250.0
 const AUTO_UP_FULL := 3900.0
-const AUTO_DOWN_LIGHT := 1100.0 # downshift rpm, gas released / pressed
-const AUTO_DOWN_FULL := 1250.0
+const AUTO_DOWN_FACTOR := 0.48 # downshift rpm as a share of the upshift rpm (hysteresis)
+const AUTO_THROTTLE_TAU_UP := 0.6 # s, smoothing of the throttle that picks the rpm windows: pressing
+const AUTO_THROTTLE_TAU_DOWN := 1.0 # and releasing
 const AUTO_STOP_SPEED := 1.0 # m/s: below this the box drops straight to first
 const AUTO_DOWN_GAP := 120.0 # rpm the next gear must stay above the downshift point
 const AUTO_DOWN_CEILING := 0.94 # never downshift into more than this share of max_rpm
@@ -55,6 +56,7 @@ var message: Label
 var expires := 0.0
 var reverse := false
 var shift_cooldown := 0.0
+var auto_throttle := 0.0
 const ORBIT_MODE := 3
 const DRIVER_MODE := 4
 const REAR_CABIN_MODE := 5
@@ -1088,11 +1090,13 @@ func _auto_shift(dt: float) -> void:
     var wheel_rpm := forward_speed/maxf(car.average_drive_wheel_radius,0.10)*60.0/TAU
     # This frame's pedal, not car.throttle_input (that is written later in the frame).
     var brake := maxf(Input.get_action_strength("Brakes"),Input.get_action_strength("touch_brakes"))
-    var throttle := maxf(maxf(Input.get_action_strength("Throttle"),Input.get_action_strength("drive_backward")),Input.get_action_strength("touch_throttle"))*(1.0-brake)
-    var up_rpm := _upshift_rpm(throttle)
-    # Nearly independent of the pedal: keyboard and touch gas is on/off, and a release upshift
-    # (2500) lands at 1360 rpm in 1->2, which must stay above the pressed-gas downshift point.
-    var down_rpm := lerpf(AUTO_DOWN_LIGHT,AUTO_DOWN_FULL,throttle)
+    var pedal := maxf(maxf(Input.get_action_strength("Throttle"),Input.get_action_strength("drive_backward")),Input.get_action_strength("touch_throttle"))*(1.0-brake)
+    # On/off keyboard and touch gas tapped 0.6 s on / 0.6 s off averages near 0.5, the normal
+    # window, whose downshift point lies below the next gear's rpm; sustained full gas reaches 1.0
+    # in a second or two and kicks down at about 1870 rpm.
+    auto_throttle += (pedal-auto_throttle)*(1.0-exp(-dt/(AUTO_THROTTLE_TAU_UP if pedal > auto_throttle else AUTO_THROTTLE_TAU_DOWN)))
+    var up_rpm := _upshift_rpm(auto_throttle)
+    var down_rpm := up_rpm*AUTO_DOWN_FACTOR
     var top := car.gear_ratios.size()
     var rpm_now := wheel_rpm*car.get_gear_ratio(gear_forward)
     if shift_cooldown > 0.0:
