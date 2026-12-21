@@ -1120,6 +1120,16 @@ func process_axle_drive(axle : Axle, torque : float, drive_inertia : float, delt
 			axle.rotation_split = maxf(axle.rotation_split, left_reaction_torque_ratio)
 			axle.rotation_split = minf(axle.rotation_split, right_reaction_torque_ratio)
 	
+	## An open drive axle (not manually locked, no self-locking differential) gives
+	## each wheel half of the axle torque. Wheel speeds stay independent. The old
+	## feedback through rotation_split drifted to 100:0 on zero torque.
+	if axle.is_drive_axle and axle.differential_lock_torque < 0.0:
+		axle.rotation_split = 0.0
+		axle.applied_split = 0.0
+		axle.wheels[0].process_torque(torque * 0.5, drive_inertia, brake_force * 0.5 * axle.brake_bias, allow_abs, delta)
+		axle.wheels[1].process_torque(torque * 0.5, drive_inertia, brake_force * 0.5 * axle.brake_bias, allow_abs, delta)
+		return
+	
 	var rotation_sum := 0.0
 	var split := (axle.rotation_split + 1.0) * 0.5
 	axle.applied_split = axle.rotation_split
