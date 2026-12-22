@@ -2,6 +2,8 @@ extends SceneTree
 ## Site trials in the game: clay climb attempts, drift scores, the trailer bay, the streak in the cardboard town, records
 ## in the logbook, and the cases that must not count.
 const ClayClimb = preload("res://clay_climb.gd")
+const BayTrial = preload("res://bay_trial.gd")
+const CardboardStreak = preload("res://cardboard_streak.gd")
 const DriftScore = preload("res://drift_score.gd")
 const ClayTrial = preload("res://clay_trial.gd")
 const TrailerLayout = preload("res://trailer_layout.gd")
@@ -118,6 +120,7 @@ func _probe() -> void:
     await _streak()
     await _full_streak()
     await _other_modes()
+    await _restart()
     _journal()
     print("SITE TRIALS failures=",failures)
     quit(int(failures!=0))
@@ -649,8 +652,51 @@ func _other_modes() -> void:
     words = await ripe_results()
     check(game.practice and words.is_empty() and no_records(),"section practice gives no messages and no records (%s)" % [words])
     game._open_world()
+    await press("switch_mode")
+    check(not game.free_mode and not game.practice,"a timed run has begun")
+    words = await ripe_results()
+    check(not game.free_mode and words.is_empty() and no_records(),"a timed run gives no messages and no records (%s)" % [words])
+    game._open_world()
+    await press("toggle_taxi")
+    var taxi: Node3D = game.taxi
+    var stop_place: Dictionary = taxi.stops[0]
+    place(stop_place["park"],stop_place["yaw"])
+    Input.action_press("Brakes")
+    for i in 600:
+        if taxi.state==taxi.CARRYING:
+            break
+        await ticks(1)
+    release()
+    check(taxi.enabled and is_instance_valid(taxi.passenger) and taxi.state==taxi.CARRYING,"a passenger is on board")
+    words = await ripe_results()
+    check(is_instance_valid(taxi.passenger) and words.is_empty() and no_records(),"a taxi ride with a passenger gives no messages and no records (%s)" % [words])
+    taxi.set_enabled(false)
+    game._open_world()
     for key in kept:
         book._cfg.set_value("records",key,kept[key])
+    book.dirty = true
+    book.flush()
+
+## The stars come from the records of the logbook, also after a new start of the game.
+func _restart() -> void:
+    var saved := ConfigFile.new()
+    saved.load(PATH)
+    var read := func(key: String) -> float: return saved.get_value("records",key,0.0)
+    var stars: int = ClayTrial.stars(range(4).map(func(mode: int) -> float: return read.call("clay/%d" % mode)))
+    stars += DriftScore.stars(read.call("drift/best"))
+    stars += int(range(BayTrial.HALF_WIDTHS.size()).map(func(kind: int) -> float: return read.call("bay/%d" % kind)).max())
+    stars += CardboardStreak.stars(int(read.call("cardboard/streak")))
+    var before: Dictionary = game.trials.section()
+    check(before["rows"].size()==4 and stars>0 and game.trials.total_stars()==stars and before["stars"]==stars,"four rows, the total is the sum over the records (%d, %d)" % [stars,game.trials.total_stars()])
+    game.free()
+    for i in 2:
+        await physics_frame
+    game = load("res://lab.tscn").instantiate()
+    root.add_child(game)
+    current_scene = game
+    car = game.car
+    await ticks(40)
+    check(game.trials.section()==before,"a new start of the game shows the same stars (%s)" % [game.trials.section()])
 
 func _journal() -> void:
     game._show_map(true,1)
