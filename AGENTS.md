@@ -1,6 +1,6 @@
 # AGENTS.md · Буханка: Экспедиция
 
-Руководство для разработчика или агента, который впервые открыл проект. Снимок на момент записи — версия 0.29.0. Для новой задачи сверься с [Latest](https://github.com/superyarik/bukhanka-expedition/releases/latest) и веткой `main`.
+Руководство для разработчика или агента, который впервые открыл проект. Снимок на момент записи — версия 0.30.0. Для новой задачи сверься с [Latest](https://github.com/superyarik/bukhanka-expedition/releases/latest) и веткой `main`.
 
 ## 1. Устройство репозитория
 
@@ -105,7 +105,7 @@ done
 
 Игра доставляется через GitHub Releases: ZIP проекта для запускателей и подписанный APK для Android. Документация сама по себе новой сборки не требует.
 
-1. **Версия.** Выбери новый `vX.Y.Z`. Обнови `application/config/version` в `project.godot`, `version/name` и строго возрастающий `version/code` в `export_presets.cfg`. Последняя сборка — 0.29.0 / code 44.
+1. **Версия.** Выбери новый `vX.Y.Z`. Обнови `application/config/version` в `project.godot`, `version/name` и строго возрастающий `version/code` в `export_presets.cfg`. Последняя сборка — 0.30.0 / code 45.
 2. **ZIP.** `git archive --format=zip -o Bukhanka-Expedition-X.Y.Z-Godot.zip HEAD ':!.github' ':!launchers'`. `project.godot` при этом лежит в корне. Распакуй готовый ZIP в пустую папку, повтори импорт, старт `--quit-after 10` (так проверяет запускатель) и ключевые тесты. Запиши SHA-256.
 3. **APK.** Экспортируй из того же снимка, в отдельной копии, где в пресете `package/signed=false`. Шаблоны экспорта Godot 4.8 и настройки редактора (`export/android/android_sdk_path`, `export/android/java_sdk_path`) держи в отдельном `HOME`, чтобы не трогать установку пользователя:
    ```bash
