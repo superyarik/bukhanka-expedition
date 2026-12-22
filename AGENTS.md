@@ -47,6 +47,7 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot   # Linux: GODOT=godot
 | Рельеф, дороги, постройки, маркеры, дым на станции | `expedition_terrain.gd`, `exploration_layout.gd`, `exploration_destinations.gd`; карта — `free_map.gd`, `route_map.gd`, `route_run.gd` |
 | Такси и салон | `shark_taxi.gd`, `cabin_plush.gd`; `art/bukhanka_taxi_door.glb`, `art/plush_shark.glb` |
 | Полёт и звук | `cyber_flight.gd`, `tilt_control.gd` (наклон телефона), `boxer_audio.gd`; синтез в `audio/generate_*.py` |
+| Звук мотора | `boxer_audio.gd` (обороты, нагрузка, отсечка, прострелы, профили цветов и 8×8), `lab.gd` (`_make_audio`, `_fit_motor_voice`, `_update_audio`) |
 | Картон, дрифт, сцепление с грунтом | `cardboard_town.gd`, `drift_layout.gd`, `drift_pad.gd`, `drift_kit.gd`, `drift_smoke.gd`, `clay_climb.gd` |
 | Гаражи и 8×8 | `garage_fleet.gd`, `van_variants.gd`, `mountain_hangar_layout.gd`, `mountain_hangar.gd`, `mountain_fleet.gd`, `eight_by_eight_art.gd`; `art/tools/build_eight_by_eight_game.py` |
 | Грязь, мойка, вода, следы | `mud_wash.gd`, `mud_wash_layout.gd`, `van_grime.gd` и `.gdshader`, `mud_spray.gd`, `wheel_wet_spray.gd`, `grass_tracks.gd` |
@@ -54,6 +55,14 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot   # Linux: GODOT=godot
 | Прицепы и спорткар | `trailer_rig.gd`, `trailer_layout.gd`, `trailer_yard.gd`, `trailer_art.gd`, `trailer_lamps.gd`; `art/sports_car.glb` |
 | Графика на телефоне | `mobile_quality.gd` |
 | Android-экспорт | `export_presets.cfg`, `tools/android/repair_legacy_apk.py` |
+
+### Звук мотора и полёта
+
+- Петли делает `audio/generate_boxer.py`, полёт — `audio/generate_cyber_flight.py` (нужен `numpy`). Чужих записей в игре нет.
+- Мотор — это 11 петель в одном `AudioStreamSynchronized`: пять ступеней оборотов под нагрузкой, пять накатом и отсечка. В каждой целое число циклов мотора, тон у всех общий, поэтому ступени не расходятся по фазе. Не разноси их по отдельным плеерам.
+- У новых WAV в `.import` стоит `compress/mode=0`: сжатие добавляет шипение и нагружает процессор при высоком тоне. Сохраняй это при перегенерации.
+- Характер машины задают `STOCK` (по `GarageFleet.active_id`) и `EIGHT` в `boxer_audio.gd`: тон, громкость, прострелы и эквалайзер шины `Engine`.
+- У 8×8 обороты для звука считает `crawl()`: физика сразу отдаёт почти полные обороты. На езду и тахометр это не влияет.
 
 ### Графика на телефоне
 

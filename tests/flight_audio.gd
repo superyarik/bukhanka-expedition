@@ -33,11 +33,26 @@ func _probe() -> void:
     ride.set_physics_process(false)
     ride.motor_rpm=ride.max_rpm*1.08
     await ticks(45)
+    var trims := {}
+    for trim in 4:
+        game.garage.active_id=trim
+        game._fit_motor_voice()
+        trims[game.boxer_voice.profile.tune]=true
+    check(trims.size()==4,"every van colour has its own engine tune")
+    game.garage.active_id=0
+    var boxer: AudioStream=audible.stream
+    game.car.eight_by_eight_variant=0
+    game._fit_motor_voice()
+    check(audible.stream!=boxer and audible.playing and game.boxer_voice.profile.kind=="diesel","8x8 switches to the diesel loops")
+    game.car.eight_by_eight_variant=-1
+    game._fit_motor_voice()
+    check(audible.stream==boxer and audible.playing,"the boxer returns with the van")
     check(audible.pitch_scale > 4.0 and audible.volume_db > -22.0,"ground motor audible at high RPM before takeoff")
     await press("toggle_flight")
     await ticks(16)
     check(game.flight.active and ride.motor_rpm>3000.0,"flight active with ground solver RPM frozen high")
-    check(audible.volume_db < -48.0 and game.motor_edge.volume_db < -48.0,"frozen boxer disappears promptly while airborne")
+    check(game.flight_cue.stream==load("res://audio/cyber_start.wav"),"take-off plays the spool-up cue")
+    check(audible.volume_db < -48.0,"frozen boxer disappears promptly while airborne")
     var jets: AudioStreamPlayer=game.get_node_or_null("FlightSound")
     check(jets != null and jets.stream != null and jets.playing and jets.volume_db > -30.0,"separate powered-flight loop replaces boxer")
     if jets != null:
@@ -56,6 +71,7 @@ func _probe() -> void:
                 break
         await ticks(15)
         check(game.flight.active and game.flight.drop_flare and jets.volume_db > -29.0 and audible.volume_db < -55.0,"flare relights only jets")
+        check(game.flight_cue.stream==load("res://audio/cyber_relight.wav"),"flare plays the relight cue")
     if game.flight.active and (not game.flight.engine_cut and not game.flight.drop_flare):
         await press("toggle_flight")
     for i in 900:
@@ -69,5 +85,7 @@ func _probe() -> void:
     await press("mute_engine")
     check(audible.volume_db <= -74.0 and (jets == null or jets.volume_db <= -74.0),"mute covers both voices")
     game.queue_free()
+    await process_frame
+    OS.delay_msec(120) # the mixer thread lets go of the loops
     await process_frame
     quit(int(failures!=0))

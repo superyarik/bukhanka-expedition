@@ -12,6 +12,7 @@ const DriftSmoke = preload("res://drift_smoke.gd")
 const DriftKit = preload("res://drift_kit.gd")
 const GarageFleet = preload("res://garage_fleet.gd")
 const MountainFleet = preload("res://mountain_fleet.gd")
+const BoxerAudio = preload("res://boxer_audio.gd")
 const EightArt = preload("res://eight_by_eight_art.gd")
 const DayNight = preload("res://day_night.gd")
 const VehicleLamps = preload("res://vehicle_lamps.gd")
@@ -182,10 +183,14 @@ var gate_marks: Array[Node3D] = []
 var best := 0.0
 var wheel_model: PackedScene
 var motor_sound: AudioStreamPlayer
-var motor_edge: AudioStreamPlayer
+var motor_streams := {}
+var exhaust_pops: AudioStreamPlayer
 var flight_sound: AudioStreamPlayer
+var flight_cue: AudioStreamPlayer
 var flight_audio_mix := 0.0
-var boxer_voice := preload("res://boxer_audio.gd").new()
+var flight_effort := 0.0
+var flight_phase := "ground"
+var boxer_voice := BoxerAudio.new()
 var road_sound: AudioStreamPlayer
 var signal_sound: AudioStreamPlayer
 var audio_on := true
@@ -1798,30 +1803,130 @@ func _loop(name: String) -> AudioStreamPlayer:
     return play
 
 func _make_audio() -> void:
-    motor_sound = _loop("boxer_exhaust")
-    motor_edge = _loop("boxer_edge")
-    flight_sound = _loop("cyber_flight")
+    for kind: String in ["boxer","diesel"]:
+        var loops: Array[String] = []
+        for mode_name: String in ["load","coast"]:
+            for band in BoxerAudio.BANDS.size():
+                loops.append("%s_%s_%d" % [kind,mode_name,band])
+        loops.append(kind+"_limiter")
+        motor_streams[kind] = _layered(loops)
+    motor_sound = AudioStreamPlayer.new()
+    motor_sound.name = "MotorSound"
+    motor_sound.volume_db = -80.0
+    motor_sound.bus = _engine_bus()
+    add_child(motor_sound)
+    exhaust_pops = AudioStreamPlayer.new()
+    exhaust_pops.name = "ExhaustPops"
+    exhaust_pops.bus = motor_sound.bus
+    exhaust_pops.max_polyphony = 3
+    var pops := AudioStreamRandomizer.new()
+    for i in 3:
+        pops.add_stream(-1,load("res://audio/boxer_pop_%d.wav" % i))
+    pops.random_pitch = 1.12
+    pops.random_volume_offset_db = 2.5
+    exhaust_pops.stream = pops
+    add_child(exhaust_pops)
+    _fit_motor_voice()
+    flight_sound = AudioStreamPlayer.new()
     flight_sound.name = "FlightSound"
+    flight_sound.stream = _layered(["cyber_core","cyber_turbine","cyber_thrust"])
     flight_sound.volume_db = -80.0
+    add_child(flight_sound)
+    flight_sound.play()
+    flight_cue = AudioStreamPlayer.new()
+    flight_cue.name = "FlightCue"
+    add_child(flight_cue)
     road_sound = _loop("tire_texture")
     road_sound.volume_db = -80.0
     signal_sound = AudioStreamPlayer.new()
     signal_sound.volume_db = -11.0
     add_child(signal_sound)
 
+## Loops that share one clock and one pitch; the mix is set per layer.
+func _layered(names: Array[String]) -> AudioStreamSynchronized:
+    var stack := AudioStreamSynchronized.new()
+    stack.stream_count = names.size()
+    for i in names.size():
+        var wave: AudioStreamWAV = load("res://audio/" + names[i] + ".wav")
+        wave.loop_mode = AudioStreamWAV.LOOP_FORWARD
+        wave.loop_end = roundi(wave.get_length()*wave.mix_rate)
+        stack.set_sync_stream(i,wave)
+        stack.set_sync_stream_volume(i,-80.0)
+    return stack
+
+func _engine_bus() -> StringName:
+    if AudioServer.get_bus_index("Engine") < 0:
+        AudioServer.add_bus()
+        var index := AudioServer.bus_count-1
+        AudioServer.set_bus_name(index,"Engine")
+        AudioServer.add_bus_effect(index,AudioEffectEQ6.new())
+    return &"Engine"
+
+## Gives the engine the character of the current vehicle: colour trim or 8×8 body.
+func _fit_motor_voice() -> void:
+    var profile := BoxerAudio.profile_for(car.eight_by_eight_variant,garage.active_id if is_instance_valid(garage) else 0)
+    var stack: AudioStreamSynchronized = motor_streams[profile.kind]
+    if boxer_voice.profile == profile and motor_sound.stream == stack:
+        return
+    boxer_voice.profile = profile
+    if motor_sound.stream != stack:
+        motor_sound.stream = stack
+        motor_sound.play()
+    var eq: AudioEffectEQ6 = AudioServer.get_bus_effect(AudioServer.get_bus_index("Engine"),0)
+    for band in 6:
+        eq.set_band_gain_db(band,profile.eq[band])
+
+## One-shot turbine cues follow the flight state, not the keys that caused it.
+func _update_flight_cue() -> void:
+    var phase := "ground"
+    if flight.active:
+        phase = "cut" if flight.engine_cut else ("flare" if flight.drop_flare else "powered")
+    if phase == flight_phase:
+        return
+    var cue := ""
+    if phase == "cut" or phase == "ground":
+        cue = "cyber_stop"
+    elif phase == "flare":
+        cue = "cyber_relight"
+    elif flight_phase == "ground":
+        cue = "cyber_start"
+    flight_phase = phase
+    if cue != "" and audio_on:
+        flight_cue.stream = load("res://audio/"+cue+".wav")
+        flight_cue.pitch_scale = 0.84 if car.eight_by_eight_variant >= 0 else 1.0
+        flight_cue.volume_db = -11.0 if phase == "ground" else -5.0
+        flight_cue.play()
+
 func _update_audio(dt: float) -> void:
     if motor_sound == null:
         return
+    _fit_motor_voice()
+    _update_flight_cue()
+    if not audio_on:
+        flight_cue.stop()
+        exhaust_pops.stop()
     var airborne := flight.active
-    flight_audio_mix = lerpf(flight_audio_mix, 1.0 if airborne else 0.0, 1.0-exp(-23.0*dt))
+    flight_audio_mix = lerpf(flight_audio_mix, 1.0 if airborne else 0.0, 1.0-exp(-(34.0 if airborne else 23.0)*dt))
     var ground_mix := 1.0-flight_audio_mix if audio_on else 0.0
     var rpm := car.idle_rpm if airborne else car.motor_rpm
+    var pull := car.throttle_amount
+    if car.eight_by_eight_variant >= 0 and car.current_gear != 0 and not airborne:
+        var travel := absf(car.local_velocity.z)/(9.4 if car.current_gear > 0 else 4.0)
+        var effort := (car.motor_rpm-car.idle_rpm)/(car.max_rpm-car.idle_rpm)
+        rpm = lerpf(car.idle_rpm,car.max_rpm,boxer_voice.crawl(dt,effort,clampf(travel,0.0,1.0)))
+        pull = boxer_voice.crawl_load(pull,car.steering_amount)
     boxer_voice.advance(dt, rpm, car.max_rpm, 0.0 if airborne else car.throttle_input,
-        0.0 if airborne else car.throttle_amount, not airborne and car.motor_is_redline)
+        0.0 if airborne else pull, not airborne and car.motor_is_redline)
     motor_sound.pitch_scale = boxer_voice.pitch
-    motor_edge.pitch_scale = boxer_voice.pitch
-    motor_sound.volume_db = linear_to_db(maxf(boxer_voice.body_gain*ground_mix,0.0001))
-    motor_edge.volume_db = linear_to_db(maxf(boxer_voice.edge_gain*ground_mix,0.0001))
+    motor_sound.volume_db = linear_to_db(maxf(boxer_voice.level*ground_mix,0.0001))
+    var motor_layers: AudioStreamSynchronized = motor_sound.stream
+    for i in BoxerAudio.LAYERS:
+        motor_layers.set_sync_stream_volume(i,linear_to_db(maxf(boxer_voice.gains[i],0.0001)))
+    if airborne or not audio_on:
+        boxer_voice.hush()
+    elif boxer_voice.pops_due > 0:
+        exhaust_pops.volume_db = -5.0
+        exhaust_pops.play()
 
     # Rotor pitch follows flight motion; on a ballistic drop power goes to
     # zero independently of the unpowered van's increasing fall speed.
@@ -1830,8 +1935,15 @@ func _update_audio(dt: float) -> void:
     var effort := maxf(clampf(travel/24.0,0.0,1.0)*0.68,clampf(rising/7.4,0.0,1.0))
     if flight.drop_flare:
         effort = maxf(effort,0.82)
-    flight_sound.pitch_scale = lerpf(flight_sound.pitch_scale,0.83+0.46*effort,1.0-exp(-11.0*dt))
-    var jet_gain := lerpf(0.13,0.28,effort)*flight_audio_mix*flight.engine_power if audio_on else 0.0
+    # Eight engines under an 8×8 hum lower and thicker than the four of the van.
+    var heavy := car.eight_by_eight_variant >= 0
+    flight_sound.pitch_scale = lerpf(flight_sound.pitch_scale,(0.83+0.46*effort)*(0.86 if heavy else 1.0),1.0-exp(-7.0*dt))
+    flight_effort = lerpf(flight_effort,effort,1.0-exp(-5.0*dt))
+    var flight_layers: AudioStreamSynchronized = flight_sound.stream
+    flight_layers.set_sync_stream_volume(0,linear_to_db(lerpf(0.95,0.75,flight_effort)*(1.2 if heavy else 1.0)))
+    flight_layers.set_sync_stream_volume(1,linear_to_db(lerpf(0.20,0.62,flight_effort)))
+    flight_layers.set_sync_stream_volume(2,linear_to_db(lerpf(0.16,0.85,flight_effort)))
+    var jet_gain := lerpf(0.32,0.40,effort)*flight_audio_mix*flight.engine_power if audio_on else 0.0
     flight_sound.volume_db = linear_to_db(maxf(jet_gain,0.0001))
 
     # Let the engine carry speed. A fixed-pitch, low texture is audible only
