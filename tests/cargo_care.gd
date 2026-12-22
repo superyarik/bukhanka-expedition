@@ -15,6 +15,7 @@ func _initialize() -> void:
     _driving()
     _jolts()
     _teleports()
+    _skipping()
     _tipping()
     _penalties()
     _stars()
@@ -75,6 +76,16 @@ func _jolts() -> void:
     check(care.integrity==100.0,"2 s of firm braking at 7.5 m/s² take nothing (%.2f)" % care.integrity)
 
     fresh()
+    push(2.0,Vector3(0,0,-9.5))
+    check(care.integrity==100.0,"2 s of a horizontal 9.5 m/s² take nothing (%.2f)" % care.integrity)
+
+    for speed: float in [20.0,30.0]:
+        fresh()
+        hold(1.0,Vector3(0,0,speed))
+        hold(1.0,Vector3.ZERO)
+        check(care.integrity<=40.0,"a stop from %.0f m/s in one frame takes at least 60 (%.2f)" % [speed,care.integrity])
+
+    fresh()
     push(0.2,Vector3(20,0,0))
     check(care.integrity>=85.0 and care.integrity<=98.0,"0.2 s of a horizontal 20 m/s² take from 2 to 15 (%.2f)" % care.integrity)
 
@@ -104,8 +115,8 @@ func _jolts() -> void:
 func _teleports() -> void:
     fresh()
     hold(1.0,Vector3.ZERO)
-    hold(1.0,Vector3(30,0,0))
-    check(care.integrity==100.0,"a 30 m/s change in one frame is a teleport (%.2f)" % care.integrity)
+    hold(1.0,Vector3(50,0,0))
+    check(care.integrity==100.0,"a 50 m/s change in one frame is a teleport (%.2f)" % care.integrity)
 
     fresh()
     hold(1.0,Vector3.ZERO)
@@ -114,6 +125,34 @@ func _teleports() -> void:
     check(care.integrity==100.0,"a skipped 10 m/s change takes nothing (%.2f)" % care.integrity)
     hold(1.0,Vector3.ZERO)
     check(care.integrity<100.0,"the same change without a skip is a jolt (%.2f)" % care.integrity)
+
+func _skipping() -> void:
+    fresh()
+    hold(1.0,Vector3.ZERO)
+    care.skip()
+    hold(DT,Vector3(10,0,0))
+    check(care.integrity==100.0,"a plain skip covers the next frame (%.2f)" % care.integrity)
+    hold(DT,Vector3.ZERO)
+    check(care.integrity<100.0,"and only that one (%.2f)" % care.integrity)
+
+    # The second and the third case: a later shorter skip and a reset do not cut the window.
+    for later: String in ["","skip","reset"]:
+        fresh()
+        hold(1.0,Vector3.ZERO)
+        care.skip(1.5)
+        if later!="":
+            care.call(later)
+        saw(1.4,20.0,Vector3.UP)
+        check(care.integrity==100.0,"1.4 s of a strong saw in a 1.5 s skip%s take nothing (%.2f)" % [" and a later "+later if later!="" else "",care.integrity])
+        saw(0.5,20.0,Vector3.UP)
+        check(care.integrity<100.0,"the saw counts after the skip (%.2f)" % care.integrity)
+
+    fresh()
+    care.skip(1.5)
+    hold(1.4,Vector3.ZERO,Vector3.RIGHT)
+    check(care.integrity==100.0,"lying on the side is free in a skip (%.2f)" % care.integrity)
+    hold(0.5,Vector3.ZERO,Vector3.RIGHT)
+    check(care.integrity<100.0,"and counts after it (%.2f)" % care.integrity)
 
 func _tipping() -> void:
     fresh()

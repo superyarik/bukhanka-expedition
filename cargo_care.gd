@@ -12,7 +12,8 @@ const GAIN := 10.5
 const A0_FLAT := 10.0 # m/s², the same along the ground: above firm braking with a trailer, 7.5
 const GAIN_FLAT := 6.0 # a stop from 10 m/s against an obstacle takes about half
 const TAU := 0.08 # s, smoothing of the acceleration
-const TELEPORT_DV := 15.0 # m/s in one frame: not a jolt
+const TELEPORT_DV := 40.0 # m/s in one frame: no crash does that, so it is not a jolt; the owner announces teleports
+const SETTLE := 1.5 # s, for `skip` after a teleport, a coupling or a landing: the drop and the suspension
 const TIPPED_UP := 0.5 # `up.y` below this is lying on the side
 const TIPPED_RATE := 25.0 # % per second
 const RESCUE := 15.0 # price of a recovery
@@ -20,23 +21,28 @@ const RESCUE := 15.0 # price of a recovery
 var integrity := 100.0
 var _velocity := Vector3.ZERO
 var _accel := Vector3.ZERO # smoothed
-var _skip := true
+var _skip := true # the next frame
+var _skip_left := 0.0 # s
 
+## Whole cargo again; a longer skip that is already running goes on.
 func reset() -> void:
     integrity = 100.0
     skip()
 
-## The next frame does not count: call it after a teleport, a coupling or a landing.
-func skip() -> void:
+## Nothing counts for `seconds`, and never the next frame. A later call can only make the time longer.
+func skip(seconds := 0.0) -> void:
     _skip = true
+    _skip_left = maxf(_skip_left,seconds)
 
 func step(dt: float, velocity: Vector3, up: Vector3) -> void:
     if dt<=0.0:
         return
     var change := velocity-_velocity
     _velocity = velocity
-    if _skip or change.length()>TELEPORT_DV:
-        _skip = false
+    var skipped := _skip or _skip_left>0.0
+    _skip = false
+    _skip_left = maxf(0.0,_skip_left-dt)
+    if skipped or change.length()>TELEPORT_DV:
         _accel = Vector3.ZERO
         return
     _accel = _accel.lerp(change/dt,1.0-exp(-dt/TAU))
