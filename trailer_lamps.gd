@@ -13,6 +13,7 @@ const PANE_GAP := 0.01
 ## The fog lamp (driver's left) and the reversing lamp (right) stand apart from the stop
 ## lamps, this much nearer to the middle.
 const FOG_OFFSET := 0.26
+const REAR_SLICE := 0.15
 const FRAME_NODE := "TrailerFrame"
 var panes := {}
 var materials := {}
@@ -26,17 +27,24 @@ static func attach(trailer: RigidBody3D) -> Node3D:
     made._build(_frame_bounds(trailer))
     return made
 
-## Box, in trailer space, around the meshes of the frame group only.
+## Box, in trailer space, around the rear beam: the last REAR_SLICE metres of the frame group. The
+## wings and the deck further forward are wider and higher, lamps placed by them hang in the air.
 static func _frame_bounds(trailer: Node3D) -> AABB:
     var frame := trailer.get_node_or_null(FRAME_NODE) as Node3D
     var inverse := trailer.global_transform.affine_inverse()
-    var box := AABB()
-    var first := true
+    var points := PackedVector3Array()
+    var rear := INF
     var source: Node3D = frame if frame != null else trailer
     for m in source.find_children("*","MeshInstance3D",true,false):
-        var part: AABB = inverse*(m as MeshInstance3D).global_transform*(m as MeshInstance3D).get_aabb()
-        box = part if first else box.merge(part)
-        first = false
+        for p in inverse*(m as MeshInstance3D).global_transform*(m as MeshInstance3D).mesh.get_faces():
+            points.append(p)
+            rear = minf(rear,p.z)
+    var box := AABB()
+    var first := true
+    for p in points:
+        if p.z < rear+REAR_SLICE:
+            box = AABB(p,Vector3.ZERO) if first else box.expand(p)
+            first = false
     return box
 
 func _build(bounds: AABB) -> void:

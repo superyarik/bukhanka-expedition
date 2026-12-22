@@ -79,7 +79,6 @@ static func build(parent: Node3D,kind: int) -> void:
 		for edge: float in [-1,1]:
 			b.rod(Vector3(side*.962,.141,edge*(sz-.13)),Vector3(side*.962,.025,edge*sz),.037,STEEL)
 			b.box(Vector3(side*.96,.021,edge*sz),Vector3(.355,.095,.075),STEEL)
-		b.box(Vector3(side*.803,-.026,rear-.025),Vector3(.21,.11,.08),LAMP)
 		b.box(Vector3(side*.963,.063,-.50),Vector3(.018,.060,.094),Color("#e79a3d"))
 	b.box(Vector3(0,-.063,rear),Vector3(1.81,.15,.13),STEEL)
 	b.box(Vector3(0,.01,rear-.08),Vector3(.25,.095,.03),SILVER)
@@ -243,7 +242,6 @@ static func _car_transporter(parent: Node3D) -> void:
 		for z: float in [-.93,.93]:
 			b.rod(Vector3(side*1.126,.16,z*.88),Vector3(side*1.126,-.045,z*1.16),.051,STEEL)
 		b.rod(Vector3(side*.95,-.036,FRONT),Vector3(0,0,3.54),.056,STEEL)
-		b.box(Vector3(side*.916,.016,REAR-.067),Vector3(.23,.115,.043),LAMP)
 		b.box(Vector3(side*1.025,.004,1.36),Vector3(.025,.065,.18),Color("#e79a3d"))
 		b.box(Vector3(side*.76,-.105,-1.30),Vector3(.295,.10,2.50),STEEL)
 		# The chocks and ratchet bands line up with the imported wheel centres.
