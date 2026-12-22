@@ -1,15 +1,17 @@
 extends Node3D
-## Tail, brake and turn lamps on a trailer's rear corners. The glass sits just behind the
+## Tail, brake, turn, fog and reversing lamps on a trailer's rear corners. The glass sits just behind the
 ## rear edge of the trailer's own frame or deck; the cargo (car, boat, bike) is ignored.
 ## Left and right are the driver's, with the trailer hitched behind the van, so the
 ## driver's left is local +X. The van's lamps are the source (`mirror`).
 const TAIL_COLOR := Color("#ff2919")
 const BLINKER_COLOR := Color("#ff991c")
+const REVERSE_COLOR := Color("#fff9e8")
 const PANE := Vector3(0.18,0.12,0.03)
 ## Gap from the outer frame edge to the lamp block, and between its two panes.
 const EDGE_INSET := 0.10
 const PANE_GAP := 0.01
-## The rear fog lamp stands apart from the left stop lamp, this much nearer to the middle.
+## The fog lamp (driver's left) and the reversing lamp (right) stand apart from the stop
+## lamps, this much nearer to the middle.
 const FOG_OFFSET := 0.26
 const FRAME_NODE := "TrailerFrame"
 var panes := {}
@@ -49,6 +51,7 @@ func _build(bounds: AABB) -> void:
         _pane("tail_"+side,Vector3(dir*tail_x,y,z),TAIL_COLOR)
         _pane("blinker_"+side,Vector3(dir*blinker_x,y,z),BLINKER_COLOR)
     _pane("fog",Vector3(tail_x-FOG_OFFSET,y,z),TAIL_COLOR)
+    _pane("reverse",Vector3(FOG_OFFSET-tail_x,y,z),REVERSE_COLOR)
 
 func _pane(id: String, at: Vector3, tint: Color) -> void:
     var material := StandardMaterial3D.new()
@@ -83,12 +86,13 @@ func energy(id: String) -> float:
 func pane_position(id: String) -> Vector3:
     return (panes[id] as Node3D).global_position
 
-## Copies the van's lamp energies; the rear fog lamp is a separate one on the driver's left.
+## Copies the van's lamp energies; fog (left) and reversing (right) lamps are separate ones.
 func mirror(source: Node3D) -> void:
     var tail: float = source.energy("tail")
     _glow("tail_l",tail)
     _glow("tail_r",tail)
     _glow("fog",source.energy("fog_rear"))
+    _glow("reverse",source.energy("reverse"))
     _glow("blinker_l",source.energy("blinker_l"))
     _glow("blinker_r",source.energy("blinker_r"))
 

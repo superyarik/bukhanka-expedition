@@ -46,7 +46,7 @@ func _run() -> void:
         if lamp_set == null:
             continue
         var glass := lamp_set.find_children("*","MeshInstance3D",true,false)
-        check(glass.size() == 5,"trailer "+str(kind)+" has four corner panes and a fog lamp")
+        check(glass.size() == 6,"trailer "+str(kind)+" has four corner panes, a fog and a reversing lamp")
         var rear := 1.0e9
         for m in t.find_children("*","MeshInstance3D",true,false):
             if lamp_set.is_ancestor_of(m) or t.get_node_or_null("SportsCar") != null and t.get_node("SportsCar").is_ancestor_of(m):
@@ -100,6 +100,22 @@ func _run() -> void:
         var fog_x: float = set_.panes["fog"].position.x
         var gap: float = set_.panes["tail_l"].position.x-fog_x-0.18
         check(gap > 0.05 and fog_x > 0.0,"trailer %d: fog lamp stands apart from the stop lamp, left of the middle (gap %.2f)" % [kind,gap])
+        check(is_equal_approx(set_.panes["reverse"].position.x,-fog_x),"trailer %d: reversing lamp mirrors the fog lamp on the right" % kind)
+    check(lamp_set.energy("reverse") == 0.0,"reversing lamp is dark in forward gear")
+    Input.action_press("drive_backward")
+    var backing := 0.0
+    for i in 90:
+        await physics_frame
+        backing = maxf(backing,lamp_set.energy("reverse"))
+    check(backing > 1.5,"reversing lights the white lamp")
+    Input.action_release("drive_backward")
+    Input.action_press("Throttle")
+    await ticks(90)
+    Input.action_release("Throttle")
+    check(lamp_set.energy("reverse") == 0.0,"driving forward turns it off")
+    Input.action_press("Brakes")
+    await ticks(90)
+    Input.action_release("Brakes")
     await press("toggle_fog")
     await press("trailer_hitch")
     await ticks(10)
