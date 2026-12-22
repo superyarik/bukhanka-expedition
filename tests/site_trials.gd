@@ -111,6 +111,7 @@ func _probe() -> void:
     _queue()
     await _late_prompt()
     await _records()
+    await _metres()
     await _stroll()
     await _interrupted()
     await _not_eligible()
@@ -188,7 +189,7 @@ func _records() -> void:
     await park()
     check("Глина · старт с места в 4L · газ!" in said,"stopping at the start arms the climb (%s)" % [said])
     var widest := await climb(13.0)
-    check(result()=="Глина · 4L: вершина!  ·  лучший результат","4L takes the top (%s, %.2f m off the axis)" % [result(),widest])
+    check(result()=="Глина · 4L: вершина!  ·  лучший результат  ·  звёзд: 2 из 3","4L takes the top (%s, %.2f m off the axis)" % [result(),widest])
     check(metres(2)==32.0,"the top is 32 m in the logbook (%.2f)" % metres(2))
     check(not game.trials.improved,"the game takes the mark of a new record")
     var saved := ConfigFile.new()
@@ -209,6 +210,34 @@ func _records() -> void:
         release()
     check(metres(0)>0.0 and result()==("Глина · 2H: вершина!" if metres(0)==32.0 else "Глина · 2H: %d м" % int(metres(0)))+"  ·  лучший результат","2H has its own record (%s, %.2f m)" % [result(),metres(0)])
     check(game.trials.total_stars()>=2,"the top gives two stars (%d)" % game.trials.total_stars())
+
+## Whole metres are stored, as shown; stars are named only when there are more of them.
+func _metres() -> void:
+    var book: RefCounted = game.logbook
+    var kept: Array = range(4).map(func(mode: int) -> float: return metres(mode))
+    for mode in 4:
+        book._cfg.set_value("records","clay/%d" % mode,0.0)
+    await finish_climb(1,14.2)
+    check(result()=="Глина · 4H: 14 м  ·  лучший результат  ·  звёзд: 1 из 3" and metres(1)==14.0,"the first attempt names its star (%s, %.2f)" % [said,metres(1)])
+    await finish_climb(1,14.6)
+    check(result()=="Глина · 4H: 14 м" and metres(1)==14.0,"14.6 m after 14.2 m is not a record (%s, %.2f)" % [said,metres(1)])
+    await finish_climb(1,15.0)
+    check(result()=="Глина · 4H: 15 м  ·  лучший результат","a record without a new star (%s)" % [said])
+    for mode in 4:
+        book._cfg.set_value("records","clay/%d" % mode,kept[mode])
+
+## Ends an attempt with this result: the van is suddenly beside the ruts.
+func finish_climb(mode: int, reached: float) -> void:
+    await quiet()
+    place(Vector2(ClayClimb.X+5.0,540.0),PI)
+    listen()
+    game.trials.clay._state = ClayTrial.State.CLIMBING
+    game.trials.clay._mode = mode
+    game.trials.clay._farthest = reached
+    game.set_mode(mode,false)
+    game.message.text = ""
+    listen()
+    await ticks(3)
 
 ## «Прогулка» changes to the low range by itself when the van stands under gas; a wall makes it stand.
 func _stroll() -> void:
@@ -568,8 +597,13 @@ func _streak() -> void:
     await smash(["StarterHouse","Lookout"],20.0)
     await stop()
     check(trials.streak.count==2 and said.is_empty() and game.flight.can_start(),"a streak of 2 before the take-off (%d, %s)" % [trials.streak.count,said])
-    game.flight.start()
-    await ticks(3)
+    await quiet()
+    await press("toggle_flight")
+    var takeoff: String = game.message.text
+    check(game.flight.active and trials.streak.count==0 and takeoff.length()>0 and said.is_empty(),"the take-off line comes first (%s, %s)" % [takeoff,said])
+    await ticks(280)
+    check(game.message.text==takeoff and said.is_empty(),"and stays for its time (%s)" % game.message.text)
+    await ticks(30)
     check(game.flight.active and said==(["Картон: 2 подряд  ·  рекорд 2  ·  отъедь, и городок соберётся заново"] as Array[String]) and book.record("cardboard/streak")==2.0 and trials.streak.count==0,"the take-off closes the streak with its result (%s, %.0f)" % [said,book.record("cardboard/streak")])
     town._impact(car,house("Kiosk"),Vector3(0.0,0.0,5.0))
     await ticks(10)
@@ -586,16 +620,20 @@ func _streak() -> void:
     await ticks(1260)
     check(said.size()==1 and book.record("cardboard/streak")==2.0,"the closed streak has one result (%s)" % [said])
 
-    # R ends the streak; what falls in a timed run is not in it either.
+    # R ends the streak and saves it; what falls in a timed run is not in it.
+    book._cfg.set_value("records","cardboard/streak",0.0)
     await enter_town(Vector2(0.0,-14.0),PI)
     await smash(["StarterHouse","Lookout"],20.0)
     await stop()
+    town._impact(car,house("Kiosk"),Vector3(0.0,0.0,5.0))
+    await ticks(2)
     var before: int = trials.streak.count
     Input.action_press("reset_car")
     await ticks(2)
     Input.action_release("reset_car")
     await ticks(1260)
-    check(before==2 and trials.streak.count==0 and said.is_empty(),"recovery ends a streak of %d without a result (%s)" % [before,said])
+    check(before==3 and trials.streak.count==0 and said.is_empty() and book.record("cardboard/streak")==3.0,"recovery saves a streak of %d without a message (%s, %.0f)" % [before,said,book.record("cardboard/streak")])
+    book._cfg.set_value("records","cardboard/streak",0.0)
     await enter_town(Vector2(0.0,-14.0),PI)
     town._impact(car,house("StarterHouse"),Vector3(0.0,0.0,5.0))
     town._impact(car,house("Lookout"),Vector3(0.0,0.0,5.0))
@@ -606,8 +644,26 @@ func _streak() -> void:
     town._impact(car,house("Kiosk"),Vector3(0.0,0.0,5.0))
     var broken: int = town.houses_broken()
     await ticks(2)
-    check(before==2 and broken>0 and not game.free_mode and trials.streak.count==0 and trials.hud()=="","a timed run ends the streak and counts no houses (%d, %d, %d)" % [before,broken,trials.streak.count])
+    check(before==2 and broken>0 and not game.free_mode and trials.streak.count==0 and trials.hud()=="" and book.record("cardboard/streak")==2.0,"a timed run ends the streak, saves it and counts no houses (%d, %d, %d, %.0f)" % [before,broken,trials.streak.count,book.record("cardboard/streak")])
     game._open_world()
+    book._cfg.set_value("records","cardboard/streak",0.0)
+    await enter_town(Vector2(0.0,-14.0),PI)
+    town._impact(car,house("StarterHouse"),Vector3(0.0,0.0,5.0))
+    await ticks(2)
+    before = trials.streak.count
+    trials.cancel()
+    check(before==1 and trials.streak.count==0 and book.record("cardboard/streak")==0.0,"a single house is not saved (%.0f)" % book.record("cardboard/streak"))
+
+    # Stars: four houses give the first one, five no other.
+    for sample: Array in [[4,"Картон: 4 подряд  ·  рекорд 4  ·  звёзд: 1 из 3"],[5,"Картон: 5 подряд  ·  рекорд 5"]]:
+        await enter_town(Vector2(0.0,-14.0),PI)
+        place(PAD,PI)
+        await ticks(5)
+        trials.streak.count = sample[0]
+        trials.streak._pause = trials.streak.WINDOW
+        await ticks(5)
+        check(said==([sample[1]] as Array[String]),"a streak of %d (%s)" % [sample[0],said])
+    book._cfg.set_value("records","cardboard/streak",2.0)
 
     # Far enough away the town is whole again before the window closes: nothing to drive away for.
     await enter_town(Vector2(0.0,-14.0),PI)
@@ -626,7 +682,7 @@ func _full_streak() -> void:
     await stop()
     print("CALIBRATION longest pause in the town ",longest)
     check(game.logbook.record("cardboard/streak")==12.0 and game.cardboard_town.houses_broken()==CardboardTown.HOUSES,"twelve houses in a row, at most %.1f s apart (%.0f)" % [longest,game.logbook.record("cardboard/streak")])
-    check(said==(["Картон: 12 подряд  ·  рекорд 12"] as Array[String]),"the whole town is announced at once (%s)" % [said])
+    check(said==(["Картон: 12 подряд  ·  рекорд 12  ·  звёзд: 3 из 3"] as Array[String]),"the whole town is announced at once (%s)" % [said])
 
 ## Brings all four trials to the frame in which free roam gives their results, and returns the messages.
 ## They wait in the queue, because a timed run and practice send a van that far from the route back at once
@@ -667,8 +723,10 @@ func ripe_results() -> Array[String]:
     trials._hold = 0.0
     return out
 
-func no_records() -> bool:
-    return not game.logbook._cfg.has_section("records")
+## Of the four, only the streak is written: it was driven before the mode changed, and is saved without a message.
+func only_streak() -> bool:
+    var cfg: ConfigFile = game.logbook._cfg
+    return cfg.has_section("records") and cfg.get_section_keys("records")==PackedStringArray(["cardboard/streak"]) and game.logbook.record("cardboard/streak")==5.0
 
 ## Outside free roam nothing counts, however close to a result it is.
 func _other_modes() -> void:
@@ -681,12 +739,12 @@ func _other_modes() -> void:
     await press("stage_1")
     check(game.practice and not game.free_mode,"section practice has begun")
     words = await ripe_results()
-    check(game.practice and words.is_empty() and no_records(),"section practice gives no messages and no records (%s)" % [words])
+    check(game.practice and words.is_empty() and only_streak(),"section practice gives no messages and no records of its own (%s)" % [words])
     game._open_world()
     await press("switch_mode")
     check(not game.free_mode and not game.practice,"a timed run has begun")
     words = await ripe_results()
-    check(not game.free_mode and words.is_empty() and no_records(),"a timed run gives no messages and no records (%s)" % [words])
+    check(not game.free_mode and words.is_empty() and only_streak(),"a timed run gives no messages and no records of its own (%s)" % [words])
     game._open_world()
     await press("toggle_taxi")
     var taxi: Node3D = game.taxi
@@ -700,7 +758,7 @@ func _other_modes() -> void:
     release()
     check(taxi.enabled and is_instance_valid(taxi.passenger) and taxi.state==taxi.CARRYING,"a passenger is on board")
     words = await ripe_results()
-    check(is_instance_valid(taxi.passenger) and words.is_empty() and no_records(),"a taxi ride with a passenger gives no messages and no records (%s)" % [words])
+    check(is_instance_valid(taxi.passenger) and words.is_empty() and only_streak(),"a taxi ride with a passenger gives no messages and no records of its own (%s)" % [words])
     taxi.set_enabled(false)
     game._open_world()
     for key in kept:

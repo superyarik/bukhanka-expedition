@@ -35,8 +35,8 @@ func setup(book, car: Vehicle, drift: Node, rig: Node, town: Node) -> void:
     self.town = town
 
 ## Once per physics frame. Returns a message to show, or "". A take-off ends all attempts, only
-## the streak in the town keeps its result; outside free roam that is lost too, and the waiting messages go,
-## because other texts belong there.
+## the streak in the town gives its result. Outside free roam it is saved silently, and the waiting messages
+## go, because other texts belong there.
 func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
     if not eligible:
         cancel()
@@ -54,10 +54,12 @@ func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
     _hold = MESSAGE_TIME
     return _messages.pop_front()
 
-## Ends all attempts without a result. Results that wait in the queue stay.
+## Ends all attempts without a message; a streak in the town is saved. Results that wait in the queue stay.
 func cancel() -> void:
     _cancel_driving()
-    streak.cancel()
+    var houses := streak.finish()
+    if houses>0:
+        _submit("cardboard/streak",houses)
 
 func _cancel_driving() -> void:
     _cancel_clay()
@@ -108,6 +110,10 @@ func _submit(key: String, value: float) -> bool:
     improved = improved or better
     return better
 
+## Words for a message when the trial has more stars than before, or "".
+func _new_stars(before: int, now: int) -> String:
+    return "  ·  звёзд: %d из 3" % now if now>before else ""
+
 func _cancel_clay() -> void:
     clay.cancel()
     _messages.erase(_clay_prompt)
@@ -125,9 +131,11 @@ func _step_clay(dt: float, mode: int) -> void:
             _clay_prompt = "Глина · старт с места в %s · газ!" % MODE_NAMES[mode]
             _messages.append(_clay_prompt)
         "done":
-            var reached: String = "вершина!" if event["top"] else "%d м" % event["metres"]
-            var better := _submit("clay/%d" % event["mode"],event["metres"])
-            _messages.append("Глина · %s: %s%s" % [MODE_NAMES[event["mode"]],reached,"  ·  лучший результат" if better else ""])
+            var metres := floorf(event["metres"]) # as shown
+            var reached: String = "вершина!" if event["top"] else "%d м" % metres
+            var stars := _clay_stars()
+            var better := _submit("clay/%d" % event["mode"],metres)
+            _messages.append("Глина · %s: %s%s%s" % [MODE_NAMES[event["mode"]],reached,"  ·  лучший результат" if better else "",_new_stars(stars,_clay_stars())])
 
 func _clay_metres() -> Array:
     return range(MODE_NAMES.size()).map(func(mode: int) -> float: return book.record("clay/%d" % mode))
@@ -151,10 +159,7 @@ func _step_drift(dt: float) -> void:
         return
     var stars := _drift_stars()
     _submit("drift/best",points)
-    var words := "Занос: %d  ·  рекорд %d" % [points,book.record("drift/best")]
-    if _drift_stars()>stars:
-        words += "  ·  звёзд: %d из 3" % _drift_stars()
-    _messages.append(words)
+    _messages.append("Занос: %d  ·  рекорд %d%s" % [points,book.record("drift/best"),_new_stars(stars,_drift_stars())])
 
 func _drift_stars() -> int:
     return DriftScore.stars(book.record("drift/best"))
@@ -217,8 +222,11 @@ func _step_streak(dt: float, counting: bool, airborne: bool) -> void:
         houses = maxi(houses,streak.finish())
     if houses==0:
         return
+    if airborne:
+        _hold = maxf(_hold,MESSAGE_TIME) # the game has just said something about the take-off
+    var stars := _streak_stars()
     _submit("cardboard/streak",houses)
-    var words := "Картон: %d подряд  ·  рекорд %d" % [houses,book.record("cardboard/streak")]
+    var words := "Картон: %d подряд  ·  рекорд %d%s" % [houses,book.record("cardboard/streak"),_new_stars(stars,_streak_stars())]
     if houses<town.HOUSES and town.houses_broken()>0:
         words += "  ·  отъедь, и городок соберётся заново"
     _messages.append(words)
