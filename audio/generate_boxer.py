@@ -170,18 +170,47 @@ def save(name, signal, rate, level=0.25):
         fd.writeframes((signal * 32767).round().astype("<i2").tobytes())
 
 
-def pop(seed):
-    """One backfire when the driver lifts off at high rpm."""
+def pop(seed, small=False):
+    """Unburnt fuel going off in the hot pipe after the driver lifts off: a shock wave, not a thud.
+
+    A steep front with a short suction behind it rings the pipe, tears the air into a hiss and
+    comes back once or twice from the closed end. `small` is the dry crackle between the bangs.
+    """
     rng = np.random.default_rng(seed)
-    rate, n = 32000, 12800
+    rate, n = 32000, 5760 if small else 9600
     t = np.arange(n) / rate
     f = np.fft.rfftfreq(n, 1 / rate)
-    crack = rng.normal(size=n) * np.exp(-t / rng.uniform(0.007, 0.012))
-    crack = np.fft.irfft(np.fft.rfft(crack) * (0.4 + peak(f, rng.uniform(240, 330), 1.2, 1.8) + peak(f, 760, 1.6, 0.8)) * lowpass(f, 2300, 2), n)
-    drop = rng.uniform(70, 92)
-    thump = np.sin(TAU * drop * t + 1.6 * (1 - np.exp(-t / 0.02))) * np.exp(-t / 0.045) * (1 - np.exp(-t / 0.0015))
-    sound = np.tanh(1.5 * (crack / np.abs(crack).max() + 0.9 * thump))
+    width = rng.uniform(0.00030, 0.00050) if small else rng.uniform(0.0007, 0.0012)
+    # Friedlander blast wave, softened over a fraction of a millisecond.
+    shock = (1 - t / width) * np.exp(-t / width) * (1 - np.exp(-t / 0.00006))
+    # The charge rarely burns in one go: a few fronts chase each other.
+    fronts = np.zeros(n)
+    fronts[int(0.001 * rate)] = 1.0
+    for _ in range(2 if small else 4):
+        fronts[int((0.001 + rng.uniform(0.0006, 0.009)) * rate)] += rng.uniform(0.25, 0.7) * rng.choice([1, 1, -1])
+    trip = rng.uniform(0.0085, 0.0115)
+    for k, gain in enumerate([-0.42, 0.20], 1):
+        fronts[int((0.001 + k * trip) * rate)] += gain
+    blast = np.fft.rfft(shock) * np.fft.rfft(fronts)
+    ring = 0.9
+    for center, q, gain in [(135, 1.6, 2.6), (250, 1.8, 2.4), (470, 2.0, 1.8), (820, 2.2, 1.1), (1350, 2.2, 0.6)]:
+        ring = ring + peak(f, center * rng.uniform(0.88, 1.14), q, gain * (0.45 if small and center < 400 else 1.0))
+    body = np.fft.irfft(blast * ring * lowpass(f, 5200, 1), n)
+    body /= np.abs(body).max()
+    tear = rng.normal(size=n) * (1 - np.exp(-t / 0.0002)) * (np.exp(-t / 0.0035) + 0.16 * np.exp(-t / 0.022))
+    tear = np.roll(tear, int(0.001 * rate))
+    tear = np.fft.irfft(np.fft.rfft(tear) * (peak(f, 750, 0.9, 1.0) + peak(f, 2100, 0.9, 0.9)) * lowpass(f, 6500, 2), n)
+    tear /= np.abs(tear).max()
+    sound = np.tanh(1.7 * (body + (0.55 if small else 0.42) * tear))
+    sound = np.fft.irfft(np.fft.rfft(sound) / (1 + (45 / np.maximum(f, 1e-6)) ** 4), n)
     return sound * np.minimum(1, (n - 1 - np.arange(n)) / 1600)
+
+
+def save_pop(name, signal, top):
+    signal = signal / np.abs(signal).max() * top
+    with wave.open(str(BASE / name), "wb") as fd:
+        fd.setparams((1, 2, 32000, 0, "NONE", "not compressed"))
+        fd.writeframes((signal * 32767).round().astype("<i2").tobytes())
 
 
 if __name__ == "__main__":
@@ -191,5 +220,6 @@ if __name__ == "__main__":
             save(f"{kind}_load_{i}.wav", render(kind, rpm, 1, 100 + i), rate)
             save(f"{kind}_coast_{i}.wav", render(kind, rpm, 0, 200 + i), rate)
         save(f"{kind}_limiter.wav", render(kind, bands[-1] * 1.05, 1, 300, LIMIT_CYCLES, True), rate)
-    for i in range(3):
-        save(f"boxer_pop_{i}.wav", pop(400 + i), 32000, 0.16)
+    for i in range(5):
+        save_pop(f"boxer_pop_{i}.wav", pop(400 + i), 0.92)
+        save_pop(f"boxer_crackle_{i}.wav", pop(500 + i, True), 0.80)

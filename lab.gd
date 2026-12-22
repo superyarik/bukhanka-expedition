@@ -185,6 +185,7 @@ var wheel_model: PackedScene
 var motor_sound: AudioStreamPlayer
 var motor_streams := {}
 var exhaust_pops: AudioStreamPlayer
+var exhaust_crackle: AudioStreamPlayer
 var flight_sound: AudioStreamPlayer
 var flight_cue: AudioStreamPlayer
 var flight_audio_mix := 0.0
@@ -1815,17 +1816,8 @@ func _make_audio() -> void:
     motor_sound.volume_db = -80.0
     motor_sound.bus = _engine_bus()
     add_child(motor_sound)
-    exhaust_pops = AudioStreamPlayer.new()
-    exhaust_pops.name = "ExhaustPops"
-    exhaust_pops.bus = motor_sound.bus
-    exhaust_pops.max_polyphony = 3
-    var pops := AudioStreamRandomizer.new()
-    for i in 3:
-        pops.add_stream(-1,load("res://audio/boxer_pop_%d.wav" % i))
-    pops.random_pitch = 1.12
-    pops.random_volume_offset_db = 2.5
-    exhaust_pops.stream = pops
-    add_child(exhaust_pops)
+    exhaust_pops = _shots("ExhaustPops","boxer_pop",-7.0)
+    exhaust_crackle = _shots("ExhaustCrackle","boxer_crackle",-11.0)
     _fit_motor_voice()
     flight_sound = AudioStreamPlayer.new()
     flight_sound.name = "FlightSound"
@@ -1853,6 +1845,23 @@ func _layered(names: Array[String]) -> AudioStreamSynchronized:
         stack.set_sync_stream(i,wave)
         stack.set_sync_stream_volume(i,-80.0)
     return stack
+
+## One-shots picked at random, never the same twice in a row, with a little spread in pitch and force.
+func _shots(title: String, file: String, volume: float) -> AudioStreamPlayer:
+    var pool := AudioStreamRandomizer.new()
+    for i in 5:
+        pool.add_stream(-1,load("res://audio/%s_%d.wav" % [file,i]))
+    pool.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+    pool.random_pitch = 1.14
+    pool.random_volume_offset_db = 2.0
+    var play := AudioStreamPlayer.new()
+    play.name = title
+    play.stream = pool
+    play.bus = _engine_bus()
+    play.max_polyphony = 4
+    play.volume_db = volume
+    add_child(play)
+    return play
 
 func _engine_bus() -> StringName:
     if AudioServer.get_bus_index("Engine") < 0:
@@ -1905,6 +1914,7 @@ func _update_audio(dt: float) -> void:
     if not audio_on:
         flight_cue.stop()
         exhaust_pops.stop()
+        exhaust_crackle.stop()
     var airborne := flight.active
     flight_audio_mix = lerpf(flight_audio_mix, 1.0 if airborne else 0.0, 1.0-exp(-(34.0 if airborne else 23.0)*dt))
     var ground_mix := 1.0-flight_audio_mix if audio_on else 0.0
@@ -1924,9 +1934,10 @@ func _update_audio(dt: float) -> void:
         motor_layers.set_sync_stream_volume(i,linear_to_db(maxf(boxer_voice.gains[i],0.0001)))
     if airborne or not audio_on:
         boxer_voice.hush()
-    elif boxer_voice.pops_due > 0:
-        exhaust_pops.volume_db = -5.0
+    elif boxer_voice.pop_due == BoxerAudio.BANG:
         exhaust_pops.play()
+    elif boxer_voice.pop_due == BoxerAudio.CRACKLE:
+        exhaust_crackle.play()
 
     # Rotor pitch follows flight motion; on a ballistic drop power goes to
     # zero independently of the unpowered van's increasing fall speed.

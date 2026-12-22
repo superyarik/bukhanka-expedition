@@ -63,18 +63,21 @@ func _run() -> void:
     voice.advance(0.25, car.max_rpm, car.max_rpm, 1.0, 1.0, false)
     check(not voice.limiter_on, "nominal redline without actual cut does not stutter")
     var pops := 0
+    var bangs := 0
     for lift in 40:
         voice.advance(0.3, car.max_rpm * 0.9, car.max_rpm, 1.0, 1.0, false)
-        for i in 90:
+        for i in 120:
             voice.advance(1.0 / 60.0, car.max_rpm * 0.7, car.max_rpm, 0.0, 0.0, false)
-            pops += voice.pops_due
-    check(pops > 10 and pops <= 120, "lifting off at high rpm pops now and then (%d in 40)" % pops)
+            pops += int(voice.pop_due != voice.NO_POP)
+            bangs += int(voice.pop_due == voice.BANG)
+    check(pops > 30 and pops <= 280, "lifting off at high rpm pops now and then (%d in 40 lifts)" % pops)
+    check(bangs > 10 and bangs < pops * 0.8, "bangs are mixed with crackle (%d of %d)" % [bangs, pops])
     pops = 0
     for lift in 20:
         voice.advance(0.3, 1800.0, car.max_rpm, 1.0, 1.0, false)
         for i in 60:
             voice.advance(1.0 / 60.0, 1500.0, car.max_rpm, 0.0, 0.0, false)
-            pops += voice.pops_due
+            pops += int(voice.pop_due != voice.NO_POP)
     check(pops == 0, "gentle driving never pops")
     var share := 0.0
     for i in 20:
