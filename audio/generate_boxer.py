@@ -1,56 +1,191 @@
-"""Original 48 kHz mono loops: four unequal exhaust arrivals per 720° cycle.
-The reference loop contains eight whole engine cycles in one second.
-Regenerate with python3 audio/generate_boxer.py; no external samples.
+"""Original engine loops: a flat four with unequal-length headers and a heavy diesel cousin.
+
+Needs numpy (python3 -m pip install numpy). Regenerate: python3 audio/generate_boxer.py
+Everything is synthesised; no external samples.
+
+Every loop holds a whole number of 720-degree cycles, SAMPLES per cycle, all starting at the
+same crank angle. The game plays them in one AudioStreamSynchronized at one pitch
+(engine rpm / reference rpm), so neighbouring rpm bands stay in phase while they crossfade.
+Pipes and body resonances are fixed in hertz, that is why each band is rendered separately:
+speeding one loop up five times would drag the bass up with it.
 """
 from pathlib import Path
-import math
-import random
-import struct
 import wave
 
+import numpy as np
+
 BASE = Path(__file__).parent
-RATE = 48_000
-TAU = math.tau
-CYCLE = 1 / 8
-# Four evenly fired cylinders at the ports. Unequal runner arrivals vary
-# the tailpipe spacings and pulse strengths. Positions are in 720° cycles.
-ARRIVALS = [(0.01, 1.00), (0.32, 0.65), (0.51, 0.97), (0.82, 0.68)]
-rng = random.Random(452)
-textures = [(n * 8, rng.uniform(-0.02, 0.02), rng.uniform(0, TAU)) for n in range(25, 82, 2)]
+CYCLES = 40
+SAMPLES = 3600
+LIMIT_CYCLES = 80
+TAU = 2 * np.pi
+# Both rows share the ratios in BANDS of boxer_audio.gd; the diesel turns 0.82 times slower.
+BANDS = {"boxer": [800, 1350, 2150, 3300, 4900], "diesel": [656, 1107, 1763, 2706, 4018]}
+# Firing angle in degrees, strength, bank. The left bank breathes through the longer header,
+# so its pulses arrive late and softer: strong-weak-strong-weak, "bu-bu-bu".
+FIRING = {
+    "boxer": [(0, 1.00, 0), (222, 0.50, 1), (366, 0.86, 0), (590, 0.60, 1)],
+    "diesel": [(0, 1.00, 0), (190, 0.70, 1), (360, 0.90, 0), (556, 0.62, 1)],
+}
 
 
-def synth(t):
-    cycle = t % CYCLE
-    body, edge = 0.0, 0.0
-    for frac, amp in ARRIVALS:
-        dt = (cycle - frac * CYCLE) % CYCLE
-        a = min(1.0, dt * 810)
-        body += amp * a * (
-            0.30 * math.exp(-dt * 125) * math.sin(TAU * 39 * dt + 0.2)
-            + 0.32 * math.exp(-dt * 146) * math.sin(TAU * 75 * dt)
-            + 0.12 * math.exp(-dt * 195) * math.sin(TAU * 127 * dt + 0.3)
-            + 0.055 * math.exp(-dt * 240) * math.sin(TAU * 202 * dt)
-        )
-        edge += amp * a * (
-            0.19 * math.exp(-dt * 225) * math.sin(TAU * 140 * dt + 0.2)
-            + 0.24 * math.exp(-dt * 350) * math.sin(TAU * 258 * dt)
-            + 0.12 * math.exp(-dt * 410) * math.sin(TAU * 392 * dt + 0.3)
-            + 0.06 * math.exp(-dt * 610) * math.sin(TAU * 580 * dt)
-        )
-    edge += sum(a * math.sin(TAU * k * t + p) for k, a, p in textures) * 0.33
-    return body, edge
+def peak(f, center, q, gain):
+    """Resonance as a complex gain added to a flat response."""
+    x = f / center
+    return gain * (1j * x / q) / (1 - x * x + 1j * x / q)
 
 
-def write(name, signal, peak):
-    mean = sum(signal) / len(signal)
-    shaped = [math.tanh((s - mean) * 1.4) for s in signal]
-    center = sum(shaped) / len(shaped)
-    scale = peak / max(abs(s - center) for s in shaped)
+def lowpass(f, cut, order=2):
+    return 1 / (1 + 1j * f / cut) ** order
+
+
+def pipe(f, length, reflect, damp):
+    """Standing waves of an open pipe filled with hot gas."""
+    trip = 2 * length / 470.0
+    loss = reflect * np.exp(-np.sqrt(f) / damp)
+    return 1 / (1 + loss * np.exp(-1j * TAU * f * trip))
+
+
+def render(kind, rpm, load, seed, cycles=CYCLES, limiter=False):
+    rng = np.random.default_rng(seed)
+    n = cycles * SAMPLES
+    rate = SAMPLES * rpm / 120
+    f = np.fft.rfftfreq(n, 1 / rate)
+    diesel = kind == "diesel"
+    high = np.clip((rpm - 800) / 4000, 0, 1)
+    # The engine hunts most at idle and settles as it spins up.
+    wobble = (0.10 if not load else 0.06) * (1 - 0.65 * high)
+    shake = 5.0 * (1 - 0.6 * high)
+    hits = [np.zeros(n), np.zeros(n)]
+    cracks = np.zeros(n)
+    for c in range(cycles):
+        # Limiter: two cycles firing, two cycles cut.
+        cut = limiter and c % 4 >= 2
+        for index, (angle, strength, bank) in enumerate(FIRING[kind]):
+            amp = strength * (1 - 0.22 * high * bank + 0.16 * high * (index == 0)) * (1 + rng.normal(0, wobble))
+            if cut:
+                amp *= 0.05
+            elif limiter:
+                amp *= 1.0 + 0.25 * (c % 4 == 0)
+            # A longer pipe is a fixed delay in time, so in degrees it grows with the revs.
+            angle += 16 * high * bank
+            spread = rng.normal(0, shake * (1.6 if limiter else 1.0))
+            at = ((c * 720 + angle + spread) / 720 * SAMPLES) % n
+            i = int(at)
+            hits[bank][i] += amp * (1 - at + i)
+            hits[bank][(i + 1) % n] += amp * (at - i)
+            # Unburnt mixture lights up in the hot pipe right as the spark is cut and returns.
+            if limiter and index == 0 and c % 4 in (0, 2):
+                cracks[(i + int(rng.uniform(0, 0.12) * SAMPLES)) % n] += rng.uniform(0.55, 1.0) * (1.0 if c % 4 == 2 else 0.55)
+    t = np.arange(n) / rate
+    cycle = 120 / rpm
+
+    def shape(rise, fall):
+        s = (1 - np.exp(-t / rise)) * np.exp(-t / fall)
+        return np.fft.rfft(s / s.sum())
+
+    blow = cycle * 0.030 + 0.0008
+    rise = 0.0005 if load else 0.0011
+    right = np.fft.rfft(hits[0]) * shape(rise, blow)
+    left = np.fft.rfft(hits[1]) * shape(rise * 1.7, blow * 1.25) * lowpass(f, 900, 1)
+    gas = right * pipe(f, 2.5, 0.62, 34) + left * pipe(f, 3.1, 0.62, 34)
+    if diesel:
+        tone = 0.50 + peak(f, 44, 1.3, 0.8) + peak(f, 72, 1.5, 1.5) + peak(f, 125, 1.8, 1.7) + peak(f, 215, 2.0, 1.1) + peak(f, 340, 2.4, 0.7)
+    else:
+        tone = 0.40 + peak(f, 52, 1.3, 0.55) + peak(f, 88, 1.5, 1.5) + peak(f, 150, 1.8, 1.9) + peak(f, 260, 2.0, 1.5) + peak(f, 430, 2.4, 0.8)
+    muffler = lowpass(f, (620 if load else 420) * (1 + 0.8 * high), 2)
+    subsonic = 1 / (1 + (31 / np.maximum(f, 1e-6)) ** 4)
+    body = np.fft.irfft(gas * tone * muffler * subsonic, n)
+    body /= body.std()
+    # Overdriven pipe: adds the upper harmonics that carry the bass on small speakers.
+    drive = (0.85 if load else 0.50) + 0.25 * high
+    body = np.tanh(body * drive + 0.18) - np.tanh(0.18)
+    body /= body.std()
+
+    # Gas rushing out behind every pulse.
+    puff = np.fft.irfft(np.fft.rfft(hits[0] + hits[1]) * shape(0.0015, cycle * 0.09 + 0.002), n)
+    puff = np.clip(puff / puff.max(), 0, None)
+    white = np.fft.rfft(rng.normal(size=n))
+    hiss = np.fft.irfft(white * peak(f, 420, 0.7, 1.0) * lowpass(f, 1500 + 1600 * high, 2), n)
+    hiss = hiss / hiss.std() * (0.12 + puff)
+    sound = body + hiss * ((0.10 + 0.10 * high) if load else (0.05 + 0.04 * high))
+
+    if load:
+        # Hard bark of an open throttle, only above idle.
+        bark = np.fft.irfft(gas * (peak(f, 480, 1.8, 1.0) + peak(f, 830, 2.2, 0.6)) * lowpass(f, 2400, 2), n)
+        bark = np.tanh(bark / bark.std() * 0.9)
+        sound += bark * (0.36 + 0.24 * high)
+
+    # Valve gear: tiny ticks at the camshaft rate.
+    ticks = np.zeros(n)
+    for k in range(cycles * 8):
+        ticks[int((k + rng.normal(0, 0.03)) * SAMPLES / 8) % n] += rng.uniform(0.4, 1.0)
+    ring = sum(a * np.sin(TAU * h * t) * np.exp(-t / d) for h, a, d in [(1350, 1.0, 0.0022), (2300, 0.7, 0.0015), (3600, 0.35, 0.001)])
+    tick = np.fft.irfft(np.fft.rfft(ticks) * np.fft.rfft(ring), n)
+    sound += tick / np.abs(tick).max() * (0.10 if diesel else 0.075)
+
+    if diesel:
+        # Combustion knock of a big compression-ignition block, uneven from hit to hit.
+        knock = np.zeros(n)
+        for c in range(cycles):
+            for angle, strength, _bank in FIRING[kind]:
+                at = int(((c * 720 + angle - 14 + rng.normal(0, 3)) / 720 * SAMPLES)) % n
+                knock[at] += strength * rng.uniform(0.55, 1.15)
+        clank = sum(a * np.sin(TAU * h * t + p) * np.exp(-t / d) for h, a, d, p in [
+            (410, 1.0, 0.0085, 0.2), (690, 0.9, 0.0065, 1.0), (1130, 0.75, 0.0045, 2.0), (1780, 0.5, 0.0032, 0.4), (2650, 0.28, 0.0022, 1.3)])
+        rattle = np.fft.irfft(np.fft.rfft(knock) * np.fft.rfft(clank), n)
+        sound += rattle / rattle.std() * (0.36 if load else 0.30) * (1 - 0.35 * high)
+        # Straight-cut gears and a lazy turbo: whole orders of the cycle keep the loop seamless.
+        turn = TAU * np.arange(n) / SAMPLES
+        sway = 0.35 * np.sin(turn / 4)
+        gears = np.sin(38 * turn + sway) + 0.45 * np.sin(76 * turn + 2 * sway) + 0.3 * np.sin(57 * turn + 1.0)
+        sound += gears * (0.035 + 0.045 * high) * (1.0 + 0.3 * np.sin(turn / 2))
+        if load:
+            sound += np.sin(139 * turn + 1.5 * np.sin(turn / 5)) * 0.045 * high
+
+    if limiter:
+        noise = rng.normal(size=n)
+        bang = np.fft.irfft(np.fft.rfft(cracks) * shape(0.0003, 0.006), n)
+        bang = np.clip(bang / bang.max(), 0, None)
+        burst = np.fft.irfft(np.fft.rfft(noise * bang) * (0.5 + peak(f, 240, 1.2, 1.6) + peak(f, 700, 1.5, 1.0)) * lowpass(f, 2600, 2), n)
+        thump = np.fft.irfft(np.fft.rfft(cracks) * shape(0.0008, 0.005) * (peak(f, 85, 1.6, 1.5) + peak(f, 190, 2.0, 1.0)), n)
+        sound += burst / np.abs(burst).max() * 2.0 + thump / np.abs(thump).max() * 1.5
+
+    spectrum = np.fft.rfft(sound)
+    spectrum *= subsonic / (1 + (f / 11000) ** 12)
+    spectrum[0] = 0
+    return np.fft.irfft(spectrum, n)
+
+
+def save(name, signal, rate, level=0.25):
+    """Same loudness for every loop; the game sets the balance."""
+    signal = signal / signal.std() * level
+    signal = np.where(np.abs(signal) > 0.7, np.sign(signal) * (0.7 + 0.27 * np.tanh((np.abs(signal) - 0.7) / 0.27)), signal)
     with wave.open(str(BASE / name), "wb") as fd:
-        fd.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
-        fd.writeframes(struct.pack(f"<{RATE}h", *(int((s - center) * scale * 32767) for s in shaped)))
+        fd.setparams((1, 2, round(rate), 0, "NONE", "not compressed"))
+        fd.writeframes((signal * 32767).round().astype("<i2").tobytes())
 
 
-body, edge = zip(*(synth(i / RATE) for i in range(RATE)))
-write("boxer_exhaust.wav", body, 0.88)
-write("boxer_edge.wav", edge, 0.80)
+def pop(seed):
+    """One backfire when the driver lifts off at high rpm."""
+    rng = np.random.default_rng(seed)
+    rate, n = 32000, 12800
+    t = np.arange(n) / rate
+    f = np.fft.rfftfreq(n, 1 / rate)
+    crack = rng.normal(size=n) * np.exp(-t / rng.uniform(0.007, 0.012))
+    crack = np.fft.irfft(np.fft.rfft(crack) * (0.4 + peak(f, rng.uniform(240, 330), 1.2, 1.8) + peak(f, 760, 1.6, 0.8)) * lowpass(f, 2300, 2), n)
+    drop = rng.uniform(70, 92)
+    thump = np.sin(TAU * drop * t + 1.6 * (1 - np.exp(-t / 0.02))) * np.exp(-t / 0.045) * (1 - np.exp(-t / 0.0015))
+    sound = np.tanh(1.5 * (crack / np.abs(crack).max() + 0.9 * thump))
+    return sound * np.minimum(1, (n - 1 - np.arange(n)) / 1600)
+
+
+if __name__ == "__main__":
+    for kind, bands in BANDS.items():
+        rate = SAMPLES * bands[0] / 120
+        for i, rpm in enumerate(bands):
+            save(f"{kind}_load_{i}.wav", render(kind, rpm, 1, 100 + i), rate)
+            save(f"{kind}_coast_{i}.wav", render(kind, rpm, 0, 200 + i), rate)
+        save(f"{kind}_limiter.wav", render(kind, bands[-1] * 1.05, 1, 300, LIMIT_CYCLES, True), rate)
+    for i in range(3):
+        save(f"boxer_pop_{i}.wav", pop(400 + i), 32000, 0.16)
