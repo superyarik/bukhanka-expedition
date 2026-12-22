@@ -21,9 +21,13 @@ const TRAILER_LAYER := 4
 const MAX_COUPLE_PITCH := 0.4
 ## Parked trailer: drawbar height above the ground, with the wheels and the leg on it.
 const PARK_HEIGHT := 0.58
+const HUB_HEIGHT := -0.26 # of the wheels on a trailer in its bay
+const HOME_RADIUS := 3.0 # m from the axle to its park point
+const HOME_ROOM := 6.0 # m around that point that must be empty before a trailer comes back
 var car: Vehicle
 var attached: RigidBody3D
 var trailers: Array[RigidBody3D] = []
+var homes: Array[Vector3] = [] # by kind
 var joint: Generic6DOFJoint3D
 var tyre_hubs: Dictionary = {}
 var legs: Dictionary = {}
@@ -51,7 +55,8 @@ func setup(van: Vehicle, course: Node3D) -> void:
     _mesh(tow_bar,sphere,Vector3.ZERO,Color("#aeb6b4"))
     for i in Layout.PARKS.size():
         var p: Vector2 = Layout.PARKS[i]
-        _spawn(i,Vector3(p.x,course.sample(p.x,p.y)+PARK_HEIGHT,p.y))
+        homes.append(Vector3(p.x,course.sample(p.x,p.y)+PARK_HEIGHT,p.y))
+        _spawn(i,homes[i])
     refresh_hitch()
 
 func hitch_offset() -> Vector3:
@@ -250,6 +255,28 @@ func _settle(trailer: RigidBody3D) -> void:
         _pitch_to(trailer,parked)
         PhysicsServer3D.body_set_state(trailer.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,trailer.global_transform)
 
+func at_home(trailer: RigidBody3D) -> bool:
+    return _from_home(trailer,trailer.global_position)<=HOME_RADIUS
+
+## True when neither the vehicle nor another trailer stands where this one is parked.
+func home_free(trailer: RigidBody3D) -> bool:
+    var others: Array[Node3D] = [car]
+    others.append_array(trailers)
+    return others.all(func(body: Node3D) -> bool: return body==trailer or _from_home(trailer,body.global_position)>HOME_ROOM)
+
+## Puts an uncoupled trailer back where the game started it: drawbar to +Z, on its leg.
+func park_home(trailer: RigidBody3D) -> void:
+    if trailer == attached:
+        return
+    trailer.global_transform = Transform3D(Basis.IDENTITY,homes[int(trailer.get_meta("kind"))])
+    PhysicsServer3D.body_set_state(trailer.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,trailer.global_transform)
+    for hub: Node3D in tyre_hubs[trailer]:
+        hub.position.y = HUB_HEIGHT
+
+func _from_home(trailer: RigidBody3D, p: Vector3) -> float:
+    var home := homes[int(trailer.get_meta("kind"))]
+    return Vector2(p.x-home.x,p.z-home.z).length()
+
 func _physics_process(dt: float) -> void:
     if not is_instance_valid(attached):
         return
@@ -347,7 +374,7 @@ func _spawn(kind: int, location: Vector3) -> void:
         var track := 1.125 if kind==3 else .95
         for x: float in [-track,track]:
             var hub := Node3D.new()
-            hub.position = Vector3(x,-0.26,z)
+            hub.position = Vector3(x,HUB_HEIGHT,z)
             body.add_child(hub)
             _wheel(hub,TYRE_RADIUS,0.23,Color("#262a2b"))
             _wheel(hub,0.166,0.238,Color("#9aa4a2"))

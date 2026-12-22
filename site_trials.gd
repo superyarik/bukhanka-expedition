@@ -22,6 +22,7 @@ var clay := ClayTrial.new()
 var slide := DriftScore.new()
 var bay := BayTrial.new()
 var streak := CardboardStreak.new()
+var _eligible := false # on the last step
 var _bay_problem := BayTrial.Problem.NONE
 var _bay_yaw := 0.0 # degrees
 var _clay_prompt := "" # the last call to start; pointless once the van has left the start
@@ -35,11 +36,14 @@ func setup(book, notices, car: Vehicle, drift: Node, rig: Node, town: Node) -> v
     self.town = town
 
 ## Once per physics frame. A take-off ends all attempts, only the streak in the town gives its result.
-## Outside free roam it is saved silently, and the waiting messages go, because other texts belong there.
+## Outside free roam and with a passenger it is saved silently, and the messages that wait at that moment go,
+## because other texts belong there. Later ones are left alone: a haul goes on with a passenger.
 func step(dt: float, mode: int, eligible: bool, airborne: bool) -> void:
+    if _eligible and not eligible:
+        notices.clear()
+    _eligible = eligible
     if not eligible:
         cancel()
-        notices.clear()
     elif airborne:
         _cancel_driving()
     else:

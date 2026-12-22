@@ -25,6 +25,7 @@ const MobileQuality = preload("res://mobile_quality.gd")
 const Logbook = preload("res://logbook.gd")
 const LogbookPage = preload("res://logbook_page.gd")
 const SiteTrials = preload("res://site_trials.gd")
+const Hauls = preload("res://hauls.gd")
 const NoticeQueue = preload("res://notice_queue.gd")
 const SHARK_PATH := "res://art/plush_shark.glb"
 const BODY_PATH := "res://art/bukhanka_body.glb"
@@ -178,7 +179,9 @@ var map_title: Label
 var map_legend: Label
 var journal: Control
 var trials: SiteTrials
-var notices := NoticeQueue.new() # messages of the trials that wait for their turn
+var hauls: Hauls
+var haul_label: Label
+var notices := NoticeQueue.new() # messages of the trials and hauls that wait for their turn
 var free_map: Control
 var expanded_map: Control
 var last_safe := Vector3.ZERO
@@ -343,6 +346,10 @@ func _ready() -> void:
     trials.name = "SiteTrials"
     add_child(trials)
     trials.setup(logbook,notices,car,drift,trailer_rig,cardboard_town)
+    hauls = Hauls.new()
+    hauls.name = "Hauls"
+    add_child(hauls)
+    hauls.setup(course,car,trailer_rig,logbook,notices,touch_ui)
     _open_world()
     if MobileQuality.wanted():
         # Deferred so props that modules add with call_deferred are covered too.
@@ -678,6 +685,7 @@ func _train(section: int) -> void:
     _notify("Тренировка: " + STAGES[stage]["name"])
 
 func _recover() -> void:
+    hauls.rescued()
     if free_mode:
         _teleport(last_safe,last_safe_yaw)
         _notify("Возврат к ближайшему безопасному месту")
@@ -783,7 +791,7 @@ func _physics_process(dt: float) -> void:
     _sync_assist()
     car.traction_control_enabled = test_traction_control_allowed and car.traction_control_max_cut > 0.0 and car.eight_by_eight_variant<0 and not flight.active and drift.blend<0.48
     _discover(dt)
-    _step_trials(dt)
+    _step_jobs(dt)
     local_wash.step(dt,car,grime,free_mode and not flight.active,audio_on,_notify)
     _keep_logbook(dt)
     grime.sync()
@@ -1152,20 +1160,22 @@ func _show_map(open: bool, page := 0) -> void:
         _refresh_journal(_journal_sections())
 
 func _journal_sections() -> Array:
-    return [trials.section()]
+    return [trials.section(),hauls.section()]
 
 func _refresh_journal(sections: Array) -> void:
     journal.refresh(logbook,course.exploration_places(),sections)
 
-## Optional trials at the sites: free roam only, never with a passenger.
-func _step_trials(dt: float) -> void:
+## Optional trials at the sites: free roam only, never with a passenger. Hauls: free roam only.
+func _step_jobs(dt: float) -> void:
     var eligible := free_mode and not taxi.locked() and not is_instance_valid(taxi.passenger)
     trials.step(dt,mode,eligible,flight.active)
+    hauls.step(dt,free_mode,flight.active)
     var words := notices.step(dt)
     if not words.is_empty():
         _notify(words)
-    if trials.improved:
+    if trials.improved or hauls.improved:
         trials.improved = false
+        hauls.improved = false
         journal.sections = _journal_sections()
         _play_signal("gate")
 
@@ -1467,6 +1477,10 @@ func _process(dt: float) -> void:
     if is_instance_valid(trailer_button):
         trailer_button.visible = can_tow and not full_map and not tow_status.is_empty()
         trailer_label.text = "ОТЦЕПИТЬ" if trailer_rig.attached != null else "СЦЕПКА"
+    haul_label.text = hauls.hud()
+    haul_label.visible = not haul_label.text.is_empty()
+    free_map.set_haul(hauls.target())
+    expanded_map.set_haul(hauls.target())
     if free_mode:
         free_map.trailers = trailer_rig.trailers
         expanded_map.trailers = trailer_rig.trailers
@@ -1862,6 +1876,10 @@ func _make_ui() -> void:
         message.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
         message.size.x = MENU_BUTTON.position.x-8.0-message.position.x
     canvas.add_child(message)
+    haul_label = _label("",Vector2(26,113),14)
+    haul_label.modulate = Color("#e6bc7e")
+    haul_label.hide()
+    canvas.add_child(haul_label)
     var help := _label("W / ↑ вперёд   ·   S / ↓ назад   ·   Space тормоз   ·   Ctrl ручник   ·   G КПП   ·   Z / X передачи   ·   E режим   ·   K карта   ·   M раздатка   ·   I помощь",Vector2(20,501),13)
     if not touch_ui:
         canvas.add_child(help)

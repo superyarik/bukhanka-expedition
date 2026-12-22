@@ -421,6 +421,9 @@ func hint_fits() -> bool:
 func _bay() -> void:
     const BAY := Vector2(214.0,400.0)
     var book: RefCounted = game.logbook
+    # The first coupling starts the haul of the boat, and the game says so before anything else.
+    await dock(2,Vector2(BAY.x,370.0))
+    await ticks(30)
     await dock(2,BAY)
     await ticks(180)
     check(book.record("bay/2")==3.0 and said==(["Лодка в боксе  ·  звёзд: 3 из 3"] as Array[String]),"the boat stands straight in the bay (%s, %.0f)" % [said,book.record("bay/2")])

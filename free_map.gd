@@ -11,6 +11,7 @@ var section_points := PackedVector2Array()
 var discovered: Dictionary = {}
 var taxi_stops: Array = []
 var taxi_target := -1
+var haul_target: Variant = null # Vector2 or null
 var trailers: Array[RigidBody3D] = []
 var towed: RigidBody3D
 
@@ -18,6 +19,12 @@ func set_taxi(stops: Array, target: int) -> void:
     if stops.size()==taxi_stops.size() and taxi_target==target: return
     taxi_stops=stops
     taxi_target=target
+    if visible: queue_redraw()
+
+## Where the cargo goes, as x and z, or null without a haul.
+func set_haul(target: Variant) -> void:
+    if haul_target==target: return
+    haul_target=target
     if visible: queue_redraw()
 
 func setup(region: Rect2, map_paths: Array, landmarks: Array, track: PackedVector3Array, full_size: bool) -> void:
@@ -93,15 +100,9 @@ func _draw() -> void:
         for i in taxi_stops.size():
             var center := _at(taxi_stops[i]["park"])
             var target := i==taxi_target
-            var radius := 7.0 if large else 3.4
-            var color := Color("#ffd487") if target else Color("#81cede")
-            var corners := PackedVector2Array([center+Vector2(0,-radius),center+Vector2(radius,0),center+Vector2(0,radius),center+Vector2(-radius,0)])
-            draw_circle(center,radius+2.0,Color("#263029"))
-            draw_colored_polygon(corners,color)
-            if large:
-                var font := ThemeDB.fallback_font
-                var tag := "ЦЕЛЬ %02d" % (i+1) if target else "ТАКСИ %02d" % (i+1)
-                draw_string(font,center+Vector2(-27,20),tag,HORIZONTAL_ALIGNMENT_LEFT,-1,12,color)
+            _diamond(center,Color("#ffd487") if target else Color("#81cede"),"ЦЕЛЬ %02d" % (i+1) if target else "ТАКСИ %02d" % (i+1),-27.0)
+    if haul_target!=null:
+        _diamond(_at(haul_target),Color("#ffd487"),"РЕЙС",-16.0)
     var direction := heading if heading.length()>0.1 else Vector2.UP
     var right := direction.orthogonal()
     var radius := 13.0 if large else 6.0
@@ -114,3 +115,11 @@ func _draw() -> void:
         draw_rect(Rect2(icon-Vector2(s,s*0.7),Vector2(s*2.0,s*1.4)),Color("#342a1d"))
         draw_rect(Rect2(icon-Vector2(s,s*0.7),Vector2(s*2.0,s*1.4)),Color("#efc27c"),false,1.0)
     draw_colored_polygon(PackedVector2Array([here+direction*radius,here-direction*radius*.55+right*radius*.62,here-direction*radius*.26,here-direction*radius*.55-right*radius*.62]),Color("#fff6e3"))
+
+## Marker of a job; the tag below it, from `tag_x`, only on the large map.
+func _diamond(center: Vector2, color: Color, tag: String, tag_x: float) -> void:
+    var radius := 7.0 if large else 3.4
+    draw_circle(center,radius+2.0,Color("#263029"))
+    draw_colored_polygon(PackedVector2Array([center+Vector2(0,-radius),center+Vector2(radius,0),center+Vector2(0,radius),center+Vector2(-radius,0)]),color)
+    if large:
+        draw_string(ThemeDB.fallback_font,center+Vector2(tag_x,20),tag,HORIZONTAL_ALIGNMENT_LEFT,-1,12,color)
