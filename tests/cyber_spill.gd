@@ -34,10 +34,10 @@ func _probe() -> void:
         return
     var pods := {}
     for spot in sources:
-        var anchor: Node3D = spot.get_parent()
+        var anchor: Node3D = spot.get_parent().get_parent() # nozzle, then the folded wheel's pod
         var center := anchor.position
         var axis: Vector3 = -spot.transform.basis.z
-        check(anchor.get_parent() == flight.fx and absf(absf(center.x) - 0.73) < 0.02 and absf(absf(center.z) - 1.13) < 0.02
+        check(anchor.get_parent() == flight.fx and absf(absf(center.x) - 0.80) < 0.02 and absf(absf(center.z) - 1.15) < 0.02
             and spot.position.y < -0.10 and spot.position.y > -0.25
             and axis.dot(Vector3.DOWN) > 0.99 and spot.light_color.b > spot.light_color.g and spot.light_color.g > spot.light_color.r
             and not spot.shadow_enabled and spot.spot_range < 8.0, "source under its nozzle with short blue downward cone")
@@ -58,7 +58,7 @@ func _probe() -> void:
     for frame in 420:
         await physics_frame
         var spot := sources[0] as SpotLight3D
-        partial = partial or (flight.gear_tuck > 0.5 and flight.gear_tuck < 0.95 and spot.visible and spot.light_energy > 0.03 and spot.light_energy < 0.38)
+        partial = partial or (flight.gear_tuck > 0.8 and flight.gear_tuck < 0.98 and spot.visible and spot.light_energy > 0.03 and spot.light_energy < 0.38)
         if flight.gear_tuck > 0.95:
             break
     await ticks(8)

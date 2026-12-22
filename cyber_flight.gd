@@ -9,11 +9,17 @@ const FLARE_DECEL := 32.0
 const FLARE_PROFILE_DECEL := 24.0
 const CRAWL_HEIGHT := 0.88
 const DROP_MIN_HEIGHT := 2.0
-## Below this height an automatic landing swaps the engines back for the wheels.
-const GEAR_DOWN_HEIGHT := 1.7
-## `gear_tuck` at which the wheels are gone and the engines start to come out: they share the
-## wheel arches, so only one of the two is ever visible.
-const SWAP := 0.5
+## `gear_tuck` runs 0..1: the wheels lie flat at FOLDED, the thrusters light from IGNITION on.
+const FOLDED := 0.72
+const IGNITION := 0.80
+## The wheels start to fold above the first height and are put down again below the second;
+## the automatic landing waits at GEAR_HOLD until they stand upright.
+const GEAR_UP_HEIGHT := 0.75
+const GEAR_DOWN_HEIGHT := 2.6
+const GEAR_HOLD := 0.95
+## An engine-off drop brakes on the relit thrusters first and swaps to the wheels this low.
+const DROP_GEAR_HEIGHT := 3.0
+const UNLIT_CLIMB := 1.5
 # The clearance box `sweep` is centred this high above the axle line.
 const SWEEP_CENTER := 0.93
 # Free air needed above the car to take off: a hangar vault, a garage or any shelter
@@ -41,8 +47,16 @@ var lift_to := 0.0
 var height_age := 0.0
 var drawing_time := 0.0
 var thrust_discs: Array[Node3D] = []
-var engine_pods: Array[Node3D] = []
+var nozzles: Array[Node3D] = []
+var strips: Node3D
+var smoke: CPUParticles3D
 var pod_home: Array[Vector3] = []
+var core_material: StandardMaterial3D
+var jet_material: StandardMaterial3D
+static var _turbine_image: ImageTexture
+static var _jet_image: ImageTexture
+var steamed := false # this landing has blown its smoke
+var burst := 0.0 # ignition flash, 1 fading to 0
 var engine_spills: Array[SpotLight3D] = []
 var prior_freeze := RigidBody3D.FREEZE_MODE_STATIC
 var sweep := BoxShape3D.new()
@@ -50,14 +64,15 @@ var gear_tuck := 0.0
 var gear_home: Array[Transform3D] = []
 var gear_process: Array[bool] = []
 var gear_visible: Array[bool] = []
+var gear_pod: Array[int] = [] # which pod each wheel folds onto
 var art: Node3D
 var art_rest := Vector3.ZERO
 var flight_pitch := 0.0
 var flight_roll := 0.0
-# Set per vehicle by configure(): how far each wheel moves inwards and up as it folds, and
-# the half-extents of the rectangle sampled under the wheels before touchdown.
-var tuck_side := 0.0
-var tuck_lift := 0.0
+# Set per vehicle by configure(): half the wheel width and the rim radius, which place and size
+# the nozzle on a folded wheel, and the half-extents of the rectangle sampled before touchdown.
+var nozzle_face := 0.0
+var nozzle_rim := 0.0
 var footprint := Vector2.ZERO
 var profile_key := []
 
@@ -67,19 +82,19 @@ func setup(vehicle: Vehicle, landscape: Node3D, area: Rect2) -> void:
     bounds = area.grow(-5.0)
 
 ## Fits the hover kit to the current vehicle; `lab.gd` passes `EightArt.flight_profile`.
-## Rebuilds `fx` with engines at `pods` and neon strips along `sweep_size`, keeps `art_node`
-## to bank in flight, and stores the wheel tuck and the landing footprint. The same values
+## Rebuilds `fx` with a thruster under every folded wheel (`pods` are the folded wheel centres) and neon strips along `sweep_size`, keeps `art_node`
+## to bank in flight, and stores the nozzle size and the landing footprint. The same values
 ## again keep the existing kit. `spills` lists the pod indices with a ground light (the
 ## per-object light budget is 8); empty means none. Call it on the ground: `lab.gd` ends a flight before a swap.
-func configure(art_node: Node3D, pods: Array[Vector3], sweep_size: Vector3, side: float, lift: float, landing_footprint: Vector2, spills: Array[int] = []) -> void:
-    var key := [art_node,pods,spills,sweep_size,side,lift,landing_footprint]
+func configure(art_node: Node3D, pods: Array[Vector3], sweep_size: Vector3, face: float, rim: float, landing_footprint: Vector2, spills: Array[int] = []) -> void:
+    var key := [art_node,pods,spills,sweep_size,face,rim,landing_footprint]
     if key == profile_key and is_instance_valid(fx):
         return
     profile_key = key
     art = art_node
     sweep.size = sweep_size
-    tuck_side = side
-    tuck_lift = lift
+    nozzle_face = face
+    nozzle_rim = rim
     footprint = landing_footprint
     _make_fx(pods,sweep_size,spills)
 
@@ -111,51 +126,144 @@ func _make_fx(pods: Array[Vector3], sweep_size: Vector3, spills: Array[int]) -> 
         body.remove_child(fx)
         fx.queue_free()
     thrust_discs.clear()
-    engine_pods.clear()
+    nozzles.clear()
     pod_home.assign(pods)
     engine_spills.clear()
     fx = Node3D.new()
     fx.name = "CyberHoverPads"
     body.add_child(fx)
-    var graphite := _cover(Color("#1e2732"),false)
     var neon := _cover(Color("#61dbf6"),true)
     glow_material=neon
-    var jet := _cover(Color(0.20,0.72,1.0,0.23),true)
-    var hub := CylinderMesh.new()
-    hub.height = 0.14
-    hub.top_radius = 0.305
-    hub.bottom_radius = 0.249
-    hub.radial_segments = 12
+    jet_material = _cover(Color(0.20,0.72,1.0,0.23),true)
+    jet_material.albedo_texture = _jet_fade()
+    jet_material.emission_enabled = false
+    jet_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    core_material = _cover(Color(1.0,1.0,1.0,0.95),true)
+    core_material.albedo_texture = _turbine()
+    core_material.emission_enabled = false
+    core_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    var core := QuadMesh.new()
+    core.size = Vector2.ONE*nozzle_rim*2.0
+    core.orientation = PlaneMesh.FACE_Y
     var ring := TorusMesh.new()
-    ring.inner_radius = 0.213
-    ring.outer_radius = 0.296
-    ring.rings = 16
+    ring.inner_radius = nozzle_rim*0.94
+    ring.outer_radius = nozzle_rim*1.12
+    ring.rings = 24
     ring.ring_segments = 7
     var plume := CylinderMesh.new()
     plume.height = 0.78
-    plume.top_radius = 0.128
-    plume.bottom_radius = 0.036
-    plume.radial_segments = 8
+    plume.top_radius = nozzle_rim*0.80
+    plume.bottom_radius = nozzle_rim*0.55
+    plume.radial_segments = 12
+    plume.cap_top = false
+    plume.cap_bottom = false
     for i in pods.size():
-        var at := pods[i]
+        # The pod is the centre of the folded wheel; the nozzle sits on its lower, outer face.
         var pod := Node3D.new()
-        pod.position = at
+        pod.position = pods[i]
         fx.add_child(pod)
-        engine_pods.append(pod)
-        _part(pod,hub,Vector3.ZERO,graphite)
-        _part(pod,ring,Vector3(0,-0.085,0),neon)
-        var wash := _part(pod,plume,Vector3(0,-0.48,0),jet)
-        thrust_discs.append(wash)
+        var nozzle := Node3D.new()
+        nozzle.position = Vector3(0,-nozzle_face,0)
+        pod.add_child(nozzle)
+        nozzles.append(nozzle)
+        _part(nozzle,ring,Vector3.ZERO,neon)
+        _part(nozzle,core,Vector3(0,-0.012,0),core_material)
+        thrust_discs.append(_part(nozzle,plume,Vector3(0,-0.39,0),jet_material))
         if i in spills:
-            _make_engine_spill(pod)
+            _make_engine_spill(nozzle)
     # Side strips just outside the clearance box, a quarter of its length
-    # (the stock van: x ±0.935, 1.0 m).
+    # (the stock van: x ±0.935, 1.0 m). They light up together with the nozzles.
+    strips = Node3D.new()
+    fx.add_child(strips)
     var rail := sweep_size.x*0.5+0.06
     for x in [-rail,rail]:
         var strip := BoxMesh.new()
         strip.size = Vector3(0.031,0.027,sweep_size.z*0.25)
-        _part(fx,strip,Vector3(x,0.13,0.02),neon)
+        _part(strips,strip,Vector3(x,0.13,0.02),neon)
     fx.hide()
+    if not is_instance_valid(smoke):
+        smoke = _make_smoke()
+        body.add_child(smoke)
+
+## Lets a jet dissolve towards its lower end; the side of a CylinderMesh uses the upper half of the UVs.
+static func _jet_fade() -> ImageTexture:
+    if _jet_image == null:
+        var image := Image.create_empty(4,64,false,Image.FORMAT_RGBA8)
+        for y in 64:
+            for x in 4:
+                image.set_pixel(x,y,Color(1,1,1,1.0-smoothstep(0.05,0.47,y/63.0)))
+        _jet_image = ImageTexture.create_from_image(image)
+    return _jet_image
+
+## White-hot wheel disc with darker radial fins, so a lit rim still reads as a wheel.
+static func _turbine() -> ImageTexture:
+    if _turbine_image == null:
+        var size := 96
+        var image := Image.create_empty(size,size,true,Image.FORMAT_RGBA8)
+        for y in size:
+            for x in size:
+                var p := Vector2(x+0.5,y+0.5)/size*2.0-Vector2.ONE
+                var r := p.length()
+                var fin := 0.72+0.28*cos(p.angle()*20.0) if r>0.30 else 1.0
+                var tint := Color(0.42,0.86,1.0).lerp(Color.WHITE,fin*(1.0-0.35*r))
+                tint.a = fin*(1.0-smoothstep(0.93,1.0,r))
+                image.set_pixel(x,y,tint)
+        image.generate_mipmaps()
+        _turbine_image = ImageTexture.create_from_image(image)
+    return _turbine_image
+
+## One burst of ground smoke: at ignition and again just before the wheels touch down.
+func _make_smoke() -> CPUParticles3D:
+    var puff := CPUParticles3D.new()
+    puff.name = "HoverSmoke"
+    puff.emitting = false
+    puff.one_shot = true
+    puff.explosiveness = 0.82
+    puff.amount = 44
+    puff.lifetime = 1.5
+    puff.local_coords = false
+    puff.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+    puff.emission_box_extents = Vector3(1.0,0.05,1.6)
+    puff.direction = Vector3.RIGHT
+    puff.spread = 180.0
+    puff.flatness = 0.86
+    puff.gravity = Vector3(0,0.35,0)
+    puff.damping_min = 1.2
+    puff.damping_max = 2.4
+    puff.initial_velocity_min = 1.0
+    puff.initial_velocity_max = 3.2
+    puff.scale_amount_min = 1.0
+    puff.scale_amount_max = 2.3
+    var fade := Gradient.new()
+    fade.offsets = PackedFloat32Array([0.0,0.15,1.0])
+    fade.colors = PackedColorArray([Color(1,1,1,0),Color(1,1,1,0.75),Color(1,1,1,0)])
+    puff.color_ramp = fade
+    var sprite := QuadMesh.new()
+    sprite.size = Vector2(0.8,0.62)
+    var material := StandardMaterial3D.new()
+    material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+    # A billboard drops the scale, and unborn particles (scale 0) then show as a black disc.
+    material.billboard_keep_scale = true
+    material.vertex_color_use_as_albedo = true
+    var mask := GradientTexture2D.new()
+    mask.fill = GradientTexture2D.FILL_RADIAL
+    mask.fill_from = Vector2(0.5,0.5)
+    mask.fill_to = Vector2(1.0,0.5)
+    var soft := Gradient.new()
+    soft.offsets = PackedFloat32Array([0.0,0.35,1.0])
+    soft.colors = PackedColorArray([Color(0.88,0.91,0.93,0.55),Color(0.84,0.88,0.91,0.32),Color(1,1,1,0)])
+    mask.gradient = soft
+    material.albedo_texture = mask
+    sprite.material = material
+    puff.mesh = sprite
+    puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    return puff
+
+func _blow_smoke() -> void:
+    smoke.global_position = Vector3(body.global_position.x,terrain_y+0.15,body.global_position.z)
+    smoke.restart()
 
 func _make_engine_spill(pod: Node3D) -> void:
     var spill := SpotLight3D.new()
@@ -178,7 +286,7 @@ func sync_engine_spill(night_blend: float) -> void:
     # Fade with the same deployment state as the rest of the hover kit,
     # including the reverse transition before landing. Daytime neon meshes
     # are left alone; only the real illumination is night-gated.
-    var deploy := smoothstep(SWAP,0.97,gear_tuck) if active else 0.0
+    var deploy := ignition() if active else 0.0
     var strength := ENGINE_SPILL_PEAK * smoothstep(0.0,0.52,night_blend) * deploy * engine_power
     var lit := strength > 0.015
     for spill in engine_spills:
@@ -239,11 +347,13 @@ func start() -> void:
     gear_home.clear()
     gear_process.clear()
     gear_visible.clear()
+    gear_pod.clear()
     for wheel: Wheel in body.wheel_array:
         wheel.spin = 0.0
         gear_home.append(wheel.wheel_node.transform)
         gear_process.append(wheel.is_processing())
         gear_visible.append(wheel.wheel_node.visible)
+        gear_pod.append(_nearest_pod(wheel.position))
         wheel.set_process(false)
     gear_tuck = 0.0
     flight_pitch = 0.0
@@ -256,9 +366,18 @@ func start() -> void:
     drop_flare=false
     engine_power=1.0
     glow_material.emission_energy_multiplier=1.65
-    _pose_engines()
+    burst = 0.0
+    fx.rotation = Vector3.ZERO
     fx.show()
+    _pose_gear()
     sync_engine_spill(0.0)
+
+func _nearest_pod(p: Vector3) -> int:
+    var best := 0
+    for i in pod_home.size():
+        if Vector2(p.x-pod_home[i].x,p.z-pod_home[i].z).length()<Vector2(p.x-pod_home[best].x,p.z-pod_home[best].z).length():
+            best = i
+    return best
 
 func stop() -> void:
     if not active:
@@ -289,34 +408,44 @@ func toggle_landing() -> void:
     if engine_cut or drop_flare:
         return
     landing = not landing
+    steamed = false
     height_age = 0.0
     if not landing:
         lift_to = -INF
 
+## The order of the film time machine: lift on upright wheels, lay all wheels flat at once (top edge
+## outwards, so the rim faces the ground), and only then light the rims as thrusters. Landing runs it
+## backwards: thrusters out in the air, wheels upright, touchdown on the wheels.
 func _update_landing_gear(dt: float) -> void:
-    var extending := drop_flare or (landing and altitude() < GEAR_DOWN_HEIGHT)
-    var requested := 0.0 if extending or (not landing and altitude()<0.42) else 1.0
-    gear_tuck = move_toward(gear_tuck,requested,dt*(1.9 if extending else 1.3))
-    var tucked := smoothstep(0.0,SWAP,gear_tuck)
+    var extending := landing and altitude() < (DROP_GEAR_HEIGHT if drop_flare else GEAR_DOWN_HEIGHT)
+    var requested := 0.0 if extending or (not landing and altitude()<GEAR_UP_HEIGHT) else 1.0
+    var before := gear_tuck
+    gear_tuck = move_toward(gear_tuck,requested,dt*(1.9 if drop_flare else (0.85 if extending else 1.0)))
+    if before<IGNITION and gear_tuck>=IGNITION and not engine_cut:
+        burst = 1.0
+        if altitude()<5.0:
+            _blow_smoke()
+    burst = move_toward(burst,0.0,dt*1.5)
+
+## 0 until the wheels lie flat, 1 with the thrusters at full power.
+func ignition() -> float:
+    return smoothstep(IGNITION,1.0,gear_tuck)
+
+func _pose_gear() -> void:
+    var fold := smoothstep(0.0,FOLDED,gear_tuck)
+    var bank := fx.basis
     for i in body.wheel_array.size():
         var wheel: Wheel = body.wheel_array[i]
-        var display := wheel.wheel_node
-        var home := gear_home[i]
+        var home := wheel.transform*gear_home[i]
         var side := signf(wheel.position.x)
-        var axis := Basis(Vector3.FORWARD,side*deg_to_rad(81.0)*tucked)
-        var q := home.origin + Vector3(-side*tuck_side*tucked,tuck_lift*tucked,0.0)
-        display.transform = Transform3D(axis*home.basis,q)
-        display.visible = gear_visible[i] and gear_tuck < SWAP
-    _pose_engines()
-
-## The engines grow down out of the wheel arches once the wheels are folded away, and go back
-## before the wheels return.
-func _pose_engines() -> void:
-    var out := smoothstep(SWAP,1.0,gear_tuck)
-    for i in engine_pods.size():
-        engine_pods[i].visible = gear_tuck > SWAP
-        engine_pods[i].scale = Vector3.ONE*lerpf(0.25,1.0,out)
-        engine_pods[i].position = pod_home[i]+Vector3.UP*0.30*(1.0-out)
+        var straight := Basis(Vector3.UP,-(wheel.rotation.y+wheel.visual_steer)*fold)
+        var lay := Basis(Vector3.FORWARD,side*PI*0.5*fold)
+        var pose := Transform3D(lay*straight*home.basis,home.origin.lerp(pod_home[gear_pod[i]],fold))
+        wheel.wheel_node.transform = wheel.transform.affine_inverse()*Transform3D(bank,Vector3.ZERO)*pose
+    var lit := ignition()
+    for nozzle in nozzles:
+        nozzle.visible = lit>0.0 and engine_power>0.015
+    strips.visible = lit>0.0
 
 func _animate_attitude(dt: float, drive: float, steer: float, old_velocity: Vector3) -> void:
     var forward := -body.global_basis.z
@@ -387,12 +516,16 @@ func step(dt: float, drive: float, steer: float, lift: float) -> int:
         lift_to = -INF
         var distance := p.y - (terrain_y+REST_AXLE)
         if flat.length() < 2.4:
-            goal_y = -clampf(distance*2.7,0.24,4.25)
+            var upright := gear_tuck <= 0.02
+            goal_y = -clampf((distance-(0.0 if upright else GEAR_HOLD))*2.7,0.24 if upright else 0.0,4.25)
+            if upright and distance<0.45 and not steamed:
+                steamed = true
+                _blow_smoke()
         if distance <= 0.11 and flat.length() < 0.7 and gear_tuck <= 0.02:
             body.global_transform = Transform3D(frame,Vector3(p.x,terrain_y+REST_AXLE,p.z))
             return 1
     elif p.y < lift_to-0.10:
-        goal_y = clampf((lift_to-p.y)*2.8,0.4,4.2)
+        goal_y = clampf((lift_to-p.y)*2.8,0.4,4.2 if gear_tuck>=IGNITION else UNLIT_CLIMB)
     else:
         lift_to = -INF
         goal_y = lift * (7.4 if lift >= 0.0 else 5.2)
@@ -433,12 +566,21 @@ func _animate_thrust(dt: float, drive: float, lift: float) -> void:
     drawing_time+=dt
     engine_power=move_toward(engine_power,0.0 if engine_cut else 1.0,dt*(13.0 if engine_cut else 7.5))
     glow_material.emission_enabled=engine_power>0.015
-    glow_material.emission_energy_multiplier=1.65*engine_power
+    glow_material.emission_energy_multiplier=(1.65+2.5*burst)*engine_power
+    var lit := ignition()
+    core_material.albedo_color.a = 0.95*lit*engine_power
+    # The ignition is a white flash that cools down to the steady blue jet.
+    jet_material.albedo_color = Color(0.20,0.72,1.0,0.42).lerp(Color(1.0,0.97,0.90,1.0),smoothstep(0.0,0.75,burst))
     glow_material.albedo_color=Color("#344652").lerp(Color("#61dbf6"),engine_power)
     var deployment:=smoothstep(0.16,1.1,altitude())
     for i in thrust_discs.size():
-        thrust_discs[i].visible=engine_power>0.015
-        thrust_discs[i].scale.y=maxf(0.04,(lerpf(0.18,0.77,deployment) + 0.09*sin(drawing_time*18.0+i*1.37) + 0.24*maxf(0.0,lift) + 0.12*absf(drive))*engine_power)
+        thrust_discs[i].visible=engine_power>0.015 and lit>0.0
+        thrust_discs[i].scale.y=maxf(0.04,(lerpf(0.18,0.77,deployment) + 0.09*sin(drawing_time*18.0+i*1.37) + 0.24*maxf(0.0,lift) + 0.12*absf(drive) + 1.7*burst)*engine_power*lit)
+        var wide := 1.0+0.75*burst
+        thrust_discs[i].scale.x = wide
+        thrust_discs[i].scale.z = wide
+        thrust_discs[i].position.y = -0.39*thrust_discs[i].scale.y
+    _pose_gear()
 
 func _step_drop(dt: float) -> int:
     var p:=body.global_position
