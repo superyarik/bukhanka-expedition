@@ -71,13 +71,16 @@ func _parking_lot() -> void:
 func _practice_lanes() -> void:
     # Open, reversible exercise bays: white lines and soft cones are training
     # guides, never hidden static blockers for a reversing vehicle.
-    for x: float in [200,214,228]:
-        _stripe(Vector2(x-3.1,393.0),Vector2(x-3.1,408.5),CREAM,.20)
-        _stripe(Vector2(x+3.1,393.0),Vector2(x+3.1,408.5),CREAM,.20)
-        _stripe(Vector2(x-3.1,408.5),Vector2(x+3.1,408.5),CREAM,.28)
+    const HALF:=Site.REVERSE_HALF
+    const FRONT:=Site.REVERSE_FRONT_Z
+    const BACK:=Site.REVERSE_BACK_Z
+    for x: float in Site.REVERSE_BAYS_X:
+        _stripe(Vector2(x-HALF,FRONT),Vector2(x-HALF,BACK),CREAM,.20)
+        _stripe(Vector2(x+HALF,FRONT),Vector2(x+HALF,BACK),CREAM,.20)
+        _stripe(Vector2(x-HALF,BACK),Vector2(x+HALF,BACK),CREAM,.28)
         _stripe(Vector2(x-2.7,407.15),Vector2(x+2.7,407.15),AMBER,.20,true)
-        _cone(Vector2(x-3.14,392.65))
-        _cone(Vector2(x+3.14,392.65))
+        _cone(Vector2(x-Site.REVERSE_CONE.x,Site.REVERSE_CONE.y))
+        _cone(Vector2(x+Site.REVERSE_CONE.x,Site.REVERSE_CONE.y))
         _arrow(Vector2(x,391.2),Vector2(0,1),2.3,AMBER)
     _post_sign(Vector2(191.4,398.3),"ЗАДНИЙ ХОД",Vector2(4.2,.65),46,AMBER,-PI/2)
     for x: float in [245.0,254.0,263.0]:

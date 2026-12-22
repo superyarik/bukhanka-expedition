@@ -1,8 +1,9 @@
 extends SceneTree
-## Site trials in the game: clay climb attempts, drift scores, records in the logbook, and the cases that
+## Site trials in the game: clay climb attempts, drift scores, the trailer bay, records in the logbook, and the cases that
 ## must not count.
 const ClayClimb = preload("res://clay_climb.gd")
 const DriftScore = preload("res://drift_score.gd")
+const TrailerLayout = preload("res://trailer_layout.gd")
 const PATH := "user://logbook-test.cfg"
 const START_Z := 535.0
 const PAD := Vector2(290.0,170.0) # start on the drift pad
@@ -31,7 +32,7 @@ func listen() -> void:
 func _listen_now() -> void:
     if game.message.text!=heard:
         heard = game.message.text
-        if heard.begins_with("Глина") or heard.begins_with("Занос"):
+        if heard.begins_with("Глина") or heard.begins_with("Занос") or heard.contains("в боксе"):
             said.append(heard)
 
 func metres(mode: int) -> float:
@@ -104,6 +105,7 @@ func _probe() -> void:
     await _not_eligible()
     await _drift()
     await _two_results()
+    await _bay()
     _journal()
     print("SITE TRIALS failures=",failures)
     quit(int(failures!=0))
@@ -316,6 +318,65 @@ func _two_results() -> void:
     check(said.size()==2 and said[0].begins_with("Глина · 4L: вершина!") and said[1].begins_with("Занос: 200"),"both results come out in order (%s)" % [said])
     check(at.size()==2 and absi(at[1]-at[0]-300)<=2,"the second one waits 2.5 s (%s frames)" % [at])
 
+## Puts trailer `kind` with its axle at `at`, turned by `yaw_deg` from «drawbar to the exit», the van in
+## front of it, nose to the exit, and couples them.
+func dock(kind: int, at: Vector2, yaw_deg := 0.0) -> void:
+    release()
+    await quiet()
+    var rig: Node3D = game.trailer_rig
+    var trailer: RigidBody3D = rig.trailers[kind]
+    var yaw := PI+deg_to_rad(yaw_deg)
+    var tongue: Vector2 = at+Vector2(sin(yaw),cos(yaw))*rig.LENGTHS[kind]
+    var van: Vector2 = tongue-Vector2(0.0,rig.hitch_offset().z)
+    game._teleport(Vector3(van.x,game.course.sample(van.x,van.y)+0.65,van.y),0.0)
+    trailer.global_transform = Transform3D(Basis(Vector3.UP,yaw),Vector3(at.x,game.course.sample(at.x,at.y)+rig.PARK_HEIGHT,at.y))
+    PhysicsServer3D.body_set_state(trailer.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,trailer.global_transform)
+    Input.action_press("Brakes")
+    await ticks(90)
+    game.message.text = ""
+    listen()
+    rig._connect_hitch(trailer)
+
+func _bay() -> void:
+    const BAY := Vector2(214.0,400.0)
+    var book: RefCounted = game.logbook
+    await dock(2,BAY)
+    await ticks(180)
+    check(book.record("bay/2")==3.0 and said==(["Лодка в боксе  ·  звёзд: 3 из 3"] as Array[String]),"the boat stands straight in the bay (%s, %.0f)" % [said,book.record("bay/2")])
+    check(game.trials.section()["rows"][2]==["Задний ход с прицепом  ·  прицепов 1 / 4",3],"the bay row counts the trailer (%s)" % [game.trials.section()["rows"][2]])
+    await dock(2,BAY,10.0)
+    await ticks(180)
+    check(said.is_empty(),"without a way out there is no second result (%s)" % [said])
+    await dock(2,Vector2(BAY.x,370.0))
+    await ticks(30)
+    await dock(2,BAY,10.0)
+    await ticks(180)
+    check(book.record("bay/2")==3.0 and said==(["Лодка в боксе  ·  звёзд: 1 из 3"] as Array[String]),"10 degrees give one star, the record stays (%s, %.0f)" % [said,book.record("bay/2")])
+    await dock(2,Vector2(BAY.x,370.0))
+    await ticks(30)
+    await dock(2,BAY)
+    await ticks(30)
+    game.trailer_rig.detach()
+    await ticks(360)
+    check(said.is_empty(),"a trailer left in the bay gives nothing (%s)" % [said])
+    # The side of the trailer covers the right cone of the first bay.
+    var cone := TrailerLayout.REVERSE_CONE
+    await dock(1,Vector2(TrailerLayout.REVERSE_BAYS_X[0]+cone.x-0.5,cone.y+1.0))
+    await ticks(30)
+    await dock(1,Vector2(TrailerLayout.REVERSE_BAYS_X[0],400.0))
+    await ticks(180)
+    check(book.record("bay/1")==2.0 and said==(["Кросскарт в боксе  ·  звёзд: 2 из 3  ·  конус задет"] as Array[String]),"a cone on the way in costs a star (%s)" % [said])
+    game._set_eight_variant(0)
+    var free: float = TrailerLayout.REVERSE_BAYS_X[2] # the boat still stands in the middle bay
+    await dock(0,Vector2(free,370.0))
+    await ticks(30)
+    await dock(0,Vector2(free,400.0))
+    await ticks(180)
+    check(book.record("bay/0")>=1.0 and said.size()==1 and said[0].begins_with("Мотоцикл в боксе"),"the 8x8 takes part (%s, %.0f)" % [said,book.record("bay/0")])
+    game.trailer_rig.detach()
+    game._set_eight_variant(-1)
+    release()
+
 func _journal() -> void:
     game._show_map(true,1)
     check(game.journal.sections.size()==1 and game.journal.sections[0]["title"]=="ИСПЫТАНИЯ","the logbook page gets the section")
@@ -326,7 +387,10 @@ func _journal() -> void:
     var row: Array = rows[0]
     check(row==["Глина, м  ·  2H 32  ·  4H 32  ·  4L 32  ·  БЛОК 32",3],"four tops give three stars (%s)" % [row])
     check(rows[1]==["Дрифт  ·  лучший занос %d" % game.logbook.record("drift/best"),3],"the drift row (%s)" % [rows[1]])
-    check(game.trials.total_stars()==6,"the total sums the rows (%d)" % game.trials.total_stars())
+    for kind in 4:
+        game.logbook.submit("bay/%d" % kind,3.0)
+    check(game.trials.section()["rows"][2]==["Задний ход с прицепом  ·  прицепов 4 / 4",3],"the bay row (%s)" % [game.trials.section()["rows"][2]])
+    check(game.trials.total_stars()==9,"the total sums the rows (%d)" % game.trials.total_stars())
     game.logbook.submit("drift/best",888888.0)
     for line: Array in game.trials.section()["rows"]:
         var free: float = game.journal.row_width(game.journal.size.x,line[1])

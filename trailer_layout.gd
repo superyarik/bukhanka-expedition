@@ -4,6 +4,13 @@ const PAD := Rect2(184.0,333.0,112.0,94.0)
 const CENTER := Vector2(240.0,380.0)
 const ELEVATION := 13.60
 const PARKS := [Vector2(204.0,354.0),Vector2(218.0,354.0),Vector2(232.0,354.0),Vector2(246.0,354.0)]
+## Reversing bays, open to -Z: x of the axes, half width, z of the open and the closed end, and the cones
+## at the entrance (distance from the axis along x, z).
+const REVERSE_BAYS_X: Array[float] = [200.0,214.0,228.0]
+const REVERSE_HALF := 3.1
+const REVERSE_FRONT_Z := 393.0
+const REVERSE_BACK_Z := 408.5
+const REVERSE_CONE := Vector2(3.14,392.65)
 const BRANCH := [Vector2(225.0,284.0),Vector2(228.0,313.0),Vector2(236.0,333.0),Vector2(238.0,347.0)]
 const BRANCH_BOUNDS := Rect2(205.0,265.0,54.0,101.0)
 const POI := {"id":"trailer_yard","name":"Полигон прицепов","map_name":"Полигон прицепов","x":240.0,"z":380.0,"radius":56.0,"color":Color("#ecb96b"),"hint":"Сцепка прицепов · задний ход, сквозной проезд и змейка"}

@@ -3,8 +3,13 @@ extends Node
 ## the state of the game, keeps their records in the logbook and words the messages. It only observes.
 const ClayTrial = preload("res://clay_trial.gd")
 const DriftScore = preload("res://drift_score.gd")
+const BayTrial = preload("res://bay_trial.gd")
+const TrailerLayout = preload("res://trailer_layout.gd")
 const MODE_NAMES: Array[String] = ["2H","4H","4L","4L+БЛОК"]
 const MODE_SHORT: Array[String] = ["2H","4H","4L","БЛОК"] # for the narrow row of the logbook
+const VAN_REACH := 2.26 # m from the centre of the van to its ends
+const VAN_HALF := 0.99
+const TRAILER_TAIL := 1.7 # m from the axle to the back of a trailer
 const MAX_STARS := 12
 const MESSAGE_TIME := 2.5 # s before the next message may replace the last one
 
@@ -16,6 +21,7 @@ var rig: Node
 var town: Node
 var clay := ClayTrial.new()
 var slide := DriftScore.new()
+var bay := BayTrial.new()
 var _messages: Array[String] = [] # wait here: the game shows one message at a time, a new one replaces it
 var _hold := 0.0 # s until the next message may leave
 var _clay_prompt := "" # the last call to start; pointless once the van has left the start
@@ -38,6 +44,7 @@ func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
     else:
         _step_clay(dt,mode)
         _step_drift(dt)
+        _step_bay(dt)
     _hold = maxf(_hold-dt,0.0)
     if _messages.is_empty() or _hold>0.0:
         return ""
@@ -48,6 +55,7 @@ func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
 func cancel() -> void:
     _cancel_clay()
     slide.cancel()
+    bay.cancel()
 
 ## Text for the hint line while an attempt needs one, or "".
 func hud() -> String:
@@ -63,7 +71,7 @@ func total_stars() -> int:
     return _rows().reduce(func(sum: int, row: Array) -> int: return sum+row[1],0)
 
 func _rows() -> Array:
-    return [[_clay_row(),_clay_stars()],[_drift_row(),_drift_stars()]]
+    return [[_clay_row(),_clay_stars()],[_drift_row(),_drift_stars()],[_bay_row(),_bay_stars()]]
 
 func _submit(key: String, value: float) -> bool:
     var better: bool = book.submit(key,value)
@@ -124,3 +132,47 @@ func _drift_stars() -> int:
 func _drift_row() -> String:
     var best: float = book.record("drift/best")
     return "Дрифт  ·  лучший занос "+("%d" % best if best>0.0 else "—")
+
+## Any vehicle with a trailer behind it.
+func _step_bay(dt: float) -> void:
+    var trailer: RigidBody3D = rig.attached
+    if trailer==null:
+        bay.step(dt,false,0,Vector2.ZERO,0.0,0.0,INF)
+        return
+    var kind := int(trailer.get_meta("kind"))
+    var axle := _flat(trailer.global_position) # the origin of a trailer is the centre of its axle
+    var drawbar := _flat(trailer.global_basis.z).normalized()
+    var yaw_error := absf(rad_to_deg(drawbar.angle_to(Vector2(0.0,-1.0))))
+    var event := bay.step(dt,true,kind,axle,yaw_error,car.linear_velocity.length(),_cone_gap(kind,axle,drawbar))
+    if event.is_empty():
+        return
+    _submit("bay/%d" % kind,event["stars"])
+    _messages.append("%s в боксе  ·  звёзд: %d из 3%s" % [rig.title(trailer),event["stars"],"  ·  конус задет" if event["cone"] else ""])
+
+## From the axis of the nearest cone of the bays to the side of the van or of the trailer.
+func _cone_gap(kind: int, axle: Vector2, drawbar: Vector2) -> float:
+    var van := _flat(car.global_position)
+    var nose := _flat(-car.global_basis.z).normalized()*VAN_REACH
+    var tail := axle-drawbar*TRAILER_TAIL
+    var tongue: Vector2 = axle+drawbar*rig.LENGTHS[kind]
+    var gap := INF
+    for bay_x in TrailerLayout.REVERSE_BAYS_X:
+        for side: float in [-1.0,1.0]:
+            var cone := Vector2(bay_x+side*TrailerLayout.REVERSE_CONE.x,TrailerLayout.REVERSE_CONE.y)
+            gap = minf(gap,cone.distance_to(Geometry2D.get_closest_point_to_segment(cone,van-nose,van+nose))-VAN_HALF)
+            gap = minf(gap,cone.distance_to(Geometry2D.get_closest_point_to_segment(cone,tail,tongue))-BayTrial.HALF_WIDTHS[kind])
+    return gap
+
+func _flat(v: Vector3) -> Vector2:
+    return Vector2(v.x,v.z)
+
+func _bay_records() -> Array:
+    return range(BayTrial.HALF_WIDTHS.size()).map(func(kind: int) -> float: return book.record("bay/%d" % kind))
+
+func _bay_stars() -> int:
+    return int(_bay_records().max())
+
+func _bay_row() -> String:
+    var records := _bay_records()
+    var parked := records.filter(func(stars: float) -> bool: return stars>0.0).size()
+    return "Задний ход с прицепом  ·  прицепов %d / %d" % [parked,records.size()]
