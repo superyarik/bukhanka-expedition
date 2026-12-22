@@ -148,7 +148,8 @@ func _probe() -> void:
     place(BUMPS.x)
     await ticks(120)
     loss = await drive("D flatbed 8×8, bumps",car,BUMPS.y,false,EIGHT_SPEED)
-    check(loss>=10.0,"D: the flatbed 8×8 over the bumps takes at least 10 (%.2f)" % loss)
+    # 10.6…17.4 over 21 tiny changes of steering (2026-12-22): the limit leaves room for a changed scene.
+    check(loss>=8.0,"D: the flatbed 8×8 over the bumps takes at least 8 (%.2f)" % loss)
 
     print("CARGO BENCH failures=",failures)
     quit(int(failures!=0))

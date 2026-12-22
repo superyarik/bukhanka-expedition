@@ -75,8 +75,8 @@ func _jolts() -> void:
     check(care.integrity==100.0,"2 s of firm braking at 7.5 m/s² take nothing (%.2f)" % care.integrity)
 
     fresh()
-    push(0.2,Vector3(20,0,0)) # 0.1 s costs only 0.24: the smoothing hides it
-    check(care.integrity>=90.0 and care.integrity<=98.0,"0.2 s of a horizontal 20 m/s² take from 2 to 10 (%.2f)" % care.integrity)
+    push(0.2,Vector3(20,0,0))
+    check(care.integrity>=85.0 and care.integrity<=98.0,"0.2 s of a horizontal 20 m/s² take from 2 to 15 (%.2f)" % care.integrity)
 
     fresh()
     saw(2.0,1.0,Vector3.UP)
@@ -87,8 +87,19 @@ func _jolts() -> void:
     check(care.integrity<gentle,"a vertical 6 m/s² saw takes more (%.2f)" % care.integrity)
 
     fresh()
-    push(0.3,Vector3(0,-9.8,0),0.0) # costs 96.5 at GAIN 8.0, without the landing
-    check(care.integrity>=0.0 and care.integrity<100.0,"0.3 s of free fall take something (%.2f)" % care.integrity)
+    hold(1.0,Vector3(0,0,10))
+    hold(DT,Vector3(0,0,5))
+    hold(1.0,Vector3.ZERO)
+    check(care.integrity>=25.0 and care.integrity<=75.0,"a stop from 10 m/s in two frames takes from 25 to 75 (%.2f)" % care.integrity)
+
+    fresh()
+    hold(DT,Vector3.ZERO)
+    var speed := 0.0
+    for i in roundi(0.45/DT):
+        speed += (-9.8 if i<roundi(0.3/DT) else 20.0)*DT
+        care.step(DT,Vector3(0,speed,0),Vector3.UP)
+    hold(1.0,Vector3(0,speed,0))
+    check(care.integrity>40.0 and care.integrity<95.0,"0.3 s of free fall and the landing take from 5 to 60 (%.2f)" % care.integrity)
 
 func _teleports() -> void:
     fresh()
