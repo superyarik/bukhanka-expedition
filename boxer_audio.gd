@@ -12,6 +12,9 @@ const BANDS: Array[float] = [1.0,1.6875,2.6875,4.125,6.125]
 const LAYERS := 11
 const LIMITER := 10
 const CUT_HOLD := 0.20
+const NO_POP := 0
+const CRACKLE := 1
+const BANG := 2
 # Lift off above this share of max rpm after a hard pull, and the exhaust pops.
 const POP_RPM := 0.62
 
@@ -36,7 +39,8 @@ var load_mix := 0.0
 var limiter_mix := 0.0
 var limiter_on := false
 var gains := PackedFloat32Array()
-var pops_due := 0
+# What the exhaust fires this frame: NO_POP, CRACKLE or BANG.
+var pop_due := NO_POP
 var _crawl_share := 0.0
 var _crawl_gear := 0
 var _crawl_shift := 0.0
@@ -46,6 +50,7 @@ var _clock := 0.0
 var _armed := 0.0
 var _pops_left := 0
 var _pop_wait := 0.0
+var _pop_bang := 0.0
 var _rng := RandomNumberGenerator.new()
 
 func _init() -> void:
@@ -123,7 +128,7 @@ func _mix_bands() -> void:
     gains[LIMITER] = limiter_mix
 
 func _advance_pops(dt: float, ratio: float, pedal: float, load: float) -> void:
-    pops_due = 0
+    pop_due = NO_POP
     if ratio > POP_RPM and load > 0.55:
         _armed = 0.35
     else:
@@ -131,7 +136,8 @@ func _advance_pops(dt: float, ratio: float, pedal: float, load: float) -> void:
     if _armed > 0.0 and pedal < 0.08:
         _armed = 0.0
         if _rng.randf() < float(profile.pops):
-            _pops_left = _rng.randi_range(1, 3)
+            _pops_left = _rng.randi_range(3, 7)
+            _pop_bang = 0.85
             _pop_wait = _rng.randf_range(0.05, 0.16)
     if _pops_left > 0:
         _pop_wait -= dt
@@ -139,11 +145,13 @@ func _advance_pops(dt: float, ratio: float, pedal: float, load: float) -> void:
             _pops_left = 0
         elif _pop_wait <= 0.0:
             _pops_left -= 1
-            _pop_wait = _rng.randf_range(0.07, 0.30)
-            pops_due = 1
+            # Fuel left in the pipe goes off in clumps: quick pairs, then a gap, fewer bangs each time.
+            _pop_wait = _rng.randf_range(0.035, 0.09) if _rng.randf() < 0.6 else _rng.randf_range(0.13, 0.28)
+            pop_due = BANG if _rng.randf() < _pop_bang else CRACKLE
+            _pop_bang *= 0.72
 
 ## Ground sound is gone (flight, mute): forget scheduled backfires.
 func hush() -> void:
     _pops_left = 0
     _armed = 0.0
-    pops_due = 0
+    pop_due = NO_POP
