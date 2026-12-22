@@ -1,6 +1,7 @@
 extends Node
 ## Snapshot installed hardware once. Blend from that snapshot, not from already modified values.
 const Site = preload("res://drift_layout.gd")
+const SHOWN_STEER := deg_to_rad(52.0)
 var blend := 0.0
 var active := false
 var car: Vehicle
@@ -88,11 +89,21 @@ func _dress(t: float) -> void:
         skirts[i].position = Vector3(side*lerpf(0.80,0.989,t),lerpf(0.36,0.233,t),-0.01)
         skirts[i].rotation.z = side*lerpf(1.3,0.0,t)
 
+## In a slide the countersteer assist takes nearly all of the steering back, so the real front
+## wheels stand almost straight. Draw them turned the way the driver steers, at least SHOWN_STEER
+## per unit of steering; the physics keeps its own angle.
+func _shown_steer(w: Wheel) -> float:
+    var amount := car.steering_amount
+    var side := signf(amount)
+    var lacking := maxf(0.0,absf(amount)*SHOWN_STEER-side*w.rotation.y)
+    return side*lacking*smoothstep(0.0,0.2,absf(amount))*blend
+
 func sync_visual_wheels() -> void:
     for snap in wheels:
         var w: Wheel = snap["wheel"]
         var saved: Vector3 = snap["scale"]
         var home: Vector3 = snap["pos"]
+        w.visual_steer = _shown_steer(w) if home.z<0.0 else 0.0
         w.wheel_node.scale = saved*Vector3(lerpf(1.0,1.34 if home.z<0.0 else 1.53,blend),1.0,1.0)
 
 func advance(dt: float, eligible: bool, selected_mode: int, wheels_retracted: bool) -> bool:

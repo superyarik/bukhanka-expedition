@@ -195,12 +195,55 @@ func _probe() -> void:
             await ticks(4)
             Input.action_release("toggle_tilt")
             await ticks(6)
-            check(lab.tilt.enabled and lab.message.text=="Наклон телефона: руль и высота в полёте","with the sensor: the usual notice (%s)" % lab.message.text)
+            check(lab.tilt.enabled and lab.message.text=="Наклон телефона: руль, а в полёте ещё и высота","with the sensor: the usual notice (%s)" % lab.message.text)
             Input.action_press("toggle_tilt")
             await ticks(4)
             Input.action_release("toggle_tilt")
             await ticks(6)
             check(not lab.tilt.enabled and label.text=="НАКЛОН","button switches tilt off")
+
+    # ---- ground steering
+    var level := [upright()]
+    lab.tilt.gravity_source = func() -> Vector3: return level[0]
+    var van: Vehicle = lab.car
+    lab.tilt.enabled = true
+    lab.tilt.calibrate(Vector3.ZERO) # setting restored at start: no neutral yet
+    level[0] = rolled(upright(),30)
+    await ticks(10)
+    check(van.steering_input==0.0 and not lab.tilt.is_calibrated(),"ground: no steering before the first pedal press")
+    level[0] = upright()
+    Input.action_press("Throttle")
+    await ticks(10)
+    check(lab.tilt.is_calibrated() and van.steering_input==0.0,"ground: the first pedal press takes the neutral")
+    level[0] = rolled(upright(),30)
+    await ticks(60)
+    check(van.steering_input<-0.4 and van.front_left_wheel.rotation.y<-0.1,"ground: clockwise turn steers right (%.2f)" % van.steering_input)
+    level[0] = rolled(upright(),-30)
+    await ticks(60)
+    check(van.steering_input>0.4,"ground: counter-clockwise steers left (%.2f)" % van.steering_input)
+    level[0] = rolled(upright(),-12)
+    await ticks(60)
+    var half: float = van.steering_input
+    check(half>0.05 and half<0.45,"ground: a small turn steers a little (%.2f)" % half)
+    level[0] = pitched(upright(),25)
+    await ticks(60)
+    check(absf(van.steering_input)<0.02,"ground: tilting toward the player does not steer")
+    level[0] = rolled(upright(),30)
+    Input.action_press("Steer Left")
+    await ticks(60)
+    check(absf(van.steering_input)<0.05,"ground: the button adds to the tilt")
+    Input.action_release("Steer Left")
+    # take-off in the middle of a turn keeps the steering neutral and renews the climbing one
+    level[0] = rolled(pitched(upright(),20),30)
+    lab.tilt.calibrate_pitch(level[0])
+    var kept: Vector2 = lab.tilt.read(level[0])
+    check(kept.x>0.9 and absf(kept.y)<0.05,"take-off in a turn: still steers right, climb is neutral (%s)" % kept)
+    lab.tilt.enabled = false
+    await ticks(60)
+    check(absf(van.steering_input)<0.01,"ground: tilt off has no effect")
+    Input.action_release("Throttle")
+    lab._teleport(lab.last_safe,lab.last_safe_yaw)
+    await ticks(90)
 
     var fake := [Vector3.ZERO] # take-off before the sensor gives anything (or with no sensor at all)
     lab.tilt.gravity_source = func() -> Vector3: return fake[0]

@@ -38,6 +38,10 @@ func arc(action: String, sign_of_turn: float) -> void:
             best = maxi(best,consecutive)
         else:
             consecutive = 0
+    for wheel: Wheel in [car.front_left_wheel,car.front_right_wheel]:
+        var drawn := rad_to_deg(wheel.rotation.y+wheel.wheel_node.rotation.y)*sign_of_turn
+        check(drawn>18.0 and drawn<40.0,"front wheels are drawn turned into the corner (%.0f degrees): %s" % [drawn,action])
+    check(car.rear_left_wheel.wheel_node.rotation.y==0.0,"rear wheels are not steered: "+action)
     Input.action_release(action)
     print("NO HANDBRAKE ", action," peak=",peak," sustained frames=",best," worst=",worst)
     check(best>=90 and worst<60.0,"full gas and one steering key sustain a recoverable slide: "+action)

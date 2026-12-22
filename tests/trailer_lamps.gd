@@ -46,7 +46,7 @@ func _run() -> void:
         if lamp_set == null:
             continue
         var glass := lamp_set.find_children("*","MeshInstance3D",true,false)
-        check(glass.size() == 4,"trailer "+str(kind)+" has four panes")
+        check(glass.size() == 5,"trailer "+str(kind)+" has four corner panes and a fog lamp")
         var rear := 1.0e9
         for m in t.find_children("*","MeshInstance3D",true,false):
             if lamp_set.is_ancestor_of(m) or t.get_node_or_null("SportsCar") != null and t.get_node("SportsCar").is_ancestor_of(m):
@@ -94,12 +94,17 @@ func _run() -> void:
     await ticks(10)
     await press("toggle_fog")
     await ticks(10)
-    check(lamp_set.energy("tail_l") > lamp_set.energy("tail_r") + 1.0,"rear fog adds to the left red lamp")
+    check(lamp_set.energy("fog") > 1.0 and lamp_set.energy("tail_l") == lamp_set.energy("tail_r"),"rear fog is its own lamp, the stop lamps stay equal")
+    for kind in 4:
+        var set_: Node3D = rig.trailers[kind].get_node("TrailerLamps")
+        var fog_x: float = set_.panes["fog"].position.x
+        var gap: float = set_.panes["tail_l"].position.x-fog_x-0.18
+        check(gap > 0.05 and fog_x > 0.0,"trailer %d: fog lamp stands apart from the stop lamp, left of the middle (gap %.2f)" % [kind,gap])
     await press("toggle_fog")
     await press("trailer_hitch")
     await ticks(10)
     check(rig.attached == null,"detached")
-    check(lamp_set.energy("tail_l") == 0.0 and lamp_set.energy("tail_r") == 0.0 and lamp_set.energy("blinker_l") == 0.0,"detached lamps dark")
+    check(lamp_set.energy("fog") == 0.0 and lamp_set.energy("tail_l") == 0.0 and lamp_set.energy("tail_r") == 0.0 and lamp_set.energy("blinker_l") == 0.0,"detached lamps dark")
     Input.action_press("Brakes")
     await ticks(10)
     check(lamp_set.energy("tail_l") == 0.0,"detached trailer ignores brake")

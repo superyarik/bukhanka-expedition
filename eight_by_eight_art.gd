@@ -35,20 +35,24 @@ static func wheel() -> Node3D:
 ## Lamp points in car coordinates, taken from the centres of the lens surfaces in the GLBs
 ## (`vanlamp_head*`, `vanlamp_tail`, `Tail lamp*`). Variant -1 is the stock van from `lab.gd`.
 ## `head` is a little ahead of the lens so the beam never starts inside the body.
+## `reverse` and `fog_rear` follow photos of real vans: one white lamp on the left rear door above
+## the plate (on the flatbed: beside the left cluster), one red fog lamp hung under the left half of
+## the rear bumper. `fog`: round lamps standing on the
+## front bumper of the stock van (`fog_round`), rectangular ones under the bumper of the 8×8.
 static func lamp_mounts(variant: int) -> Dictionary:
     if variant<0:
         return {"head":[Vector3(-0.641,0.633,-2.066),Vector3(0.641,0.633,-2.066)] as Array[Vector3],
             "tail":[Vector3(-0.45,0.564,2.14),Vector3(0.45,0.564,2.14)] as Array[Vector3],
-            "fog":[Vector3(-0.50,0.38,-2.17),Vector3(0.50,0.38,-2.17)] as Array[Vector3],
-            "fog_rear":Vector3(-0.45,0.34,2.20),"tail_z":2.14}
+            "fog":[Vector3(-0.50,0.375,-2.17),Vector3(0.50,0.375,-2.17)] as Array[Vector3],"fog_round":true,
+            "fog_rear":Vector3(-0.66,0.035,2.20),"reverse":Vector3(-0.55,0.60,2.135),"tail_z":2.14}
     var head: Array[Vector3] = [Vector3(-0.641,0.932,-2.066),Vector3(0.641,0.932,-2.066)]
-    var fog: Array[Vector3] = [Vector3(-0.50,0.56,-2.325),Vector3(0.50,0.56,-2.325)]
+    var fog: Array[Vector3] = [Vector3(-0.42,0.40,-2.27),Vector3(0.42,0.40,-2.27)]
     if variant==1:
         # The flatbed has only the bumper lamps: red and white lenses on its rear bumper.
         return {"head":head,"tail":[Vector3(-0.75,0.55,2.296),Vector3(0.75,0.55,2.296)] as Array[Vector3],
-            "fog":fog,"fog_rear":Vector3(-0.40,0.58,2.31),"tail_z":2.30}
+            "fog":fog,"fog_round":false,"fog_rear":Vector3(-0.42,0.42,2.27),"reverse":Vector3(-0.55,0.56,2.30),"tail_z":2.30}
     return {"head":head,"tail":[Vector3(-0.863,0.855,2.095),Vector3(0.863,0.855,2.095)] as Array[Vector3],
-        "fog":fog,"fog_rear":Vector3(-0.40,0.58,2.31),"tail_z":2.12}
+        "fog":fog,"fog_round":false,"fog_rear":Vector3(-0.42,0.42,2.27),"reverse":Vector3(-0.55,0.90,2.135),"tail_z":2.12}
 
 ## Hover kit for `CyberFlight.configure`, in car coordinates. Variant -1 is the stock van with
 ## the original flight values. `pods`: the four engines. `sweep`: the clearance box cast before
@@ -92,22 +96,121 @@ static func _piece(skin: Node3D, label: String, mesh: Mesh, material: StandardMa
     node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     skin.add_child(node,true)
 
-## Lenses the GLBs lack, as separate meshes with their own materials: bright discs over the
-## dull front glass of both bodies, and red stop plus white reversing lenses on the flatbed's
-## rear bumper. Returns `[material, id]` pairs for `VehicleLamps.add_lens`.
+static var _fluting: ImageTexture
+
+## Glow pattern of a round headlamp: bright centre, darker vertical flutes and rim, so a lit
+## lens still reads as glass and not as a flat white disc.
+static func fluting() -> ImageTexture:
+    if _fluting==null:
+        var size := 96
+        var image := Image.create_empty(size,size,true,Image.FORMAT_RGB8)
+        for y in size:
+            for x in size:
+                var p := Vector2(x+0.5,y+0.5)/size*2.0-Vector2.ONE
+                var core := 1.0-smoothstep(0.10,0.95,p.length())
+                var flute := 0.72+0.28*cos(p.x*PI*7.0)
+                var bar := 0.72 if absf(absf(p.y)-0.42)<0.03 else 1.0
+                var v := (0.13+0.87*core)*flute*bar
+                image.set_pixel(x,y,Color(v,v,v))
+        image.generate_mipmaps()
+        _fluting = ImageTexture.create_from_image(image)
+    return _fluting
+
+## Flat round glass in the x-y plane, facing -Z, with 0..1 UVs for `fluting()`.
+static func round_glass(radius: float) -> ArrayMesh:
+    var tool := SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    tool.set_normal(Vector3.FORWARD)
+    for i in 28:
+        for a: float in [-1.0,i*TAU/28.0,(i+1)*TAU/28.0]:
+            var p := Vector2.ZERO if a<0.0 else Vector2(cos(a),sin(a))
+            tool.set_uv(p*0.5+Vector2(0.5,0.5))
+            tool.add_vertex(Vector3(p.x*radius,p.y*radius,0))
+    return tool.commit()
+
+## Flat rectangular glass in the x-y plane, facing -Z; its UVs take the flutes around the centre.
+static func flat_glass(size: Vector2) -> ArrayMesh:
+    var tool := SurfaceTool.new()
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    tool.set_normal(Vector3.FORWARD)
+    for c: Vector2 in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,-1),Vector2(1,1),Vector2(-1,1)]:
+        tool.set_uv(Vector2(0.5+c.x*0.30,0.5+c.y*0.15))
+        tool.add_vertex(Vector3(c.x*size.x*0.5,c.y*size.y*0.5,0))
+    return tool.commit()
+
+static func _casing(color: Color, metal: float) -> StandardMaterial3D:
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    material.metallic = metal
+    material.roughness = 0.35
+    return material
+
+static func _box(size: Vector3) -> BoxMesh:
+    var mesh := BoxMesh.new()
+    mesh.size = size
+    return mesh
+
+static func _ring(inner: float, outer: float) -> TorusMesh:
+    var mesh := TorusMesh.new()
+    mesh.inner_radius = inner
+    mesh.outer_radius = outer
+    mesh.rings = 28
+    mesh.ring_segments = 8
+    return mesh
+
+## Case and bracket of a front fog lamp: round with a chrome bezel, standing on its bracket, or
+## rectangular, hanging from it. The origin is the glass centre.
+static func fog_front_case(is_round: bool) -> Node3D:
+    var root := Node3D.new()
+    root.name = "FogCaseRound" if is_round else "FogCaseFlat"
+    var black := _casing(Color("#1b1e20"),0.2)
+    if not is_round:
+        _piece(root,"Case",_box(Vector3(0.185,0.10,0.06)),black,Vector3(0,0,0.032),Vector3.ZERO)
+        _piece(root,"Bracket",_box(Vector3(0.035,0.07,0.02)),black,Vector3(0,0.075,0.035),Vector3.ZERO)
+        return root
+    var pot := CylinderMesh.new()
+    pot.top_radius = 0.078
+    pot.bottom_radius = 0.052
+    pot.height = 0.07
+    pot.radial_segments = 24
+    pot.rings = 1
+    _piece(root,"Pot",pot,black,Vector3(0,0,0.037),Vector3(-PI*0.5,0,0))
+    _piece(root,"Bezel",_ring(0.066,0.082),_casing(Color("#c9cdce"),0.6),Vector3.ZERO,Vector3(PI*0.5,0,0))
+    _piece(root,"Bracket",_box(Vector3(0.035,0.09,0.02)),black,Vector3(0,-0.095,0.045),Vector3.ZERO)
+    return root
+
+## Case and bracket of the rear fog lamp; the origin is the glass centre, the glass faces +Z.
+static func fog_rear_case() -> Node3D:
+    var root := Node3D.new()
+    root.name = "FogCaseRear"
+    var black := _casing(Color("#1b1e20"),0.2)
+    _piece(root,"Case",_box(Vector3(0.165,0.085,0.05)),black,Vector3(0,0,-0.028),Vector3.ZERO)
+    _piece(root,"Bracket",_box(Vector3(0.05,0.07,0.02)),black,Vector3(0,0.07,-0.03),Vector3.ZERO)
+    return root
+
+## Lamps the GLBs lack, as separate meshes with their own materials: fluted glass over the
+## headlamps, the single reversing lamp, and the flatbed's red stop and amber turn lenses.
+## Returns `[material, id]` pairs for `VehicleLamps.add_lens`; parked cars ignore them.
 static func add_lenses(skin: Node3D, variant: int) -> Array:
     var pairs := []
     var m := lamp_mounts(variant)
+    var chrome := _casing(Color("#c9cdce"),0.6)
+    var black := _casing(Color("#1b1e20"),0.2)
     for p: Vector3 in m.head:
-        var disc := CylinderMesh.new()
-        disc.top_radius = 0.095
-        disc.bottom_radius = 0.095
-        disc.height = 0.012
-        disc.radial_segments = 28
-        disc.rings = 1
         var glass := _glass(Color("#fff9e8"))
-        _piece(skin,"HeadLensDisc",disc,glass,Vector3(p.x,p.y,-2.057),Vector3(PI*0.5,0,0))
+        glass.albedo_color = Color("#c9d0d2")
+        glass.albedo_texture = fluting()
+        glass.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+        glass.emission_texture = fluting()
+        _piece(skin,"HeadLensDisc",round_glass(0.097),glass,Vector3(p.x,p.y,-2.057),Vector3.ZERO)
+        _piece(skin,"HeadBezel",_ring(0.092,0.108),chrome,Vector3(p.x,p.y,-2.052),Vector3(PI*0.5,0,0))
         pairs.append([glass,"head"])
+    var white := _glass(Color("#fff9e8"))
+    white.albedo_color = Color("#d9d8cd")
+    var small := variant==1
+    _piece(skin,"ReverseCase",_box(Vector3(0.12,0.075,0.02) if small else Vector3(0.135,0.105,0.05)),black,m.reverse-Vector3(0,0,0.012 if small else 0.028),Vector3.ZERO)
+    _piece(skin,"ReverseLens",_box(Vector3(0.10,0.055,0.022) if small else Vector3(0.115,0.085,0.02)),white,m.reverse,Vector3.ZERO)
+    pairs.append([white,"reverse"])
     if variant==1:
         for mesh_node in skin.find_children("*","MeshInstance3D",true,false):
             var mesh := mesh_node as MeshInstance3D
@@ -117,19 +220,11 @@ static func add_lenses(skin: Node3D, variant: int) -> Array:
                     var red := _glass(Color("#ff2919"))
                     mesh.set_surface_override_material(i,red)
                     pairs.append([red,"tail"])
-        for p: Vector3 in m.tail:
-            var white_pos := Vector3(p.x*0.8,p.y,p.z+0.001)
-            var box := BoxMesh.new()
-            box.size = Vector3(0.10,0.055,0.022)
-            var white := _glass(Color("#fff9e8"))
-            _piece(skin,"ReverseLens",box,white,white_pos,Vector3.ZERO)
-            pairs.append([white,"reverse"])
-        # Turn signals beside the bumper lamps: left is the driver's side (-X, the front is -Z).
+        # One horizontal block per side as on a real flatbed: amber outboard, red inboard.
+        # Left is the driver's side (-X, the front is -Z).
         for side in [-1.0,1.0]:
             var amber := _glass(Color("#ff991c"))
-            var tab := BoxMesh.new()
-            tab.size = Vector3(0.10,0.055,0.022)
-            _piece(skin,"BlinkerLens"+("L" if side<0.0 else "R"),tab,amber,Vector3(side*0.93,m.tail[0].y,m.tail[0].z+0.001),Vector3.ZERO)
+            _piece(skin,"BlinkerLens"+("L" if side<0.0 else "R"),_box(Vector3(0.085,0.055,0.022)),amber,Vector3(side*0.855,m.tail[0].y,m.tail[0].z+0.001),Vector3.ZERO)
             pairs.append([amber,"blinker_l" if side<0.0 else "blinker_r"])
     return pairs
 

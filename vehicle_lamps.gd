@@ -1,4 +1,5 @@
 extends Node3D
+const EightArt = preload("res://eight_by_eight_art.gd")
 ## Glow comes from the original split lens materials; spot lights illuminate the world.
 var beams: Array[SpotLight3D] = []
 var reverse_pool: SpotLight3D
@@ -6,6 +7,8 @@ var tail_pool: SpotLight3D
 var fog_beams: Array[SpotLight3D] = []
 var fog_front_lenses: Array[MeshInstance3D] = []
 var fog_rear_lens: MeshInstance3D
+## Round and rectangular glass of each front fog lamp, sharing one material.
+var fog_glass: Array[Array] = []
 var headlights_on := true
 var fog_on := false
 ## True while the car hovers: the fog beams stay off so the car keeps within the light budget.
@@ -76,39 +79,45 @@ func set_airborne(on: bool) -> void:
 
 ## Moves the long beams (left, right) and the rear ground pools to a vehicle's lamps.
 ## The stock van's own points are `EightArt.lamp_mounts(-1)`.
-func set_mounts(head: Array[Vector3], tail_y: float, tail_z := 2.14) -> void:
+func set_mounts(head: Array[Vector3], tail_y: float, tail_z := 2.14, reverse := Vector3(0,0.625,2.13)) -> void:
     for i in mini(beams.size(),head.size()):
         beams[i].position = head[i]
     tail_pool.position = Vector3(0,tail_y,tail_z)
-    reverse_pool.position = Vector3(0,tail_y+0.061,tail_z-0.01)
+    reverse_pool.position = reverse+Vector3(0,0,0.02)
 
-## Fog lamp lenses (round at the front, a bar at the rear) and one wide, low beam per front lamp.
+## Fog lamps at the bumpers (a round or rectangular pair at the front, one red bar at the rear left) and one wide, low beam per front lamp.
 ## Safe to call again for another vehicle: the existing lenses and beams are moved, never added twice.
 ## The lenses ride on `art` (the vehicle's skin, banked in flight), the beams stay on the lamps node.
-func mount_fog(front: Array[Vector3], rear: Vector3, art: Node3D = null) -> void:
+func mount_fog(front: Array[Vector3], rear: Vector3, art: Node3D = null, is_round := true) -> void:
     var holder: Node3D = art if is_instance_valid(art) else self
     if fog_front_lenses.is_empty():
         for p in front:
-            var disc := CylinderMesh.new()
-            disc.top_radius = 0.08
-            disc.bottom_radius = 0.08
-            disc.height = 0.03
-            disc.radial_segments = 24
-            disc.rings = 1
-            var lens := _lens_mesh("FogLensFront",disc,Color("#fff6d8"),"fog_front")
-            lens.rotation = Vector3(PI*0.5,0,0)
+            var round_fog_glass := EightArt.round_glass(0.068)
+            var flat_fog_glass := EightArt.flat_glass(Vector2(0.165,0.08))
+            var lens := _lens_mesh("FogLensFront",round_fog_glass,Color("#ffd873"),"fog_front")
+            var glass := lens.mesh.surface_get_material(0) as StandardMaterial3D
+            glass.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+            glass.emission_texture = EightArt.fluting()
+            flat_fog_glass.surface_set_material(0,glass)
+            lens.add_child(EightArt.fog_front_case(true))
+            lens.add_child(EightArt.fog_front_case(false))
             fog_front_lenses.append(lens)
+            fog_glass.append([round_fog_glass,flat_fog_glass])
             var beam := _spot("FogBeam",p,Vector3(-0.12,0,0),28.0,62.0,Color("#ffe9a8"))
             beam.spot_attenuation = 1.1
             fog_beams.append(beam)
         var bar := BoxMesh.new()
-        bar.size = Vector3(0.12,0.06,0.02)
-        fog_rear_lens = _lens_mesh("FogLensRear",bar,Color("#ff3a24"),"fog_rear")
+        bar.size = Vector3(0.145,0.065,0.02)
+        fog_rear_lens = _lens_mesh("FogLensRear",bar,Color("#ff1a0c"),"fog_rear")
+        fog_rear_lens.add_child(EightArt.fog_rear_case())
     for lens in fog_front_lenses+[fog_rear_lens]:
         if lens.get_parent()!=holder:
             lens.reparent(holder,false)
     for i in mini(fog_front_lenses.size(),front.size()):
         fog_front_lenses[i].position = front[i]
+        fog_front_lenses[i].mesh = fog_glass[i][0 if is_round else 1]
+        fog_front_lenses[i].get_node("FogCaseRound").visible = is_round
+        fog_front_lenses[i].get_node("FogCaseFlat").visible = not is_round
         fog_beams[i].position = front[i]+Vector3(0,0,-0.05)
     fog_rear_lens.position = rear
 

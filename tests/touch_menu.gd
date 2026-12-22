@@ -145,7 +145,7 @@ func _probe() -> void:
     await press("switch_mode")
     await press("touch_menu")
     await ticks(3)
-    check(not game.free_mode and not shown("toggle_taxi") and not shown("toggle_flight") and not shown("toggle_tilt"),"race, menu open: taxi, flight and tilt stay hidden")
+    check(not game.free_mode and not shown("toggle_taxi") and not shown("toggle_flight") and shown("toggle_tilt"),"race, menu open: taxi and flight stay hidden, tilt steers here too")
     check(shown("toggle_lights") and shown("mode"),"race, menu open: the other menu buttons are shown")
     # garage, trailer, manual gearbox: geometry of every button that can show together
     for b in [btn("garage_swap"),btn("trailer_hitch"),btn("gear_up"),btn("gear_down")]:

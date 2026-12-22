@@ -1,6 +1,7 @@
 extends Node3D
 ## Shared garage inventory; swaps trim on the one live vehicle so input/physics stay wired.
 const Variants = preload("res://van_variants.gd")
+const EightArt = preload("res://eight_by_eight_art.gd")
 const BODY = preload("res://art/bukhanka_body.glb")
 const DOOR = preload("res://art/bukhanka_taxi_door.glb")
 const WHEEL = preload("res://art/bukhanka_wheel.glb")
@@ -131,6 +132,7 @@ func _build_display(index: int) -> void:
     var static_door := DOOR.instantiate() as Node3D
     van.add_child(static_door)
     van.add_child(WIPERS.instantiate())
+    EightArt.add_lenses(van,-1)
     var rolling: Array[Node3D] = []
     for side in [-1,1]:
         for ax in [-1,1]:
