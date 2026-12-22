@@ -47,8 +47,20 @@ func _probe() -> void:
     check(panel_started,"impact emitted visible debris")
     check(car.position.z > origin.z+8.0,"the vehicle drove through without getting pinned")
     check(game.free_mode and not game.run.is_finished(),"free roam stays active")
-    for i in 215:
+    # A straight-driving van coasts into the next house (Lookout, 19 m down the
+    # street). Brake, and give the chips of the last impact their full life.
+    Input.action_press("Brakes")
+    var broken_count := -1
+    var quiet := 0
+    for i in 1200:
         await physics_frame
+        var now := town.get_node("Buildings").get_children().filter(func(b: Node) -> bool: return bool(b.get_meta("broken"))).size()
+        quiet = 0 if now != broken_count else quiet+1
+        broken_count = now
+        if quiet >= 215:
+            break
+    Input.action_release("Brakes")
+    check(quiet >= 215,"the van settles after the drive-through")
     check(town.get_node("Debris").multimesh.visible_instance_count == 0,"debris is recycled")
     var far := origin+Vector3(0,0,180)
     game._teleport(Vector3(far.x,course.sample(far.x,far.z)+0.7,far.z),PI)
