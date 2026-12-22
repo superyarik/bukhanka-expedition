@@ -41,6 +41,10 @@ func step(dt: float, pos: Vector3, speed: float, heading_z: float, mode: int) ->
             return _climb(dt,pos,speed,mode)
     return {}
 
+## The van stands at the start and may go.
+func armed() -> bool:
+    return _state==State.ARMED
+
 func cancel() -> void:
     _state = State.IDLE
 

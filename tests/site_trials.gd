@@ -5,6 +5,7 @@ const ClayClimb = preload("res://clay_climb.gd")
 const DriftScore = preload("res://drift_score.gd")
 const PATH := "user://logbook-test.cfg"
 const START_Z := 535.0
+const PAD := Vector2(290.0,170.0) # start on the drift pad
 var game: Node3D
 var car: Vehicle
 var failures := 0
@@ -96,6 +97,7 @@ func _probe() -> void:
     check(game.trials.section()["of"]==12 and game.trials.total_stars()==0,"a new logbook has 0 of 12 stars")
     check(game.trials.section()["rows"][0]==["Глина, м  ·  2H —  ·  4H —  ·  4L —  ·  БЛОК —",0],"the row of a new logbook (%s)" % [game.trials.section()["rows"]])
     _queue()
+    await _late_prompt()
     await _records()
     await _stroll()
     await _interrupted()
@@ -106,13 +108,13 @@ func _probe() -> void:
     print("SITE TRIALS failures=",failures)
     quit(int(failures!=0))
 
-## The queue alone: a coordinator outside the game, never eligible.
+## The queue alone: a coordinator outside the game. In the air it reads nothing from the car.
 func _queue() -> void:
     var queue: Node = load("res://site_trials.gd").new()
     queue._messages.append_array(["первое","второе"])
     var out := []
     for i in 720:
-        var words: String = queue.step(1.0/120.0,1,false,false)
+        var words: String = queue.step(1.0/120.0,1,true,true)
         if not words.is_empty():
             out.append([i,words])
     check(out.size()==2 and out[0]==[0,"первое"] and out[1][1]=="второе" and absi(out[1][0]-300)<=1,"two messages of one frame come out 2.5 s apart, in order (%s)" % [out])
@@ -120,7 +122,30 @@ func _queue() -> void:
     queue._messages.append_array(["итог","старт"])
     queue.cancel()
     check(queue._messages==(["итог"] as Array[String]),"a cancelled attempt takes back its waiting prompt, not a result (%s)" % [queue._messages])
+    queue._hold = 1.0
+    queue.step(1.0/120.0,1,false,false)
+    check(queue._messages.is_empty(),"a timed run, practice or a taxi ride drops the waiting messages (%s)" % [queue._messages])
+    for i in 240:
+        queue.slide.step(1.0/120.0,10.0,30.0,true)
+    queue.step(1.0/120.0,1,true,true)
+    check(not queue.slide.sliding and queue.slide.current==0.0 and queue._messages.is_empty(),"a take-off ends a slide without a result")
     queue.free()
+
+## The call to start waits behind an earlier message; the climb begins before its turn comes.
+func _late_prompt() -> void:
+    game.set_mode(2,false)
+    await quiet()
+    game.trials._hold = 60.0
+    await park()
+    # The drop after `_teleport` counts as a start; the trial arms again 2 s later.
+    Input.action_press("Brakes")
+    await ticks(360)
+    release()
+    check(game.trials._messages==(["Глина · старт с места в 4L · газ!"] as Array[String]),"the prompt waits for its turn (%s)" % [game.trials._messages])
+    await climb(13.0,540.0)
+    game.trials._hold = 0.0
+    await ticks(5)
+    check(said.is_empty() and game.trials._messages.is_empty(),"no call to start in the middle of the climb (%s)" % [said])
 
 func _records() -> void:
     game.set_mode(2,false)
@@ -219,14 +244,7 @@ func _arms_at_start() -> bool:
 ## The driver of tests/easy_drift.gd: full gas and one steering key, here for 9 s. Returns the most points
 ## that one slide had; the hint line of that time goes to `hints`.
 func arc(at: Vector2, entry_speed: float, hints: Array[String]) -> float:
-    release()
-    await quiet()
-    game._teleport(Vector3(at.x,game.course.sample(at.x,at.y)+0.62,at.y),PI)
-    await ticks(120)
-    listen()
-    car.linear_velocity = Vector3(0,0,entry_speed)
-    Input.action_press("Throttle")
-    Input.action_press("Steer Left")
+    await enter_arc(at,entry_speed)
     var most := 0.0
     for i in 9*120:
         await ticks(1)
@@ -238,8 +256,18 @@ func arc(at: Vector2, entry_speed: float, hints: Array[String]) -> float:
     print("ARC mode ",game.mode," entry ",entry_speed," points ",most," at ",car.position," said ",said)
     return most
 
+func enter_arc(at: Vector2, entry_speed: float) -> void:
+    release()
+    game.set_mode(1,false)
+    await quiet()
+    game._teleport(Vector3(at.x,game.course.sample(at.x,at.y)+0.62,at.y),PI)
+    await ticks(120)
+    listen()
+    car.linear_velocity = Vector3(0,0,entry_speed)
+    Input.action_press("Throttle")
+    Input.action_press("Steer Left")
+
 func _drift() -> void:
-    const PAD := Vector2(290.0,170.0)
     var book: RefCounted = game.logbook
     var hints: Array[String] = []
     var easy := await arc(PAD,8.0,hints)
@@ -258,6 +286,18 @@ func _drift() -> void:
     var road: Vector3 = game.course.point_at(0.0)
     var outside := await arc(Vector2(road.x,road.z),14.0,hints)
     check(outside==0.0 and hints.is_empty() and said.is_empty() and book.record("drift/best")==1.0,"the same on the road by the cordon gives nothing (%.0f)" % outside)
+    await enter_arc(PAD,14.0)
+    for i in 9*120:
+        await ticks(1)
+        if game.trials.slide.current>=200.0:
+            break
+    var points: float = game.trials.slide.current
+    release()
+    Input.action_press("reset_car")
+    await ticks(2)
+    Input.action_release("reset_car")
+    await ticks(360)
+    check(points>=200.0 and said.is_empty() and not game.trials.slide.sliding and book.record("drift/best")==1.0,"recovery ends a slide of %.0f points without a result (%s)" % [points,said])
     book._cfg.set_value("records","drift/best",best)
 
 ## A slide that ends while the clay climb ends: both results are shown for their time.

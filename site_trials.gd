@@ -18,7 +18,7 @@ var clay := ClayTrial.new()
 var slide := DriftScore.new()
 var _messages: Array[String] = [] # wait here: the game shows one message at a time, a new one replaces it
 var _hold := 0.0 # s until the next message may leave
-var _clay_prompt := "" # the last call to start; pointless once the attempt is over
+var _clay_prompt := "" # the last call to start; pointless once the van has left the start
 
 func setup(book, car: Vehicle, drift: Node, rig: Node, town: Node) -> void:
     self.book = book
@@ -27,13 +27,17 @@ func setup(book, car: Vehicle, drift: Node, rig: Node, town: Node) -> void:
     self.rig = rig
     self.town = town
 
-## Once per physics frame. Returns a message to show, or "".
+## Once per physics frame. Returns a message to show, or "". A take-off ends all attempts; outside free
+## roam the waiting messages go too, because other texts belong there.
 func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
-    if eligible:
-        _step_clay(dt,mode,airborne)
-        _step_drift(dt)
-    else:
+    if not eligible:
         cancel()
+        _messages.clear()
+    elif airborne:
+        cancel()
+    else:
+        _step_clay(dt,mode)
+        _step_drift(dt)
     _hold = maxf(_hold-dt,0.0)
     if _messages.is_empty() or _hold>0.0:
         return ""
@@ -71,11 +75,13 @@ func _cancel_clay() -> void:
     _messages.erase(_clay_prompt)
 
 ## Only the ordinary van: the 8x8 has no transfer case.
-func _step_clay(dt: float, mode: int, airborne: bool) -> void:
-    if airborne or car.eight_by_eight_variant>=0:
+func _step_clay(dt: float, mode: int) -> void:
+    if car.eight_by_eight_variant>=0:
         _cancel_clay()
         return
     var event := clay.step(dt,car.global_position,car.linear_velocity.length(),-car.global_basis.z.z,mode)
+    if not clay.armed():
+        _messages.erase(_clay_prompt)
     match event.get("event",""):
         "armed":
             _clay_prompt = "Глина · старт с места в %s · газ!" % MODE_NAMES[mode]
