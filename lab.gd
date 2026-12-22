@@ -1869,6 +1869,9 @@ func _engine_bus() -> StringName:
         var index := AudioServer.bus_count-1
         AudioServer.set_bus_name(index,"Engine")
         AudioServer.add_bus_effect(index,AudioEffectEQ6.new())
+        var ceiling := AudioEffectHardLimiter.new() # overlapping bangs must not clip
+        ceiling.ceiling_db = -2.5
+        AudioServer.add_bus_effect(index,ceiling)
     return &"Engine"
 
 ## Gives the engine the character of the current vehicle: colour trim or 8×8 body.
