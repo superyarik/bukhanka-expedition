@@ -18,15 +18,19 @@ func step(dt: float, broken: int, counting: bool) -> int:
     _pause += dt
     var ended := 0
     if count>0 and _pause>WINDOW:
-        ended = count
-        cancel()
+        ended = finish()
     if fresh>0:
         count = mini(count+fresh,STARS[-1])
         _pause = 0.0
     if count==STARS[-1]:
-        ended = count
-        cancel()
-    return ended if ended>=2 else 0
+        ended = finish()
+    return ended
+
+## Ends the streak now. Returns its length, or 0 for less than two houses.
+func finish() -> int:
+    var houses := count
+    cancel()
+    return houses if houses>=2 else 0
 
 ## Ends the streak without a result.
 func cancel() -> void:

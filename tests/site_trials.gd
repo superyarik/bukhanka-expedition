@@ -506,20 +506,29 @@ func _streak() -> void:
     check(house("EntryArch").get_meta("broken") and town.houses_broken()==0 and trials.hud()=="","the arch is not a house (%d)" % town.houses_broken())
     release()
 
-    # In the air: the streak from the ground goes on, a house broken in flight is not in it.
+    # A take-off closes the streak with its result; a house broken in flight is not in any streak.
+    book._cfg.set_value("records","cardboard/streak",0.0)
     await enter_town(Vector2(0.0,-14.0),PI)
-    await smash(["StarterHouse"],20.0)
+    await smash(["StarterHouse","Lookout"],20.0)
     await stop()
-    check(game.flight.can_start(),"the van can take off in the town")
+    check(trials.streak.count==2 and said.is_empty() and game.flight.can_start(),"a streak of 2 before the take-off (%d, %s)" % [trials.streak.count,said])
     game.flight.start()
-    await ticks(10)
+    await ticks(3)
+    check(game.flight.active and said==(["Картон: 2 подряд  ·  рекорд 2  ·  отъедь, и городок соберётся заново"] as Array[String]) and book.record("cardboard/streak")==2.0 and trials.streak.count==0,"the take-off closes the streak with its result (%s, %.0f)" % [said,book.record("cardboard/streak")])
     town._impact(car,house("Kiosk"),Vector3(0.0,0.0,5.0))
     await ticks(10)
-    check(game.flight.active and town.houses_broken()==2 and trials.streak.count==1,"a house broken in flight does not count (%d)" % trials.streak.count)
-    await ticks(1260)
+    check(game.flight.active and town.houses_broken()==3 and trials.streak.count==0,"a house broken in flight does not start a streak (%d)" % trials.streak.count)
+    game.flight.toggle_landing()
+    for i in 2400:
+        if not game.flight.active:
+            break
+        await ticks(1)
+    await ticks(2)
     town._impact(car,house("Depot"),Vector3(0.0,0.0,5.0))
-    await ticks(10)
-    check(game.flight.active and trials.streak.count==0 and said.is_empty(),"nor does it start a streak (%d, %s)" % [trials.streak.count,said])
+    await ticks(2)
+    check(not game.flight.active and town.houses_broken()==4 and trials.streak.count==1,"after the landing a new streak starts from 1 (%d)" % trials.streak.count)
+    await ticks(1260)
+    check(said.size()==1 and book.record("cardboard/streak")==2.0,"the closed streak has one result (%s)" % [said])
 
     # R ends the streak; what falls in a timed run is not in it either.
     await enter_town(Vector2(0.0,-14.0),PI)

@@ -20,6 +20,7 @@ func _initialize() -> void:
     _not_counting()
     _rebuilt()
     _cancelled()
+    _finished()
     _stars()
     print("CARDBOARD STREAK failures=",failures)
     quit(int(failures!=0))
@@ -112,6 +113,17 @@ func _cancelled() -> void:
     check(streak.count==0 and results.is_empty(),"a cancelled streak has no result (%s)" % [results])
     smash()
     check(streak.count==1,"after it only new houses count (%d)" % streak.count)
+
+func _finished() -> void:
+    fresh()
+    smash(3)
+    var houses: int = streak.finish()
+    check(houses==3 and streak.count==0,"a streak finished early gives its length (%d)" % houses)
+    feed(Streak.WINDOW+1.0)
+    check(results.is_empty() and streak.finish()==0,"and only once (%s)" % [results])
+    smash()
+    houses = streak.finish()
+    check(houses==0 and streak.count==0,"a single house finished early gives nothing (%d)" % houses)
 
 func _stars() -> void:
     for sample: Array in [[0,0],[3,0],[4,1],[7,1],[8,2],[11,2],[12,3]]:

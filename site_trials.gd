@@ -32,9 +32,9 @@ func setup(book, car: Vehicle, drift: Node, rig: Node, town: Node) -> void:
     self.rig = rig
     self.town = town
 
-## Once per physics frame. Returns a message to show, or "". A take-off ends all attempts but the
-## streak in the town; outside free roam that ends too, and the waiting messages go, because other texts
-## belong there.
+## Once per physics frame. Returns a message to show, or "". A take-off ends all attempts, only
+## the streak in the town keeps its result; outside free roam that is lost too, and the waiting messages go,
+## because other texts belong there.
 func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
     if not eligible:
         cancel()
@@ -45,7 +45,7 @@ func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
         _step_clay(dt,mode)
         _step_drift(dt)
         _step_bay(dt)
-    _step_streak(dt,eligible and not airborne)
+    _step_streak(dt,eligible and not airborne,airborne)
     _hold = maxf(_hold-dt,0.0)
     if _messages.is_empty() or _hold>0.0:
         return ""
@@ -183,8 +183,10 @@ func _bay_row() -> String:
     return "Задний ход с прицепом  ·  прицепов %d / %d" % [parked,records.size()]
 
 ## Any vehicle on the ground. Runs in every state, so that houses that do not count are not counted later.
-func _step_streak(dt: float, counting: bool) -> void:
+func _step_streak(dt: float, counting: bool, airborne: bool) -> void:
     var houses := streak.step(dt,town.houses_broken(),counting)
+    if airborne:
+        houses = maxi(houses,streak.finish())
     if houses==0:
         return
     _submit("cardboard/streak",houses)
