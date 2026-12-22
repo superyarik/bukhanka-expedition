@@ -23,6 +23,7 @@ const VanGrime = preload("res://van_grime.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const Logbook = preload("res://logbook.gd")
+const LogbookPage = preload("res://logbook_page.gd")
 const SHARK_PATH := "res://art/plush_shark.glb"
 const BODY_PATH := "res://art/bukhanka_body.glb"
 const WHEEL_PATH := "res://art/bukhanka_wheel.glb"
@@ -157,6 +158,7 @@ var run = Run.new()
 var practice := false
 var free_mode := true
 var full_map := false
+var map_page := 0 # of the open panel: 0 map, 1 logbook
 var logbook := Logbook.new()
 var found_places: Dictionary = logbook.places # the same object
 ## Event counters already entered in the logbook, by logbook key.
@@ -167,6 +169,9 @@ var logbook_timer := 0.0
 var discovery_cooldown := 0.0
 var map_discovery: Label
 var map_popup: Panel
+var map_title: Label
+var map_legend: Label
+var journal: Control
 var free_map: Control
 var expanded_map: Control
 var last_safe := Vector3.ZERO
@@ -703,10 +708,7 @@ func _physics_process(dt: float) -> void:
             _open_world()
         return
     if Input.is_action_just_pressed("full_map"):
-        full_map = not full_map
-        map_popup.visible = full_map
-        if full_map:
-            _cancel_orbit_pointer()
+        _show_map(not full_map or map_page==0,1 if full_map else 0)
     if Input.is_action_just_pressed("new_run"):
         if free_mode:
             _open_world()
@@ -1120,6 +1122,23 @@ func _discover(dt: float) -> void:
 func _places_text() -> String:
     return "Места  %d / %d" % [found_places.size(),course.exploration_places().size()]
 
+## Opens the map panel on a page (0 map, 1 logbook) or closes it.
+func _show_map(open: bool, page := 0) -> void:
+    _cancel_orbit_pointer()
+    full_map = open
+    map_page = page if open else 0
+    map_popup.visible = open
+    expanded_map.visible = map_page==0
+    journal.visible = map_page==1
+    map_title.text = "БОРТЖУРНАЛ" if map_page==1 else "КАРТА МЕСТНОСТИ"
+    var again := "КАРТА ещё раз — " if touch_ui else "K — "
+    map_legend.text = again+("закрыть" if map_page==1 else "журнал   ·   Голубой квадрат — такси   ·   Янтарный — цель")
+    if map_page==1:
+        _refresh_journal()
+
+func _refresh_journal() -> void:
+    journal.refresh(logbook,course.exploration_places(),[])
+
 func _keep_logbook(dt: float) -> void:
     _log_distance(dt)
     _log_events()
@@ -1415,6 +1434,8 @@ func _process(dt: float) -> void:
         route_map.track(car.global_position,run.done)
     if full_map:
         expanded_map.track(car.global_position,facing)
+        if map_page==1:
+            _refresh_journal()
 
 func _cancel_orbit_pointer() -> void:
     camera_mouse_button = 0
@@ -1651,9 +1672,7 @@ func _camera(dt: float) -> void:
     chase.look_at(target)
 
 func _announce_finish() -> void:
-    _cancel_orbit_pointer()
-    full_map = false
-    map_popup.hide()
+    _show_map(false)
     var current: float = run.total()
     var new_best := best <= 0.0 or current < best
     if new_best:
@@ -1881,7 +1900,7 @@ func _make_ui() -> void:
     finish_panel.add_child(finish_text)
     finish_panel.hide()
     map_popup = _panel(canvas,Vector2(211,82),Vector2(539,398),Color(0.04,0.10,0.095,0.98))
-    var map_title := _label("КАРТА МЕСТНОСТИ",Vector2(17,9),19)
+    map_title = _label("",Vector2(17,9),19)
     map_title.modulate = Color("#e6bc7e")
     map_popup.add_child(map_title)
     expanded_map = FreeMap.new()
@@ -1891,11 +1910,17 @@ func _make_ui() -> void:
     map_popup.add_child(expanded_map)
     expanded_map.setup(world_bounds,_course_paths(),_course_places(),route_line,true)
     expanded_map.discovered = found_places
-    map_popup.add_child(_label("K — закрыть   ·   Голубой квадрат — такси   ·   Янтарный — цель",Vector2(18,352),12))
+    journal = LogbookPage.new()
+    journal.position = expanded_map.position
+    journal.size = expanded_map.size
+    journal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    map_popup.add_child(journal)
+    map_legend = _label("",Vector2(18,352),12)
+    map_popup.add_child(map_legend)
     map_discovery = _label(_places_text(),Vector2(18,375),14)
     map_discovery.modulate = Color("#d8c299")
     map_popup.add_child(map_discovery)
-    map_popup.hide()
+    _show_map(false)
 
 func _course_bounds() -> Rect2:
     var scr: Script = course.get_script()
