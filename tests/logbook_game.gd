@@ -1,6 +1,7 @@
 extends SceneTree
 ## The game fills the logbook: places, distance, flight, taxi, washes, cardboard, and a restart keeps them.
 const Logbook = preload("res://logbook.gd")
+const PATH := "user://logbook-test.cfg"
 var game: Node3D
 var car: Vehicle
 var failures := 0
@@ -25,7 +26,7 @@ func start_game() -> void:
 ## What a new start of the game would read from the disk.
 func saved() -> RefCounted:
     var book := Logbook.new()
-    book.load_from()
+    book.load_from(PATH)
     return book
 
 func teleport(x: float, z: float) -> void:
@@ -44,12 +45,21 @@ func drive(n: int, flat := false) -> float:
     Input.action_release("Throttle")
     return path
 
+## Contents of the player's own logbook; empty when there is none.
+func player_file() -> PackedByteArray:
+    return FileAccess.get_file_as_bytes(Logbook.DEFAULT_PATH) if FileAccess.file_exists(Logbook.DEFAULT_PATH) else PackedByteArray()
+
 func _probe() -> void:
+    for old in [PATH,PATH+".tmp"]:
+        if FileAccess.file_exists(old):
+            DirAccess.remove_absolute(old)
+    var own := player_file()
     start_game()
     if game.get("logbook") == null:
         check(false,"the game has a logbook")
         quit(1)
         return
+    check(game.logbook.path=="user://logbook-test.cfg","a test has its own logbook file (%s)" % game.logbook.path)
     await ticks(40)
     check(is_same(game.found_places,game.logbook.places),"the map and the logbook share one set of places")
     check(game.found_places.is_empty() and game.map_discovery.text=="Места  0 / 13","a new player has no places")
@@ -176,6 +186,8 @@ func _probe() -> void:
     await ticks(40)
     check(game.message.text=="Все 13 мест найдены!","the last place is celebrated (%s)" % game.message.text)
     check(game.map_discovery.text=="Места  13 / 13" and saved().places.size()==13,"all places are on the map and on disk")
+
+    check(player_file()==own,"the player's logbook is not touched")
 
     print("LOGBOOK GAME failures=",failures)
     quit(int(failures!=0))

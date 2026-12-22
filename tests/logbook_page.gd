@@ -86,6 +86,9 @@ func _sections() -> void:
     page.free()
 
 func _game() -> void:
+    for old in ["user://logbook-test.cfg","user://logbook-test.cfg.tmp"]:
+        if FileAccess.file_exists(old):
+            DirAccess.remove_absolute(old)
     game = load("res://lab.tscn").instantiate()
     root.add_child(game)
     current_scene = game

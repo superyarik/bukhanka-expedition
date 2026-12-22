@@ -225,7 +225,7 @@ func _ready() -> void:
     assist.load_setting()
     course = Course.new()
     add_child(course)
-    logbook.load_from(Logbook.DEFAULT_PATH,course.exploration_places().map(func(site: Dictionary) -> String: return site["id"]))
+    logbook.load_from(_logbook_path(),course.exploration_places().map(func(site: Dictionary) -> String: return site["id"]))
     var world_env := WorldEnvironment.new()
     world_env.environment = Environment.new()
     world_env.environment.background_mode = Environment.BG_SKY
@@ -1138,6 +1138,11 @@ func _show_map(open: bool, page := 0) -> void:
 
 func _refresh_journal() -> void:
     journal.refresh(logbook,course.exploration_places(),[])
+
+## Test isolation: tests start with --script and must not write the player's logbook.
+func _logbook_path() -> String:
+    var args := OS.get_cmdline_args()
+    return "user://logbook-test.cfg" if "--script" in args or "-s" in args else Logbook.DEFAULT_PATH
 
 func _keep_logbook(dt: float) -> void:
     _log_distance(dt)
