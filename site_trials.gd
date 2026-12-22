@@ -191,7 +191,7 @@ func _step_streak(dt: float, counting: bool, airborne: bool) -> void:
         return
     _submit("cardboard/streak",houses)
     var words := "Картон: %d подряд  ·  рекорд %d" % [houses,book.record("cardboard/streak")]
-    if houses<town.HOUSES:
+    if houses<town.HOUSES and town.houses_broken()>0:
         words += "  ·  отъедь, и городок соберётся заново"
     _messages.append(words)
 

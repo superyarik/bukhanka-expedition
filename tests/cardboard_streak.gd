@@ -1,6 +1,7 @@
 extends SceneTree
 ## Rules of the cardboard streak without the game: the pause between houses, the full town, breaks that do
 ## not count, a rebuilt town and the stars.
+const CardboardTown = preload("res://cardboard_town.gd")
 const DT := 1.0/120.0
 var Streak: GDScript
 var streak: RefCounted
@@ -128,3 +129,4 @@ func _finished() -> void:
 func _stars() -> void:
     for sample: Array in [[0,0],[3,0],[4,1],[7,1],[8,2],[11,2],[12,3]]:
         check(Streak.stars(sample[0])==sample[1],"%d houses give %d" % sample)
+    check(Streak.STARS[-1]==CardboardTown.HOUSES,"the last star is the whole town (%d of %d)" % [Streak.STARS[-1],CardboardTown.HOUSES])

@@ -73,7 +73,10 @@ func build(course: Node3D) -> void:
 
 ## Houses that lie in pieces now; the entry arch is not one of them.
 func houses_broken() -> int:
-    return structures.keys().filter(func(building: Area3D) -> bool: return building.name!=&"EntryArch" and building.get_meta("broken")).size()
+    var broken := 0
+    for building: Area3D in structures:
+        broken += int(building.get_meta("broken") and building.name!=&"EntryArch")
+    return broken
 
 func _mat(c: Color) -> StandardMaterial3D:
     if not materials.has(c):

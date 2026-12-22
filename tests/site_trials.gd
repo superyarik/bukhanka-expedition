@@ -3,6 +3,7 @@ extends SceneTree
 ## in the logbook, and the cases that must not count.
 const ClayClimb = preload("res://clay_climb.gd")
 const DriftScore = preload("res://drift_score.gd")
+const ClayTrial = preload("res://clay_trial.gd")
 const TrailerLayout = preload("res://trailer_layout.gd")
 const CardboardTown = preload("res://cardboard_town.gd")
 const PATH := "user://logbook-test.cfg"
@@ -48,6 +49,11 @@ func release() -> void:
 ## Waits until the next message can come out at once.
 func quiet() -> void:
     await ticks(roundi(game.trials.MESSAGE_TIME*120.0)+5)
+
+func press(action: String) -> void:
+    Input.action_press(action)
+    await ticks(2)
+    Input.action_release(action)
 
 ## Stands at the bottom of the ruts, nose uphill, until the car settles.
 func park() -> void:
@@ -111,6 +117,7 @@ func _probe() -> void:
     await _bay()
     await _streak()
     await _full_streak()
+    await _other_modes()
     _journal()
     print("SITE TRIALS failures=",failures)
     quit(int(failures!=0))
@@ -245,6 +252,14 @@ func _interrupted() -> void:
     await ticks(360)
     release()
     check(absf(car.position.z-542.0)<1.0 and said.is_empty() and metres(3)==0.0,"recovery ends the attempt without a result (%s, %.2f m)" % [said,metres(3)])
+    await park()
+    await climb(13.0,545.0)
+    var climbing: bool = game.trials.clay._state==ClayTrial.State.CLIMBING
+    listen()
+    await press("toggle_flight")
+    check(climbing and game.flight.active and game.trials.clay._state==ClayTrial.State.IDLE,"a take-off ends the attempt")
+    await ticks(360)
+    check(game.flight.active and said.is_empty() and metres(3)==0.0,"without a message and without a record (%s, %.2f m)" % [said,metres(3)])
 
 func _not_eligible() -> void:
     game._set_eight_variant(0)
@@ -417,6 +432,13 @@ func _bay() -> void:
     game._set_eight_variant(-1)
     release()
 
+## Moves the van without `_teleport`, which ends the attempts and the taxi ride.
+func place(at: Vector2, yaw: float) -> void:
+    car.transform = Transform3D(Basis(Vector3.UP,yaw),Vector3(at.x,game.course.sample(at.x,at.y)+0.65,at.y))
+    PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,car.transform)
+    car.linear_velocity = Vector3.ZERO
+    car.angular_velocity = Vector3.ZERO
+
 func house(id: String) -> Area3D:
     return game.cardboard_town.get_node("Buildings/"+id)
 
@@ -548,10 +570,19 @@ func _streak() -> void:
     game._new_run()
     await ticks(2)
     town._impact(car,house("Kiosk"),Vector3(0.0,0.0,5.0))
+    var broken: int = town.houses_broken()
     await ticks(2)
+    check(before==2 and broken>0 and not game.free_mode and trials.streak.count==0 and trials.hud()=="","a timed run ends the streak and counts no houses (%d, %d, %d)" % [before,broken,trials.streak.count])
     game._open_world()
-    await ticks(2)
-    check(before==2 and trials.streak.count==0 and trials.hud()=="","a timed run ends the streak and counts no houses (%d, %d)" % [before,trials.streak.count])
+
+    # Far enough away the town is whole again before the window closes: nothing to drive away for.
+    await enter_town(Vector2(0.0,-14.0),PI)
+    await smash(["StarterHouse","Lookout"],20.0)
+    await stop()
+    before = trials.streak.count
+    place(PAD,PI)
+    await ticks(1260)
+    check(before==2 and town.houses_broken()==0 and said==(["Картон: 2 подряд  ·  рекорд 2"] as Array[String]),"no call to drive away from a town that is whole again (%s)" % [said])
 
 ## The proof that three stars are in reach: a scripted driver on the ground takes the whole town.
 func _full_streak() -> void:
@@ -562,6 +593,64 @@ func _full_streak() -> void:
     print("CALIBRATION longest pause in the town ",longest)
     check(game.logbook.record("cardboard/streak")==12.0 and game.cardboard_town.houses_broken()==CardboardTown.HOUSES,"twelve houses in a row, at most %.1f s apart (%.0f)" % [longest,game.logbook.record("cardboard/streak")])
     check(said==(["Картон: 12 подряд  ·  рекорд 12"] as Array[String]),"the whole town is announced at once (%s)" % [said])
+
+## Brings all four trials to the frame in which free roam gives their results, and returns the messages.
+## They wait in the queue, because a timed run and practice send a van that far from the route back at once
+## and put their own text over any other. The records start empty.
+func ripe_results() -> Array[String]:
+    var trials: Node = game.trials
+    var book: RefCounted = game.logbook
+    if book._cfg.has_section("records"):
+        book._cfg.erase_section("records")
+    trials._messages.clear()
+    trials._hold = 60.0
+    place(Vector2(ClayClimb.X,571.0),PI)
+    trials.clay._state = ClayTrial.State.CLIMBING
+    trials.clay._mode = 2
+    trials.clay._farthest = 31.0
+    for i in 240:
+        trials.slide.step(1.0/120.0,10.0,30.0,true)
+    trials.slide._gap = DriftScore.GRACE
+    trials.streak._broken = game.cardboard_town.houses_broken()
+    trials.streak.count = 5
+    trials.streak._pause = trials.streak.WINDOW
+    await ticks(1)
+    var rig: Node3D = game.trailer_rig
+    var boat: RigidBody3D = rig.trailers[2]
+    var axle := Vector2(TrailerLayout.REVERSE_BAYS_X[1],400.0)
+    place(axle-Vector2(0.0,rig.LENGTHS[2]+rig.hitch_offset().z),0.0)
+    boat.global_transform = Transform3D(Basis(Vector3.UP,PI),Vector3(axle.x,game.course.sample(axle.x,axle.y)+rig.PARK_HEIGHT,axle.y))
+    PhysicsServer3D.body_set_state(boat.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,boat.global_transform)
+    rig._connect_hitch(boat)
+    trials.bay._kind = 2
+    trials.bay._over = false
+    trials.bay._cone = false
+    trials.bay._still = trials.bay.HOLD
+    await ticks(1)
+    rig.detach()
+    var out: Array[String] = trials._messages.duplicate()
+    trials._messages.clear()
+    trials._hold = 0.0
+    return out
+
+func no_records() -> bool:
+    return not game.logbook._cfg.has_section("records")
+
+## Outside free roam nothing counts, however close to a result it is.
+func _other_modes() -> void:
+    var book: RefCounted = game.logbook
+    var kept := {}
+    for key in book._cfg.get_section_keys("records"):
+        kept[key] = book.record(key)
+    var words := await ripe_results()
+    check(words.size()==4 and words[0].begins_with("Глина · 4L: вершина!") and words[1].begins_with("Занос: 200") and words[2].begins_with("Картон: 5 подряд") and words[3].begins_with("Лодка в боксе") and book._cfg.get_section_keys("records").size()==4,"in free roam all four trials give a result (%s)" % [words])
+    await press("stage_1")
+    check(game.practice and not game.free_mode,"section practice has begun")
+    words = await ripe_results()
+    check(game.practice and words.is_empty() and no_records(),"section practice gives no messages and no records (%s)" % [words])
+    game._open_world()
+    for key in kept:
+        book._cfg.set_value("records",key,kept[key])
 
 func _journal() -> void:
     game._show_map(true,1)
