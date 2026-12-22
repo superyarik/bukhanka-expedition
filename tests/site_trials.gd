@@ -148,6 +148,24 @@ func _late_prompt() -> void:
     game.trials._hold = 0.0
     await ticks(5)
     check(said.is_empty() and game.trials._messages.is_empty(),"no call to start in the middle of the climb (%s)" % [said])
+    # The same prompt, but the van creeps backwards out of the start.
+    await quiet()
+    game.trials._hold = 60.0
+    await park()
+    Input.action_press("Brakes")
+    await ticks(360)
+    release()
+    var waiting: int = game.trials._messages.size()
+    var armed := true
+    for i in 1800:
+        if car.position.z<528.9:
+            break
+        armed = armed and (game.trials.clay.armed() or car.position.z<529.1)
+        car.linear_velocity = car.global_basis.z*0.6
+        await ticks(1)
+    game.trials._hold = 0.0
+    await ticks(5)
+    check(waiting==1 and armed and car.position.z<529.0 and said.is_empty() and game.trials._messages.is_empty(),"no call to start after the van crept away (z %.1f, armed %s, %s)" % [car.position.z,armed,said])
 
 func _records() -> void:
     game.set_mode(2,false)
@@ -366,6 +384,14 @@ func _bay() -> void:
     await dock(1,Vector2(TrailerLayout.REVERSE_BAYS_X[0],400.0))
     await ticks(180)
     check(book.record("bay/1")==2.0 and said==(["Кросскарт в боксе  ·  звёзд: 2 из 3  ·  конус задет"] as Array[String]),"a cone on the way in costs a star (%s)" % [said])
+    # Now the cone is 0.6 m ahead of the bumper of the van.
+    await dock(1,Vector2(TrailerLayout.REVERSE_BAYS_X[0],370.0))
+    await ticks(30)
+    await dock(1,Vector2(TrailerLayout.REVERSE_BAYS_X[0]+cone.x,cone.y+0.6+2.26+game.trailer_rig.hitch_offset().z+game.trailer_rig.LENGTHS[1]))
+    await ticks(30)
+    await dock(1,Vector2(TrailerLayout.REVERSE_BAYS_X[0],400.0))
+    await ticks(180)
+    check(said==(["Кросскарт в боксе  ·  звёзд: 3 из 3"] as Array[String]),"a cone ahead of the bumper is not a touch (%s)" % [said])
     game._set_eight_variant(0)
     var free: float = TrailerLayout.REVERSE_BAYS_X[2] # the boat still stands in the middle bay
     await dock(0,Vector2(free,370.0))
@@ -373,6 +399,14 @@ func _bay() -> void:
     await dock(0,Vector2(free,400.0))
     await ticks(180)
     check(book.record("bay/0")>=1.0 and said.size()==1 and said[0].begins_with("Мотоцикл в боксе"),"the 8x8 takes part (%s, %.0f)" % [said,book.record("bay/0")])
+    # 1.49 m from the axis of the vehicle: the wide 8x8 touches the cone, the ordinary van would not.
+    await dock(0,Vector2(free,370.0))
+    await ticks(30)
+    await dock(0,Vector2(free+cone.x+1.49,cone.y+game.trailer_rig.hitch_offset().z+game.trailer_rig.LENGTHS[0]))
+    await ticks(30)
+    await dock(0,Vector2(free,400.0))
+    await ticks(180)
+    check(said==(["Мотоцикл в боксе  ·  звёзд: 2 из 3  ·  конус задет"] as Array[String]),"the 8x8 touches cones with its own width (%s)" % [said])
     game.trailer_rig.detach()
     game._set_eight_variant(-1)
     release()

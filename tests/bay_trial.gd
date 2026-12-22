@@ -1,5 +1,6 @@
 extends SceneTree
 ## Rules of the trailer bay without the game: standing time, accuracy, the cone and one event per approach.
+const Rig = preload("res://trailer_rig.gd")
 const DT := 1.0/120.0
 const BAY := 214.0
 var Trial: GDScript
@@ -18,6 +19,9 @@ func _initialize() -> void:
     _accuracy()
     _outside()
     _cone()
+    _from_behind()
+    _other_trailer()
+    _gaps()
     _grades()
     print("BAY TRIAL failures=",failures)
     quit(int(failures!=0))
@@ -64,10 +68,69 @@ func _standing() -> void:
     trial.cancel()
     stand(0.6)
     check(events.is_empty(),"cancel starts the time again (%s)" % [events])
+    fresh()
+    stand(2.0,Vector2(BAY,400.0),13.0)
+    stand(0.9,Vector2(BAY,400.0),11.0)
+    check(events.is_empty(),"the time does not run while the trailer is too crooked (%s)" % [events])
+    fresh()
+    stand(0.6)
     stand(0.5)
     trial.cancel()
     stand(3.0)
     check(events.size()==1,"cancel does not make a new approach (%d)" % events.size())
+
+## The spec asks for reverse: a trailer pulled in through the closed end does not count.
+func _from_behind() -> void:
+    fresh()
+    stand(0.1,Vector2(BAY,387.0))
+    stand(0.1,Vector2(BAY,415.0))
+    stand(3.0)
+    check(events.is_empty(),"forward through the closed end gives nothing (%s)" % [events])
+    trial.cancel()
+    stand(3.0)
+    check(events.is_empty(),"cancel does not make it a reverse (%s)" % [events])
+    stand(0.1,Vector2(BAY,387.0))
+    stand(1.1)
+    check(only_stars()==3,"a way out past z=388 makes a new approach (%s)" % [events])
+
+func _other_trailer() -> void:
+    fresh()
+    stand(0.1,Vector2(BAY,392.0),2.0,1.0,0.1)
+    stand(1.1)
+    events.clear()
+    stand(1.1,Vector2(BAY,400.0),2.0,0.0,1.0,true,1)
+    check(only_stars()==3 and not events[0]["cone"],"another trailer has its own approach (%s)" % [events])
+
+## Distance from a cone to the van and to the trailer; the axle or the van stands at zero, nose to -Z.
+func _gaps() -> void:
+    const NOSE := Vector2(0.0,-1.0)
+    var touch: float = Trial.CONE_RADIUS
+    check(is_equal_approx(Trial.box_gap(Vector2(3.0,-6.0),Vector2.ZERO,NOSE,1.0,2.0,0.0),5.0),"the distance to a corner")
+    var turned: float = Trial.box_gap(Vector2(3.0,0.0),Vector2.ZERO,Vector2.RIGHT,1.0,2.0,0.5)
+    check(is_equal_approx(turned,1.0),"the rectangle turns with the nose (%.2f)" % turned)
+    for kind in 4:
+        var length: float = Rig.LENGTHS[kind]
+        var tail: float = Trial.TAILS[kind]
+        for sample: Array in [
+                ["0.3 m behind the tail",Vector2(0.0,tail+0.3),false],
+                ["0.2 m behind the tail",Vector2(0.0,tail+0.2),true],
+                ["0.4 m beside the drawbar",Vector2(0.4,-(Trial.FRONTS[kind]+length)*0.5),false],
+                ["on the drawbar",Vector2(0.0,-length+0.1),true],
+                ["0.3 m beside the body",Vector2(Trial.HALF_WIDTHS[kind]+0.3,0.0),false],
+                ["0.2 m beside the body",Vector2(Trial.HALF_WIDTHS[kind]+0.2,0.0),true]]:
+            var gap: float = Trial.trailer_gap(sample[1],kind,Vector2.ZERO,NOSE,length)
+            check((gap<touch)==sample[2],"trailer %d, a cone %s: %.2f m" % [kind,sample[0],gap])
+    var corner: float = Trial.trailer_gap(Vector2(1.15,2.65),3,Vector2.ZERO,NOSE,Rig.LENGTHS[3])
+    check(corner==0.0,"the rear corner of the car carrier over a cone (%.2f)" % corner)
+    for eight: bool in [false,true]:
+        var size: Vector2 = Trial.EIGHT_HALF if eight else Trial.VAN_HALF
+        for sample: Array in [
+                ["0.3 m ahead",Vector2(0.0,-size.y-0.3),false],
+                ["0.2 m ahead",Vector2(0.0,-size.y-0.2),true],
+                ["0.3 m beside",Vector2(size.x+0.3,0.0),false],
+                ["0.2 m beside",Vector2(size.x+0.2,0.0),true]]:
+            var gap: float = Trial.van_gap(sample[1],Vector2.ZERO,NOSE,eight)
+            check((gap<touch)==sample[2],"8x8 %s, a cone %s: %.2f m" % [eight,sample[0],gap])
 
 func _accuracy() -> void:
     fresh()

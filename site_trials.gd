@@ -7,9 +7,6 @@ const BayTrial = preload("res://bay_trial.gd")
 const TrailerLayout = preload("res://trailer_layout.gd")
 const MODE_NAMES: Array[String] = ["2H","4H","4L","4L+БЛОК"]
 const MODE_SHORT: Array[String] = ["2H","4H","4L","БЛОК"] # for the narrow row of the logbook
-const VAN_REACH := 2.26 # m from the centre of the van to its ends
-const VAN_HALF := 0.99
-const TRAILER_TAIL := 1.7 # m from the axle to the back of a trailer
 const MAX_STARS := 12
 const MESSAGE_TIME := 2.5 # s before the next message may replace the last one
 
@@ -149,18 +146,16 @@ func _step_bay(dt: float) -> void:
     _submit("bay/%d" % kind,event["stars"])
     _messages.append("%s в боксе  ·  звёзд: %d из 3%s" % [rig.title(trailer),event["stars"],"  ·  конус задет" if event["cone"] else ""])
 
-## From the axis of the nearest cone of the bays to the side of the van or of the trailer.
+## From the axis of the nearest cone of the bays to the vehicle or the trailer.
 func _cone_gap(kind: int, axle: Vector2, drawbar: Vector2) -> float:
     var van := _flat(car.global_position)
-    var nose := _flat(-car.global_basis.z).normalized()*VAN_REACH
-    var tail := axle-drawbar*TRAILER_TAIL
-    var tongue: Vector2 = axle+drawbar*rig.LENGTHS[kind]
+    var nose := _flat(-car.global_basis.z).normalized()
     var gap := INF
     for bay_x in TrailerLayout.REVERSE_BAYS_X:
         for side: float in [-1.0,1.0]:
             var cone := Vector2(bay_x+side*TrailerLayout.REVERSE_CONE.x,TrailerLayout.REVERSE_CONE.y)
-            gap = minf(gap,cone.distance_to(Geometry2D.get_closest_point_to_segment(cone,van-nose,van+nose))-VAN_HALF)
-            gap = minf(gap,cone.distance_to(Geometry2D.get_closest_point_to_segment(cone,tail,tongue))-BayTrial.HALF_WIDTHS[kind])
+            gap = minf(gap,BayTrial.van_gap(cone,van,nose,car.eight_by_eight_variant>=0))
+            gap = minf(gap,BayTrial.trailer_gap(cone,kind,axle,drawbar,rig.LENGTHS[kind]))
     return gap
 
 func _flat(v: Vector3) -> Vector2:
