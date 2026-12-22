@@ -85,7 +85,7 @@
 - Produces:
   - `lab.gd`: `var logbook` (экземпляр `logbook.gd`), загружается сразу после создания `course`, до `_make_ui()`; `found_places` — тот же словарь, что `logbook.places`.
   - `cardboard_town.gd`: `var broken_total := 0` — растёт на 1 при каждом разрушении, включая арку.
-  - Сообщения: `"Найдено: %s  ·  %s  ·  %d / %d"`, `"Все %d мест найдены!"`, `"Пробег: %d км"`.
+  - Сообщения: `"Найдено %d / %d: %s  ·  %s"`, `"Все %d мест найдены!"`, `"Пробег: %d км"`.
 
 - [ ] **Step 1: Написать `tests/logbook_game.gd`** (сцена `lab.tscn`):
   - `is_same(game.found_places, game.logbook.places)`;
