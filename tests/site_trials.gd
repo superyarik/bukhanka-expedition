@@ -379,6 +379,13 @@ func dock(kind: int, at: Vector2, yaw_deg := 0.0) -> void:
     listen()
     rig._connect_hitch(trailer)
 
+## The text of the hint line ends left of the speed panel.
+func hint_fits() -> bool:
+    var line: Label = game.hint
+    var width := line.get_theme_font("font").get_string_size(line.text,HORIZONTAL_ALIGNMENT_LEFT,-1,line.get_theme_font_size("font_size")).x
+    var panel: Control = game.speed_display.get_parent()
+    return line.global_position.x+width<panel.global_position.x
+
 func _bay() -> void:
     const BAY := Vector2(214.0,400.0)
     var book: RefCounted = game.logbook
@@ -389,6 +396,30 @@ func _bay() -> void:
     await dock(2,BAY,10.0)
     await ticks(180)
     check(said.is_empty(),"without a way out there is no second result (%s)" % [said])
+    check(game.hint.text=="БОКС  ·  для новой попытки выедь метров на пять за конусы","but the hint line tells how to get one (%s)" % game.hint.text)
+    check(hint_fits(),"the longest bay hint does not run under the speed panel")
+    await dock(2,Vector2(BAY.x,370.0))
+    await ticks(30)
+    check(game.hint.text.contains("Лодка"),"outside the bay the hint line shows the trailer (%s)" % game.hint.text)
+    check(game.hint.get_theme_font_size("font_size")==game.HINT_FONT,"in its usual size (%d)" % game.hint.get_theme_font_size("font_size"))
+    await dock(2,BAY,16.0)
+    await ticks(180)
+    var drawbar: Vector3 = game.trailer_rig.attached.global_basis.z
+    var yaw := absf(rad_to_deg(Vector2(drawbar.x,drawbar.z).angle_to(Vector2(0.0,-1.0))))
+    check(said.is_empty() and yaw>12.0 and game.hint.text=="БОКС  ·  прицеп под углом %d°, нужно до 12°" % ceili(yaw),"crooked in the bay: the hint line tells why (%.1f, %s, %s)" % [yaw,game.hint.text,said])
+    game.trials.step(1.0/120.0,game.mode,false,false)
+    check(game.trials.bay_hint()=="","no bay hint outside free roam")
+    await dock(2,Vector2(BAY.x,394.5))
+    await ticks(30)
+    check(game.hint.text=="БОКС  ·  подай прицеп глубже","too shallow (%s)" % game.hint.text)
+    await dock(2,Vector2(BAY.x,370.0))
+    await ticks(30)
+    await dock(2,Vector2(BAY.x+2.4,400.0))
+    await ticks(30)
+    check(game.hint.text=="БОКС  ·  прицеп у самой линии, подай к середине" and hint_fits(),"across a side line (%s)" % game.hint.text)
+    await dock(2,Vector2(BAY.x,407.0))
+    await ticks(30)
+    check(game.hint.text=="БОКС  ·  слишком глубоко, подай вперёд","too deep (%s)" % game.hint.text)
     await dock(2,Vector2(BAY.x,370.0))
     await ticks(30)
     await dock(2,BAY,10.0)
@@ -713,6 +744,10 @@ func _journal() -> void:
     check(game.trials.section()["rows"][2]==["Задний ход с прицепом  ·  прицепов 4 / 4",3],"the bay row (%s)" % [game.trials.section()["rows"][2]])
     check(rows[3]==["Картонный городок  ·  подряд 12 / 12",3],"the row of the whole town (%s)" % [rows[3]])
     check(game.trials.total_stars()==12,"the total sums the rows (%d)" % game.trials.total_stars())
+    # A logbook edited by hand.
+    game.logbook._cfg.set_value("records","bay/1",16.0)
+    check(game.trials.section()["rows"][2][1]==3 and game.trials.total_stars()==12,"a trial never has more than three stars (%s)" % [game.trials.section()])
+    game.logbook._cfg.set_value("records","bay/1",3.0)
     game.logbook.submit("drift/best",888888.0)
     for line: Array in game.trials.section()["rows"]:
         var free: float = game.journal.row_width(game.journal.size.x,line[1])

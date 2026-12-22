@@ -20,6 +20,8 @@ func _initialize() -> void:
     _outside()
     _cone()
     _from_behind()
+    _through_the_yard()
+    _problems()
     _other_trailer()
     _gaps()
     _grades()
@@ -92,6 +94,70 @@ func _from_behind() -> void:
     stand(0.1,Vector2(BAY,387.0))
     stand(1.1)
     check(only_stars()==3,"a way out past z=388 makes a new approach (%s)" % [events])
+
+## North of the closed end is a normal place to be: only the way in over the back line of a bay spoils it.
+func _through_the_yard() -> void:
+    const LANE := 242.0
+    fresh()
+    for z: float in [387.0,389.5,400.0,412.0,409.0,408.0,395.0,389.5]:
+        stand(0.1,Vector2(LANE,z),2.0,1.0)
+    stand(0.1,Vector2(BAY,389.5),1.0,1.0)
+    stand(0.1,Vector2(BAY,395.0),1.0,1.0)
+    stand(5.0,Vector2(BAY,400.0),1.0)
+    check(only_stars()==3,"north up the through lane to z=412, then a clean reverse (%s)" % [events])
+    fresh()
+    stand(0.1,Vector2(BAY,412.0),2.0,1.0)
+    stand(0.1,Vector2(BAY+7.0,412.0),2.0,1.0)
+    stand(0.1,Vector2(BAY+7.0,400.0),2.0,1.0)
+    stand(0.1,Vector2(BAY,390.0),2.0,1.0)
+    stand(1.1)
+    check(only_stars()==3,"past the back line between two bays is not a way in (%s)" % [events])
+    fresh()
+    for z: float in [387.0,400.0,408.0,409.0,408.0]:
+        stand(0.1,Vector2(BAY+1.0,z),2.0,1.0)
+    stand(3.0)
+    stand(0.1,Vector2(BAY,389.0),2.0,1.0)
+    stand(3.0)
+    check(events.is_empty(),"in too deep and forward again gives nothing (%s)" % [events])
+    stand(0.1,Vector2(BAY,387.0),2.0,1.0)
+    stand(1.1)
+    check(only_stars()==3,"until the trailer leaves past z=388 (%s)" % [events])
+
+## What the bay hint is about; the first match wins.
+func _problems() -> void:
+    var P: Dictionary = Trial.Problem
+    for sample: Array in [
+            ["a valid position",Vector2(BAY,400.0),2.0,0.0,2,P.NONE],
+            ["12.0 degrees",Vector2(BAY,400.0),12.0,0.0,2,P.NONE],
+            ["12.4 degrees",Vector2(BAY,400.0),12.4,0.0,2,P.CROOKED],
+            ["crooked, beside the axis and shallow",Vector2(BAY+2.5,394.0),20.0,0.0,2,P.CROOKED],
+            ["beside the axis and shallow",Vector2(BAY-2.1,394.0),2.0,0.0,2,P.SIDE],
+            ["the boat 2.0 m off the axis",Vector2(BAY+2.0,400.0),2.0,0.0,2,P.NONE],
+            ["the car carrier 2.0 m off the axis",Vector2(BAY+2.0,400.0),2.0,0.0,3,P.SIDE],
+            ["z=395.9",Vector2(BAY,395.9),2.0,0.0,2,P.SHALLOW],
+            ["z=405.6",Vector2(BAY,405.6),2.0,0.0,2,P.DEEP],
+            ["moving",Vector2(BAY,400.0),20.0,0.3,2,P.NONE],
+            ["in front of the bay",Vector2(BAY,392.9),20.0,0.0,2,P.NONE],
+            ["behind the bay",Vector2(BAY,408.6),20.0,0.0,2,P.NONE],
+            ["beside the bay",Vector2(BAY+3.2,400.0),20.0,0.0,2,P.NONE]]:
+        fresh()
+        stand(0.1,sample[1],sample[2],sample[3],1.0,true,sample[4])
+        var got: int = trial.problem(sample[4],sample[1],sample[2],sample[3])
+        check(got==sample[5],"bay hint, %s: case %d (%d)" % [sample[0],sample[5],got])
+    var at := Vector2(BAY,400.0)
+    fresh()
+    stand(0.1,Vector2(BAY,409.0),20.0,1.0)
+    stand(0.1,at,20.0)
+    check(trial.problem(2,at,20.0,0.0)==P.SPENT,"over the back line: spent comes before crooked")
+    fresh()
+    stand(3.0)
+    check(events.size()==1 and trial.problem(2,at,2.0,0.0)==P.NONE,"no hint while it stands where it got its result")
+    stand(0.1,at,2.0,1.0)
+    stand(0.1)
+    check(trial.problem(2,at,2.0,0.0)==P.SPENT,"parked again without a way out: spent")
+    stand(0.1,Vector2(BAY,387.0),2.0,1.0)
+    stand(0.1)
+    check(trial.problem(2,at,2.0,0.0)==P.NONE,"a new approach has no hint")
 
 func _other_trailer() -> void:
     fresh()

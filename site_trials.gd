@@ -23,6 +23,8 @@ var bay := BayTrial.new()
 var streak := CardboardStreak.new()
 var _messages: Array[String] = [] # wait here: the game shows one message at a time, a new one replaces it
 var _hold := 0.0 # s until the next message may leave
+var _bay_problem := BayTrial.Problem.NONE
+var _bay_yaw := 0.0 # degrees
 var _clay_prompt := "" # the last call to start; pointless once the van has left the start
 
 func setup(book, car: Vehicle, drift: Node, rig: Node, town: Node) -> void:
@@ -61,6 +63,7 @@ func _cancel_driving() -> void:
     _cancel_clay()
     slide.cancel()
     bay.cancel()
+    _bay_problem = BayTrial.Problem.NONE
 
 ## Text for the hint line while an attempt needs one, or "".
 func hud() -> String:
@@ -70,6 +73,23 @@ func hud() -> String:
         return "КАРТОН  %d / %d" % [streak.count,town.HOUSES]
     return ""
 
+## Why the trailer in the bay gets no result, for the hint line instead of the plain tow status, or "". The
+## warning about a folded trailer is more urgent.
+func bay_hint() -> String:
+    if _bay_problem==BayTrial.Problem.NONE or (car.current_gear<0 and rig.reverse_blocked()):
+        return ""
+    match _bay_problem:
+        BayTrial.Problem.SPENT:
+            return "БОКС  ·  для новой попытки выедь метров на пять за конусы"
+        BayTrial.Problem.CROOKED:
+            return "БОКС  ·  прицеп под углом %d°, нужно до %d°" % [ceili(_bay_yaw),BayTrial.MAX_YAW]
+        BayTrial.Problem.SIDE:
+            return "БОКС  ·  прицеп у самой линии, подай к середине"
+        BayTrial.Problem.SHALLOW:
+            return "БОКС  ·  подай прицеп глубже"
+        _:
+            return "БОКС  ·  слишком глубоко, подай вперёд"
+
 ## Section of the logbook page: one row per trial.
 func section() -> Dictionary:
     return {"title":"ИСПЫТАНИЯ","stars":total_stars(),"of":MAX_STARS,"rows":_rows()}
@@ -78,7 +98,10 @@ func total_stars() -> int:
     return _rows().reduce(func(sum: int, row: Array) -> int: return sum+row[1],0)
 
 func _rows() -> Array:
-    return [[_clay_row(),_clay_stars()],[_drift_row(),_drift_stars()],[_bay_row(),_bay_stars()],[_streak_row(),_streak_stars()]]
+    var rows := [[_clay_row(),_clay_stars()],[_drift_row(),_drift_stars()],[_bay_row(),_bay_stars()],[_streak_row(),_streak_stars()]]
+    for row: Array in rows:
+        row[1] = clampi(row[1],0,3) # the file may be edited by hand
+    return rows
 
 func _submit(key: String, value: float) -> bool:
     var better: bool = book.submit(key,value)
@@ -145,12 +168,17 @@ func _step_bay(dt: float) -> void:
     var trailer: RigidBody3D = rig.attached
     if trailer==null:
         bay.step(dt,false,0,Vector2.ZERO,0.0,0.0,INF)
+        _bay_problem = BayTrial.Problem.NONE
         return
     var kind := int(trailer.get_meta("kind"))
     var axle := _flat(trailer.global_position) # the origin of a trailer is the centre of its axle
     var drawbar := _flat(trailer.global_basis.z).normalized()
     var yaw_error := absf(rad_to_deg(drawbar.angle_to(Vector2(0.0,-1.0))))
-    var event := bay.step(dt,true,kind,axle,yaw_error,car.linear_velocity.length(),_cone_gap(kind,axle,drawbar))
+    var speed := car.linear_velocity.length()
+    var gap := INF if axle.y<BayTrial.REARM_Z else _cone_gap(kind,axle,drawbar) # not needed before the bays
+    var event := bay.step(dt,true,kind,axle,yaw_error,speed,gap)
+    _bay_problem = bay.problem(kind,axle,yaw_error,speed)
+    _bay_yaw = yaw_error
     if event.is_empty():
         return
     _submit("bay/%d" % kind,event["stars"])

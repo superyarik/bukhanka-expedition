@@ -13,14 +13,20 @@ const DRAWBAR_HALF := 0.09 # the coupler in `trailer_art.gd`
 const VAN_HALF := Vector2(0.99,2.26)
 const EIGHT_HALF := Vector2(1.29,2.26)
 const DEPTH := Vector2(396.0,405.5) # z of the axle, from and to
+const MAX_YAW := 12.0 # degrees
 const HOLD := 1.0
 const STOP_SPEED := 0.3
 const CONE_RADIUS := 0.25
 const REARM_Z := 388.0 # the axle goes out past this line: a new approach
 
+## Why a trailer that stands in a bay gets no result.
+enum Problem {NONE,SPENT,CROOKED,SIDE,SHALLOW,DEEP}
+
 var _still := 0.0
 var _kind := -1 # the trailer of this approach
+var _last_z := 0.0 # of the axle, one step ago
 var _over := false # this approach has its result or came in through the closed end
+var _parked := false # still stands where it got the result
 var _cone := false # touched during this approach
 
 ## `axle` is x and z; `yaw_error_deg` is the angle between the drawbar and the way out (-Z);
@@ -29,17 +35,23 @@ var _cone := false # touched during this approach
 func step(dt: float, towing: bool, kind: int, axle: Vector2, yaw_error_deg: float, van_speed: float, cone_gap: float) -> Dictionary:
     if not towing:
         _still = 0.0
+        _parked = false
         return {}
+    var from_z := _last_z if kind==_kind else axle.y
+    _last_z = axle.y
     if axle.y<REARM_Z or kind!=_kind:
         _kind = kind
         _still = 0.0
         _over = false
+        _parked = false
         _cone = false
     if axle.y<REARM_Z:
         return {}
-    _over = _over or axle.y>Layout.REVERSE_BACK_Z
-    _cone = _cone or cone_gap<CONE_RADIUS
     var offset := _offset(axle.x)
+    # Only the way into a bay over its back line counts: the yard sends the player north past that line.
+    _over = _over or (from_z>Layout.REVERSE_BACK_Z and axle.y<=Layout.REVERSE_BACK_Z and offset<=Layout.REVERSE_HALF)
+    _parked = _parked and van_speed<STOP_SPEED
+    _cone = _cone or cone_gap<CONE_RADIUS
     if _over or van_speed>=STOP_SPEED or offset>Layout.REVERSE_HALF-HALF_WIDTHS[kind] or axle.y<DEPTH.x or axle.y>DEPTH.y:
         _still = 0.0
         return {}
@@ -48,7 +60,24 @@ func step(dt: float, towing: bool, kind: int, axle: Vector2, yaw_error_deg: floa
     if _still<HOLD:
         return {}
     _over = true
+    _parked = true
     return {"event":"parked","kind":kind,"stars":stars,"cone":_cone}
+
+## The first thing that keeps a trailer standing in a bay from a result. Call it after `step`. NONE also while
+## it moves, outside the painted bays, and as long as it stands where it got its result.
+func problem(kind: int, axle: Vector2, yaw_error_deg: float, van_speed: float) -> Problem:
+    var offset := _offset(axle.x)
+    if van_speed>=STOP_SPEED or _parked or offset>Layout.REVERSE_HALF or axle.y<Layout.REVERSE_FRONT_Z or axle.y>Layout.REVERSE_BACK_Z:
+        return Problem.NONE
+    if _over:
+        return Problem.SPENT
+    if yaw_error_deg>MAX_YAW:
+        return Problem.CROOKED
+    if offset>Layout.REVERSE_HALF-HALF_WIDTHS[kind]:
+        return Problem.SIDE
+    if axle.y<DEPTH.x:
+        return Problem.SHALLOW
+    return Problem.DEEP if axle.y>DEPTH.y else Problem.NONE
 
 ## Only the standing time starts again: the same approach must not give a second result or lose its cone.
 func cancel() -> void:
@@ -56,7 +85,7 @@ func cancel() -> void:
 
 ## Stars of a trailer inside a bay, 0 when it stands too crooked.
 static func grade(yaw_error_deg: float, offset: float, cone: bool) -> int:
-    if yaw_error_deg>12.0:
+    if yaw_error_deg>MAX_YAW:
         return 0
     if yaw_error_deg<=3.0 and offset<=0.3 and not cone:
         return 3
@@ -80,4 +109,7 @@ static func trailer_gap(point: Vector2, kind: int, axle: Vector2, drawbar: Vecto
 
 ## Distance to the axis of the nearest bay.
 static func _offset(x: float) -> float:
-    return Layout.REVERSE_BAYS_X.map(func(bay_x: float) -> float: return absf(x-bay_x)).min()
+    var nearest := INF
+    for bay_x in Layout.REVERSE_BAYS_X:
+        nearest = minf(nearest,absf(x-bay_x))
+    return nearest

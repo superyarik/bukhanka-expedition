@@ -145,6 +145,8 @@ const TOUCH_FILL_PRESSED := 0.8
 const TOUCH_LABEL_REST := 0.5
 ## No gravity reading (no sensor, or it is not running): tilt stays neutral until one arrives.
 const TILT_NO_SENSOR := "Датчик наклона недоступен"
+const HINT_FONT := 15
+const HINT_WIDTH := 361.0 # of the hint line, up to the speed panel
 var camera_mouse_button := 0
 var camera_reserved: Array[Rect2] = []
 ## Parallel to camera_reserved: the button that owns each rect (null = always reserved). A swipe may start under a hidden button.
@@ -1444,8 +1446,15 @@ func _process(dt: float) -> void:
     var can_tow := free_mode and not flight.active
     trailer_rig.tow_bar.visible = not flight.active
     var tow_status := trailer_rig.status(touch_ui) if can_tow else ""
+    var hint_font := HINT_FONT
     if not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
-        hint.text = tow_status
+        var bay_hint := trials.bay_hint()
+        hint.text = tow_status if bay_hint.is_empty() else bay_hint
+        # The long bay hints get a smaller font.
+        while not bay_hint.is_empty() and hint_font>10 and hint.get_theme_font("font").get_string_size(bay_hint,HORIZONTAL_ALIGNMENT_LEFT,-1,hint_font).x>HINT_WIDTH:
+            hint_font -= 1
+    if hint.get_theme_font_size("font_size")!=hint_font:
+        hint.add_theme_font_size_override("font_size",hint_font)
     var trial_hint := trials.hud()
     if not trial_hint.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0 and tow_status.is_empty():
         hint.text = trial_hint
@@ -1787,7 +1796,7 @@ func _make_ui() -> void:
     var title := _label("БУХАНКА   /   ЛЕСНАЯ ЭКСПЕДИЦИЯ",Vector2(12,6),17)
     title.modulate = Color("#e6bc7e")
     top.add_child(title)
-    hint = _label("",Vector2(12,30),15)
+    hint = _label("",Vector2(12,30),HINT_FONT)
     top.add_child(hint)
     var track := ColorRect.new()
     track.color = Color("#41544b")
