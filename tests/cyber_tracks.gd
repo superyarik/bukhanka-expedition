@@ -3,14 +3,26 @@ var lab: Node3D
 var failures := 0
 var swap_frames := 0
 var overlap_frames := 0
+var stages: Array[String] = []
 
 func _watch_swap() -> void:
     if not lab.flight.active:
         return
     swap_frames += 1
-    var engines: bool = lab.flight.engine_pods.any(func(n: Node3D) -> bool: return n.is_visible_in_tree())
-    var tires: bool = lab.car.wheel_array.any(func(w: Wheel) -> bool: return w.wheel_node.visible)
-    overlap_frames += int(engines and tires)
+    var lit: bool = lab.flight.nozzles.any(func(n: Node3D) -> bool: return n.is_visible_in_tree())
+    if lit and not wheels_flat():
+        overlap_frames += 1
+    var stage := "lit" if lit else ("upright" if lab.flight.gear_tuck==0.0 else "folding")
+    if stages.is_empty() or stages[-1]!=stage:
+        stages.append(stage)
+
+## Outer faces to the ground, wheels still drawn.
+func wheels_flat() -> bool:
+    for w: Wheel in lab.car.wheel_array:
+        var axle: Vector3 = w.wheel_node.global_basis.x.normalized()*signf(w.position.x)
+        if not w.wheel_node.visible or axle.dot(-lab.flight.fx.global_basis.y)<0.99:
+            return false
+    return true
 
 func check(ok: bool, label: String) -> void:
     print("PASS " if ok else "FAIL ", label)
@@ -64,8 +76,8 @@ func _probe() -> void:
     await ticks(65)
     check(lab.flight.gear_tuck>0.0 and lab.flight.gear_tuck<1.0,"gear retracts by animation")
     await ticks(195)
-    check(lab.flight.active and all_wheels(false),"all tire meshes are hidden once retracted")
-    check(lab.flight.engine_pods.all(func(n: Node3D) -> bool: return n.visible and n.scale.is_equal_approx(Vector3.ONE)),"engines are fully out once the wheels are gone")
+    check(lab.flight.active and wheels_flat(),"all wheels lie flat, still visible, once folded")
+    check(lab.flight.nozzles.all(func(n: Node3D) -> bool: return n.visible) and lab.flight.ignition()==1.0,"rims are lit as thrusters once the wheels lie flat")
     var body_art: Node3D = lab.car.get_node("ArtBody")
     Input.action_press("Throttle")
     Input.action_press("Steer Left")
@@ -83,7 +95,9 @@ func _probe() -> void:
         if not lab.flight.active:
             break
     physics_frame.disconnect(_watch_swap)
-    check(swap_frames>300 and overlap_frames==0,"wheels and engines are never visible together (%d of %d frames)" % [overlap_frames,swap_frames])
+    check(swap_frames>300 and overlap_frames==0,"thrusters burn only on wheels that lie flat (%d wrong of %d frames)" % [overlap_frames,swap_frames])
+    check(stages==(["upright","folding","lit","folding","upright"] as Array[String]),"order: lift, fold, light up; out, unfold, touch down (%s)" % [stages])
+    check(lab.flight.smoke.mesh.material.billboard_keep_scale,"unborn smoke particles stay invisible")
     await ticks(150)
     check(extended_in_air,"wheels visibly extend before touchdown")
     check(not lab.flight.active and all_wheels(true) and lab.car.get_wheel_contact_count()>=3,"parking and tire physics return after landing")

@@ -97,7 +97,7 @@ func _probe() -> void:
         await ticks(2)
         Input.action_release("toggle_flight")
         await ticks(245)
-        check(game.flight.active and game.flight.altitude()>2.0 and game.flight.fx.visible and car.wheel_array.all(func(w: Wheel) -> bool: return not w.wheel_node.visible),"trim %d: flight retracts wheels and enables thrusters" % id)
+        check(game.flight.active and game.flight.altitude()>2.0 and game.flight.fx.visible and game.flight.ignition()==1.0 and car.wheel_array.all(func(w: Wheel) -> bool: return absf(w.wheel_node.global_basis.x.normalized().y)>0.95),"trim %d: flight folds wheels flat and enables thrusters" % id)
         if id==2:
             check(gear.get_node("RoofRack").scale.y<rack_height and gear.get_node("RearCarrier").position.y>0.08 and garage.bboxes.all(func(n: CollisionShape3D) -> bool: return n.disabled),"Expedition tucks rack and spare for flight, disabling extended collision")
         game.flight.stop()

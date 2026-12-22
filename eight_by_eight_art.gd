@@ -55,27 +55,26 @@ static func lamp_mounts(variant: int) -> Dictionary:
         "fog":fog,"fog_round":false,"fog_rear":Vector3(-0.42,0.42,2.27),"reverse":Vector3(-0.55,0.90,2.135),"tail_z":2.12}
 
 ## Hover kit for `CyberFlight.configure`, in car coordinates. Variant -1 is the stock van with
-## the original flight values. `pods`: the four engines. `sweep`: the clearance box cast before
-## every move, centred 0.93 m above the axle line. `tuck_side`/`tuck_lift`: how far each wheel
-## moves inwards and up as it folds. `footprint`: half-extents of the rectangle sampled under
+## the original flight values. `pods`: centres of the wheels folded flat, each with a thruster on its lower face. `sweep`: the clearance box cast before
+## every move, centred 0.93 m above the axle line. `face`/`rim`: half the wheel width
+## and the rim radius, for the thruster. `footprint`: half-extents of the rectangle sampled under
 ## the wheels before touchdown.
 static func flight_profile(variant: int) -> Dictionary:
     if variant<0:
-        return {"pods":[Vector3(-0.73,0.03,-1.13),Vector3(-0.73,0.03,1.13),Vector3(0.73,0.03,-1.13),Vector3(0.73,0.03,1.13)] as Array[Vector3],
+        return {"pods":[Vector3(-0.80,-0.03,-1.15),Vector3(-0.80,-0.03,1.15),Vector3(0.80,-0.03,-1.15),Vector3(0.80,-0.03,1.15)] as Array[Vector3],
             "spills":[0,1,2,3] as Array[int],
-            "sweep":Vector3(1.75,1.48,4.0),"tuck_side":0.32,"tuck_lift":0.52,"footprint":Vector2(0.73,1.15)}
-    # Both bodies share the chassis. One engine sits in the arch of every wheel (x ±0.98, axles
-    # at z ±1.69 and ±0.64), raised to the frame, ordered left then right per axle from the front.
+            "sweep":Vector3(1.75,1.48,4.0),"face":0.165,"rim":0.235,"footprint":Vector2(0.73,1.15)}
+    # Both bodies share the chassis. Every wheel lies flat under its own axle end (x ±0.98,
+    # z ±1.69 and ±0.64), just below the frame, ordered left then right per axle from the front.
     # Only the outer axles (pods 0, 1, 6, 7) carry a ground light: the car already lights two
     # headlight beams and the tail pool, and an object takes at most 8 lights. The sweep follows
-    # the physics hull from `lab._make_eight_hull` (1.94 m wide, y 0.04..1.89, 4.37 m long). The
-    # 0.49 m balloon tyres fold further in and up than the stock ones, so they end up inside the body.
+    # the physics hull from `lab._make_eight_hull` (1.94 m wide, y 0.04..1.89, 4.37 m long).
     var pods: Array[Vector3] = []
     for z in [-1.69,-0.64,0.64,1.69]:
-        pods.append(Vector3(-1.0,0.06,z))
-        pods.append(Vector3(1.0,0.06,z))
+        pods.append(Vector3(-0.98,-0.34,z))
+        pods.append(Vector3(0.98,-0.34,z))
     return {"pods":pods,"spills":[0,1,6,7] as Array[int],
-        "sweep":Vector3(1.86,1.74,4.24),"tuck_side":0.46,"tuck_lift":0.58,"footprint":Vector2(0.98,1.69)}
+        "sweep":Vector3(1.86,1.74,4.24),"face":0.325,"rim":0.27,"footprint":Vector2(0.98,1.69)}
 
 static func _glass(tint: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()

@@ -7,7 +7,7 @@ const EightArt = preload("res://eight_by_eight_art.gd")
 ## Bottom of the 8×8 low physics hull (`lab._make_eight_hull`) in car coordinates.
 const HULL_BOTTOM := 0.035
 const HULL_CORNERS := [Vector2(-0.81,-2.13),Vector2(0.81,-2.13),Vector2(-0.81,2.13),Vector2(0.81,2.13),Vector2.ZERO]
-const STOCK_PODS := [Vector3(-0.73,0.03,-1.13),Vector3(-0.73,0.03,1.13),Vector3(0.73,0.03,-1.13),Vector3(0.73,0.03,1.13)]
+const STOCK_PODS := [Vector3(-0.80,-0.03,-1.15),Vector3(-0.80,-0.03,1.15),Vector3(0.80,-0.03,-1.15),Vector3(0.80,-0.03,1.15)]
 var game
 var fleet
 var car: Vehicle
@@ -78,9 +78,8 @@ func pod_points() -> Array[Vector3]:
     var found: Array[Vector3] = []
     if not is_instance_valid(flight.fx):
         return found
-    for pod in flight.fx.get_children():
-        if pod.get_class()=="Node3D" and pod.get_child_count()>0:
-            found.append((pod as Node3D).position)
+    for nozzle: Node3D in flight.nozzles:
+        found.append((nozzle.get_parent() as Node3D).position)
     return found
 
 func spill_count() -> int:
@@ -98,14 +97,18 @@ func same_points(found: Array[Vector3], wanted: Array) -> bool:
             return false
     return true
 
-func wheels_hidden() -> bool:
-    return car.wheel_array.all(func(w: Wheel) -> bool: return not w.wheel_node.visible)
+## Every wheel is still drawn, but lies flat with its outer face to the ground, on its thruster.
+func wheels_flat() -> bool:
+    return car.wheel_array.all(func(w: Wheel) -> bool:
+        var axle: Vector3 = w.wheel_node.global_basis.x.normalized()*signf(w.position.x)
+        var at: Vector3 = flight.fx.to_local(w.wheel_node.global_position)
+        return w.wheel_node.visible and axle.dot(-flight.fx.global_basis.y)>0.99 and flight.pod_home.any(func(p: Vector3) -> bool: return p.distance_to(at)<0.02))
 
 func configured_for(p: Dictionary, art: Node3D) -> bool:
-    if p.is_empty() or flight.get("tuck_side")==null:
+    if p.is_empty() or flight.get("nozzle_face")==null:
         return false
     return flight.art==art and same_points(pod_points(),p.pods) and flight.sweep.size.is_equal_approx(p.sweep) \
-        and is_equal_approx(flight.tuck_side,p.tuck_side) and is_equal_approx(flight.tuck_lift,p.tuck_lift)
+        and is_equal_approx(flight.nozzle_face,p.face) and is_equal_approx(flight.nozzle_rim,p.rim)
 
 ## Fog lenses are children of the skin at the mounted offsets, and their world position matches
 ## the skin transform applied to that offset (so they bank with the body).
@@ -145,7 +148,7 @@ func fly_eight(variant: int) -> void:
     await press("toggle_flight")
     check(flight.active,tag+"H takes off")
     await ticks(360)
-    var tucked: bool = flight.gear_tuck>0.97 and wheels_hidden()
+    var tucked: bool = flight.gear_tuck>0.97 and wheels_flat()
     check(flight.active and tucked and flight.altitude()>2.0 and car.global_position.y-start.y>2.0,tag+"after 3 s all eight wheels are folded away and the body is above 2 m")
     check(flight.fx.visible and flight.fx.get_parent()==car and same_points(pod_points(),p.get("pods",[])) and flight.thrust_discs.size()==8 and flight.thrust_discs.all(func(n: Node3D) -> bool: return n.visible),
         tag+"eight engines out at the profile points")
@@ -295,11 +298,11 @@ func _probe() -> void:
     check(car.eight_by_eight_variant<0 and car.wheel_array.size()==4,"U at the hangar returns to the stock van")
     var stock := profile(-1)
     check(configured_for(stock,game.body_art) and same_points(pod_points(),STOCK_PODS) and spill_count()==4 and flight.sweep.size.is_equal_approx(Vector3(1.75,1.48,4.0))
-        and is_equal_approx(flight.tuck_side,0.32) and is_equal_approx(flight.tuck_lift,0.52),"swap back restores the original stock values")
+        and is_equal_approx(flight.nozzle_face,0.165) and is_equal_approx(flight.nozzle_rim,0.235),"swap back restores the original stock values")
     var launch := await open_ground(0.60)
     await press("toggle_flight")
     await ticks(230)
-    check(flight.active and car.freeze and car.global_position.y>launch.y+2.5 and flight.fx.visible and wheels_hidden(),"stock van takes off with its four wheels folded")
+    check(flight.active and car.freeze and car.global_position.y>launch.y+2.5 and flight.fx.visible and wheels_flat(),"stock van takes off with its four wheels folded")
     var h0 := car.global_position.y
     var z0 := car.global_position.z
     Input.action_press("Throttle")
