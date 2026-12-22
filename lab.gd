@@ -22,6 +22,7 @@ const CabinPlush = preload("res://cabin_plush.gd")
 const VanGrime = preload("res://van_grime.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
+const Logbook = preload("res://logbook.gd")
 const SHARK_PATH := "res://art/plush_shark.glb"
 const BODY_PATH := "res://art/bukhanka_body.glb"
 const WHEEL_PATH := "res://art/bukhanka_wheel.glb"
@@ -65,6 +66,7 @@ var body_art: Node3D
 var plush: CabinPlush
 var grime: VanGrime
 var local_wash: Node3D
+var cardboard_town: Node3D
 var taxi: SharkTaxi
 var trailer_rig: TrailerRig
 var trailer_button: TouchScreenButton
@@ -155,7 +157,13 @@ var run = Run.new()
 var practice := false
 var free_mode := true
 var full_map := false
-var found_places: Dictionary = {}
+var logbook := Logbook.new()
+var found_places: Dictionary = logbook.places # the same object
+## Event counters already entered in the logbook, by logbook key.
+var logged_events := {"taxi":0,"washes":0,"houses":0}
+## Seconds between two writes of the odometer.
+const LOGBOOK_PERIOD := 20.0
+var logbook_timer := 0.0
 var discovery_cooldown := 0.0
 var map_discovery: Label
 var map_popup: Panel
@@ -212,6 +220,7 @@ func _ready() -> void:
     assist.load_setting()
     course = Course.new()
     add_child(course)
+    logbook.load_from(Logbook.DEFAULT_PATH,course.exploration_places().map(func(site: Dictionary) -> String: return site["id"]))
     var world_env := WorldEnvironment.new()
     world_env.environment = Environment.new()
     world_env.environment.background_mode = Environment.BG_SKY
@@ -317,6 +326,7 @@ func _ready() -> void:
     add_child(trailer_rig)
     trailer_rig.setup(car,course)
     local_wash=course.get_node("MudWash")
+    cardboard_town=course.get_node("CardboardTown")
     _open_world()
     if MobileQuality.wanted():
         # Deferred so props that modules add with call_deferred are covered too.
@@ -758,6 +768,7 @@ func _physics_process(dt: float) -> void:
     car.traction_control_enabled = test_traction_control_allowed and car.traction_control_max_cut > 0.0 and car.eight_by_eight_variant<0 and not flight.active and drift.blend<0.48
     _discover(dt)
     local_wash.step(dt,car,grime,free_mode and not flight.active,audio_on,_notify)
+    _keep_logbook(dt)
     grime.sync()
     if not flight.active and car.eight_by_eight_variant<0 and is_instance_valid(plush):
         plush.move_with_cabin(dt,body_art.global_transform)
@@ -1099,10 +1110,50 @@ func _discover(dt: float) -> void:
     for site: Dictionary in course.exploration_places():
         var id: String = site["id"]
         if not found_places.has(id) and p.distance_squared_to(Vector2(site["x"],site["z"]))<pow(float(site["radius"]),2):
-            found_places[id]=true
-            map_discovery.text = "Места  %d / %d" % [found_places.size(),course.exploration_places().size()]
-            _notify("Найдено: "+site["name"]+"  ·  "+site["hint"])
+            logbook.mark_place(id)
+            var total: int = course.exploration_places().size()
+            map_discovery.text = _places_text()
+            _notify("Все %d мест найдены!" % total if found_places.size()==total else "Найдено: %s  ·  %s  ·  %d / %d" % [site["name"],site["hint"],found_places.size(),total])
+            _play_signal("gate")
             break
+
+func _places_text() -> String:
+    return "Места  %d / %d" % [found_places.size(),course.exploration_places().size()]
+
+func _keep_logbook(dt: float) -> void:
+    _log_distance(dt)
+    _log_events()
+    logbook_timer += dt
+    if logbook_timer>=LOGBOOK_PERIOD:
+        logbook_timer = 0.0
+        logbook.flush()
+
+## Speed times time, so a teleport adds nothing.
+func _log_distance(dt: float) -> void:
+    if flight.active:
+        var air := Vector2(flight.velocity.x,flight.velocity.z).length()*dt
+        if air>0.0:
+            logbook.add("air_m",air)
+        return
+    var speed := car.linear_velocity.length()
+    if speed<=0.3 or car.get_wheel_contact_count()==0:
+        return
+    var before := logbook.count("ground_m")
+    logbook.add("ground_m",speed*dt)
+    var km := Logbook.milestone(before,logbook.count("ground_m"))
+    if km>0:
+        _notify("Пробег: %d км" % km)
+        _play_signal("gate")
+
+## Rides, washes and smashed cardboard are saved at once.
+func _log_events() -> void:
+    var totals := {"taxi":taxi.rides,"washes":local_wash.completed,"houses":cardboard_town.broken_total}
+    for stat: String in totals:
+        var gained: int = totals[stat]-logged_events[stat]
+        if gained>0:
+            logged_events[stat] = totals[stat]
+            logbook.add(stat,gained)
+            logbook.flush()
 
 func _ford_drag() -> void:
     var p := car.global_position
@@ -1841,7 +1892,7 @@ func _make_ui() -> void:
     expanded_map.setup(world_bounds,_course_paths(),_course_places(),route_line,true)
     expanded_map.discovered = found_places
     map_popup.add_child(_label("K — закрыть   ·   Голубой квадрат — такси   ·   Янтарный — цель",Vector2(18,352),12))
-    map_discovery = _label("Места  0 / %d" % course.exploration_places().size(),Vector2(18,375),14)
+    map_discovery = _label(_places_text(),Vector2(18,375),14)
     map_discovery.modulate = Color("#d8c299")
     map_popup.add_child(map_discovery)
     map_popup.hide()
@@ -2076,6 +2127,8 @@ func _play_signal(kind: String) -> void:
     signal_sound.play()
 
 func _notification(what: int) -> void:
+    if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_WM_CLOSE_REQUEST,NOTIFICATION_WM_GO_BACK_REQUEST,NOTIFICATION_APPLICATION_FOCUS_OUT]:
+        logbook.flush()
     if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
         _cancel_orbit_pointer()
         for action in ["Throttle","drive_backward","Brakes","touch_throttle","touch_brakes","Steer Left","Steer Right","Handbrake"]:

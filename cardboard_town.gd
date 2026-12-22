@@ -23,6 +23,7 @@ var sound_slots: Array[AudioStreamPlayer3D] = []
 var next_sound := 0
 var van: Vehicle
 var restoration_pending := false
+var broken_total := 0 # structures smashed since the start, rebuilt ones count again
 
 func build(course: Node3D) -> void:
     terrain = course
@@ -201,6 +202,7 @@ func _impact(actual: Vehicle, building: Area3D, planar: Vector3) -> void:
     van = actual
     restoration_pending = true
     building.set_meta("broken",true)
+    broken_total += 1
     var direction := planar.normalized().rotated(Vector3.UP,-building.rotation.y)
     var speed := clampf(planar.length(),2.0,19.0)
     for part: Node3D in structures[building].get_children():
