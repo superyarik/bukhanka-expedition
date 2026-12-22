@@ -38,9 +38,14 @@ func release() -> void:
     for action in ["Throttle","Steer Left","Steer Right","Brakes"]:
         Input.action_release(action)
 
+## Waits until the next message can come out at once.
+func quiet() -> void:
+    await ticks(roundi(game.trials.MESSAGE_TIME*120.0)+5)
+
 ## Stands at the bottom of the ruts, nose uphill, until the car settles.
 func park() -> void:
     release()
+    await quiet()
     game._teleport(Vector3(ClayClimb.X,game.course.sample(ClayClimb.X,START_Z)+0.65,START_Z),PI)
     game.message.text = ""
     listen()
@@ -88,6 +93,7 @@ func _probe() -> void:
         return
     check(game.trials.section()["of"]==12 and game.trials.total_stars()==0,"a new logbook has 0 of 12 stars")
     check(game.trials.section()["rows"][0]==["Глина, м  ·  2H —  ·  4H —  ·  4L —  ·  БЛОК —",0],"the row of a new logbook (%s)" % [game.trials.section()["rows"]])
+    _queue()
     await _records()
     await _stroll()
     await _interrupted()
@@ -95,6 +101,22 @@ func _probe() -> void:
     _journal()
     print("SITE TRIALS failures=",failures)
     quit(int(failures!=0))
+
+## The queue alone: a coordinator outside the game, never eligible.
+func _queue() -> void:
+    var queue: Node = load("res://site_trials.gd").new()
+    queue._messages.append_array(["первое","второе"])
+    var out := []
+    for i in 720:
+        var words: String = queue.step(1.0/120.0,1,false,false)
+        if not words.is_empty():
+            out.append([i,words])
+    check(out.size()==2 and out[0]==[0,"первое"] and out[1][1]=="второе" and absi(out[1][0]-300)<=1,"two messages of one frame come out 2.5 s apart, in order (%s)" % [out])
+    queue._clay_prompt = "старт"
+    queue._messages.append_array(["итог","старт"])
+    queue.cancel()
+    check(queue._messages==(["итог"] as Array[String]),"a cancelled attempt takes back its waiting prompt, not a result (%s)" % [queue._messages])
+    queue.free()
 
 func _records() -> void:
     game.set_mode(2,false)
@@ -182,6 +204,7 @@ func _not_eligible() -> void:
 
 ## A timed run sends a van this far from the route back at once, so it is put on the start again and again.
 func _arms_at_start() -> bool:
+    await quiet()
     game.message.text = ""
     listen()
     for i in 30:
@@ -197,7 +220,7 @@ func _journal() -> void:
         game.logbook.submit("clay/%d" % mode,32.0)
     var row: Array = game.trials.section()["rows"][0]
     check(row==["Глина, м  ·  2H 32  ·  4H 32  ·  4L 32  ·  БЛОК 32",3],"four tops give three stars (%s)" % [row])
-    # The page's own layout: right column, less the margins and the stars; 10 is its smallest font.
-    var free: float = game.journal.size.x-12.0-(game.journal.SPLIT+10.0)-44.0
-    var width := ThemeDB.fallback_font.get_string_size(row[0],HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
-    check(width<=free,"the longest clay row fits the page (%.0f of %.0f px)" % [width,free])
+    for line: Array in game.trials.section()["rows"]:
+        var free: float = game.journal.row_width(game.journal.size.x,line[1])
+        var width := ThemeDB.fallback_font.get_string_size(line[0],HORIZONTAL_ALIGNMENT_LEFT,-1,game.journal.MIN_FONT).x
+        check(width<=free,"the row fits the page (%.0f of %.0f px): %s" % [width,free,line[0]])

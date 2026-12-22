@@ -19,6 +19,7 @@ func _initialize() -> void:
     _arming()
     _finishes()
     _modes()
+    _crawl()
     _no_attempt()
     _stars()
     print("CLAY TRIAL failures=",failures)
@@ -43,10 +44,10 @@ func stand(seconds: float, heading := 1.0, mode := 1) -> void:
         feed(0.0,heading,mode)
 
 ## Drives along the axis to `z`, forward or back; the nose always points up the slope.
-func drive_to(z: float, mode := 1) -> void:
+func drive_to(z: float, mode := 1, pace := PACE) -> void:
     while not is_equal_approx(at.z,z):
-        at.z = move_toward(at.z,z,PACE*DT)
-        feed(PACE,1.0,mode)
+        at.z = move_toward(at.z,z,pace*DT)
+        feed(pace,1.0,mode)
 
 ## Stands at the start until armed, then forgets that event.
 func arm(mode := 1) -> void:
@@ -110,6 +111,19 @@ func _modes() -> void:
     drive_to(552.0,2)
     drive_to(571.0,1)
     check(only_event().get("mode")==2,"the attempt counts for the strongest mode (%s)" % [events])
+
+## Slower than GO_SPEED all the way out of the start.
+func _crawl() -> void:
+    arm(2)
+    drive_to(550.0,2,0.6)
+    drive_to(556.0,0)
+    stand(2.1,1.0,0)
+    check(only_event().get("mode")==2,"a crawl in 4L counts for 4L after a change to 2H (%s)" % [events])
+    arm()
+    drive_to(545.0,1,0.6)
+    stand(2.1)
+    var done := only_event()
+    check(done.get("event")=="done" and absf(done.get("metres",0.0)-7.0)<0.1,"a crawl to z=545 gives 7 m (%s)" % [events])
 
 func _no_attempt() -> void:
     fresh(575.0)

@@ -30,7 +30,7 @@ func step(dt: float, pos: Vector3, speed: float, heading_z: float, mode: int) ->
                 _state = State.ARMED
                 return {"event":"armed"}
         State.ARMED:
-            if speed>GO_SPEED:
+            if speed>GO_SPEED or pos.z>BASE_Z: # a slow crawl up the hill counts too
                 _state = State.CLIMBING
                 _mode = mode
                 _farthest = 0.0
