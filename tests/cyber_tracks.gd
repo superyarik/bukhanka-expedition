@@ -1,6 +1,17 @@
 extends SceneTree
 var lab: Node3D
 var failures := 0
+var swap_frames := 0
+var overlap_frames := 0
+
+func _watch_swap() -> void:
+    if not lab.flight.active:
+        return
+    swap_frames += 1
+    var engines: bool = lab.flight.engine_pods.any(func(n: Node3D) -> bool: return n.is_visible_in_tree())
+    var tires: bool = lab.car.wheel_array.any(func(w: Wheel) -> bool: return w.wheel_node.visible)
+    overlap_frames += int(engines and tires)
+
 func check(ok: bool, label: String) -> void:
     print("PASS " if ok else "FAIL ", label)
     failures += int(not ok)
@@ -48,11 +59,13 @@ func _probe() -> void:
     lab._teleport(centre+Vector3.UP*0.64,PI)
     await ticks(115)
     check(lab.grass_tracks.segment_count==marked,"grass tracks hang around after leaving area or respawn")
+    physics_frame.connect(_watch_swap)
     await push("toggle_flight")
     await ticks(65)
     check(lab.flight.gear_tuck>0.0 and lab.flight.gear_tuck<1.0,"gear retracts by animation")
     await ticks(195)
     check(lab.flight.active and all_wheels(false),"all tire meshes are hidden once retracted")
+    check(lab.flight.engine_pods.all(func(n: Node3D) -> bool: return n.visible and n.scale.is_equal_approx(Vector3.ONE)),"engines are fully out once the wheels are gone")
     var body_art: Node3D = lab.car.get_node("ArtBody")
     Input.action_press("Throttle")
     Input.action_press("Steer Left")
@@ -69,6 +82,8 @@ func _probe() -> void:
             extended_in_air = true
         if not lab.flight.active:
             break
+    physics_frame.disconnect(_watch_swap)
+    check(swap_frames>300 and overlap_frames==0,"wheels and engines are never visible together (%d of %d frames)" % [overlap_frames,swap_frames])
     await ticks(150)
     check(extended_in_air,"wheels visibly extend before touchdown")
     check(not lab.flight.active and all_wheels(true) and lab.car.get_wheel_contact_count()>=3,"parking and tire physics return after landing")

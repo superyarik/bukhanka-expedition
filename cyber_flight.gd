@@ -9,6 +9,11 @@ const FLARE_DECEL := 32.0
 const FLARE_PROFILE_DECEL := 24.0
 const CRAWL_HEIGHT := 0.88
 const DROP_MIN_HEIGHT := 2.0
+## Below this height an automatic landing swaps the engines back for the wheels.
+const GEAR_DOWN_HEIGHT := 1.7
+## `gear_tuck` at which the wheels are gone and the engines start to come out: they share the
+## wheel arches, so only one of the two is ever visible.
+const SWAP := 0.5
 # The clearance box `sweep` is centred this high above the axle line.
 const SWEEP_CENTER := 0.93
 # Free air needed above the car to take off: a hangar vault, a garage or any shelter
@@ -36,6 +41,8 @@ var lift_to := 0.0
 var height_age := 0.0
 var drawing_time := 0.0
 var thrust_discs: Array[Node3D] = []
+var engine_pods: Array[Node3D] = []
+var pod_home: Array[Vector3] = []
 var engine_spills: Array[SpotLight3D] = []
 var prior_freeze := RigidBody3D.FREEZE_MODE_STATIC
 var sweep := BoxShape3D.new()
@@ -104,6 +111,8 @@ func _make_fx(pods: Array[Vector3], sweep_size: Vector3, spills: Array[int]) -> 
         body.remove_child(fx)
         fx.queue_free()
     thrust_discs.clear()
+    engine_pods.clear()
+    pod_home.assign(pods)
     engine_spills.clear()
     fx = Node3D.new()
     fx.name = "CyberHoverPads"
@@ -132,6 +141,7 @@ func _make_fx(pods: Array[Vector3], sweep_size: Vector3, spills: Array[int]) -> 
         var pod := Node3D.new()
         pod.position = at
         fx.add_child(pod)
+        engine_pods.append(pod)
         _part(pod,hub,Vector3.ZERO,graphite)
         _part(pod,ring,Vector3(0,-0.085,0),neon)
         var wash := _part(pod,plume,Vector3(0,-0.48,0),jet)
@@ -168,7 +178,7 @@ func sync_engine_spill(night_blend: float) -> void:
     # Fade with the same deployment state as the rest of the hover kit,
     # including the reverse transition before landing. Daytime neon meshes
     # are left alone; only the real illumination is night-gated.
-    var deploy := smoothstep(0.20,0.93,gear_tuck) if active else 0.0
+    var deploy := smoothstep(SWAP,0.97,gear_tuck) if active else 0.0
     var strength := ENGINE_SPILL_PEAK * smoothstep(0.0,0.52,night_blend) * deploy * engine_power
     var lit := strength > 0.015
     for spill in engine_spills:
@@ -246,6 +256,7 @@ func start() -> void:
     drop_flare=false
     engine_power=1.0
     glow_material.emission_energy_multiplier=1.65
+    _pose_engines()
     fx.show()
     sync_engine_spill(0.0)
 
@@ -283,10 +294,10 @@ func toggle_landing() -> void:
         lift_to = -INF
 
 func _update_landing_gear(dt: float) -> void:
-    var extending := drop_flare or (landing and altitude() < 2.45)
+    var extending := drop_flare or (landing and altitude() < GEAR_DOWN_HEIGHT)
     var requested := 0.0 if extending or (not landing and altitude()<0.42) else 1.0
-    gear_tuck = move_toward(gear_tuck,requested,dt*(1.9 if extending else 1.54))
-    var tucked := smoothstep(0.0,1.0,gear_tuck)
+    gear_tuck = move_toward(gear_tuck,requested,dt*(1.9 if extending else 1.3))
+    var tucked := smoothstep(0.0,SWAP,gear_tuck)
     for i in body.wheel_array.size():
         var wheel: Wheel = body.wheel_array[i]
         var display := wheel.wheel_node
@@ -295,7 +306,17 @@ func _update_landing_gear(dt: float) -> void:
         var axis := Basis(Vector3.FORWARD,side*deg_to_rad(81.0)*tucked)
         var q := home.origin + Vector3(-side*tuck_side*tucked,tuck_lift*tucked,0.0)
         display.transform = Transform3D(axis*home.basis,q)
-        display.visible = gear_visible[i] and gear_tuck < 0.975
+        display.visible = gear_visible[i] and gear_tuck < SWAP
+    _pose_engines()
+
+## The engines grow down out of the wheel arches once the wheels are folded away, and go back
+## before the wheels return.
+func _pose_engines() -> void:
+    var out := smoothstep(SWAP,1.0,gear_tuck)
+    for i in engine_pods.size():
+        engine_pods[i].visible = gear_tuck > SWAP
+        engine_pods[i].scale = Vector3.ONE*lerpf(0.25,1.0,out)
+        engine_pods[i].position = pod_home[i]+Vector3.UP*0.30*(1.0-out)
 
 func _animate_attitude(dt: float, drive: float, steer: float, old_velocity: Vector3) -> void:
     var forward := -body.global_basis.z

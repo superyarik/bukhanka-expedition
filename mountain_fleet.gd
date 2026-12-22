@@ -27,7 +27,9 @@ func setup() -> void:
         var pad := _platform("ParkedEightByEight%d" % variant, Layout.slot_transform(variant), RIDE_HEIGHT)
         parked.append(pad)
         _parking_solids.append(_collider(pad,Vector3(2.58,2.52,4.52),Vector3(0,0.58,0)))
-        pad.add_child(Art.body(variant))
+        var skin := Art.body(variant)
+        pad.add_child(skin)
+        Art.add_lenses(skin,variant)
         for z in AXLES:
             for x in [-0.98,0.98]:
                 var wheel := Art.wheel()
@@ -51,6 +53,7 @@ func setup() -> void:
     stock_door = STOCK_DOOR.instantiate() as Node3D
     stock_art.add_child(stock_door)
     stock_art.add_child(STOCK_WIPERS.instantiate())
+    Art.add_lenses(stock_art,-1)
     for z in [-1.15,1.15]:
         for x in [-0.74,0.74]:
             var w := STOCK_WHEEL.instantiate() as Node3D

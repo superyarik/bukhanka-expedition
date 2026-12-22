@@ -86,6 +86,8 @@ var vehicle : Vehicle
 ## angles from the basis, and in ZXY order that can turn the X angle into (x, PI, PI), which
 ## made the accumulated spin run backwards.
 var spin_angle := 0.0
+## Extra yaw of the drawn wheel only, in radians: the tire forces use the node's own rotation.
+var visual_steer := 0.0
 
 func _process(delta : float) -> void:
 	if wheel_node:
@@ -95,10 +97,10 @@ func _process(delta : float) -> void:
 			var wheel_lookat_vector := (opposite_wheel.transform * opposite_wheel.wheel_node.position) - (transform * wheel_node.position)
 			z = wheel_lookat_vector.angle_to(Vector3.RIGHT * beam_axle) * signf(wheel_lookat_vector.y * beam_axle)
 		spin_angle = wrapf(spin_angle - spin * delta, -PI, PI)
-		wheel_node.rotation = Vector3(spin_angle, 0.0, z)
+		wheel_node.rotation = Vector3(spin_angle, visual_steer, z)
 
 func initialize() -> void:
-	wheel_node.rotation_order = EULER_ORDER_ZXY
+	wheel_node.rotation_order = EULER_ORDER_YZX # yaw outermost, spin innermost
 	wheel_moment = 0.5 * wheel_mass * pow(tire_radius, 2)
 	set_target_position(Vector3.DOWN * (spring_length + tire_radius))
 	vehicle = get_parent()

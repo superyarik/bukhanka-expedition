@@ -1,7 +1,8 @@
 class_name TiltControl
 extends RefCounted
-## Optional phone tilt for flight: tilt toward the player climbs, away descends, turning the phone
-## like a steering wheel (clockwise) steers right. Neutral is the pose at calibration (take-off).
+## Optional phone tilt: turning it steers on the ground and in flight; in flight tilt toward the player climbs, away descends, turning the phone
+## like a steering wheel (clockwise) steers right. Neutral is the pose at calibration
+## (switching on or the first pedal press; take-off renews the climbing part).
 ##
 ## Sensor convention. `Input.get_gravity()` on Android is the real gravity direction (pointing down)
 ## in screen axes: x right, y up, z out of the screen toward the player. Godot's
@@ -53,6 +54,17 @@ func calibrate(gravity: Vector3) -> void:
     _calibrated = gravity.length() >= 1.0
     if _calibrated:
         _cal = gravity
+
+## Take-off: a new neutral for climbing, but the steering neutral stays, because the driver may be
+## in the middle of a turn. A flat or not yet calibrated phone gets a full new neutral.
+func calibrate_pitch(gravity: Vector3) -> void:
+    var now := Vector2(gravity.x,gravity.y)
+    var before := Vector2(_cal.x,_cal.y)
+    if not _calibrated or gravity.length() < 1.0 or now.length() < FLAT_LIMIT*gravity.length() or before.length() < FLAT_LIMIT*_cal.length():
+        calibrate(gravity)
+        return
+    var level := before.normalized()*now.length()
+    _cal = Vector3(level.x,level.y,gravity.z)
 
 func is_calibrated() -> bool:
     return _calibrated

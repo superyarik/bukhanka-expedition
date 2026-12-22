@@ -58,7 +58,7 @@ func _probe() -> void:
     for frame in 420:
         await physics_frame
         var spot := sources[0] as SpotLight3D
-        partial = partial or (flight.gear_tuck > 0.22 and flight.gear_tuck < 0.82 and spot.visible and spot.light_energy > 0.03 and spot.light_energy < 0.38)
+        partial = partial or (flight.gear_tuck > 0.5 and flight.gear_tuck < 0.95 and spot.visible and spot.light_energy > 0.03 and spot.light_energy < 0.38)
         if flight.gear_tuck > 0.95:
             break
     await ticks(8)

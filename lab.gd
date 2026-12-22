@@ -120,7 +120,8 @@ var flight_button_label: Label
 var flight_cut_button: TouchScreenButton
 var tilt_button: TouchScreenButton
 var tilt_button_label: Label
-var tilt := TiltControl.new() # optional phone-tilt flight input
+var tilt := TiltControl.new() # optional phone-tilt steering, plus climbing in flight
+var ground_steer := 0.0 # driver's steering on the ground, -1..1, + is left; keys, buttons and tilt
 const FLIGHT_CUT_BUTTON := Rect2(633,315,88,50)
 const FLIGHT_BUTTON := Rect2(665,433,75,48)
 const FLIGHT_UP_BUTTON := Rect2(725,315,65,50)
@@ -273,6 +274,9 @@ func _ready() -> void:
     lamps.name = "VehicleLamps"
     car.add_child(lamps)
     lamps.setup(body_art)
+    if is_instance_valid(body_art):
+        for pair in EightArt.add_lenses(body_art,-1):
+            lamps.add_lens(pair[0],pair[1])
     _mount_lamps(-1)
     drift = DriftKit.new()
     drift.name = "DriftKit"
@@ -664,7 +668,7 @@ func _physics_process(dt: float) -> void:
         tilt.set_enabled(not tilt.enabled)
         if tilt.enabled:
             tilt.calibrate(tilt.gravity_source.call())
-            _notify("Наклон телефона: руль и высота в полёте" if tilt.is_calibrated() else TILT_NO_SENSOR)
+            _notify("Наклон телефона: руль, а в полёте ещё и высота" if tilt.is_calibrated() else TILT_NO_SENSOR)
         else:
             _notify("Наклон выключен")
     if Input.is_action_just_pressed("toggle_lights"):
@@ -736,7 +740,7 @@ func _physics_process(dt: float) -> void:
             grass_tracks.cut_paths()
             winter.tracks.cut_paths()
             flight.start()
-            tilt.calibrate(tilt.gravity_source.call())
+            tilt.calibrate_pitch(tilt.gravity_source.call())
             _notify(_flight_name(false)+": взлёт"+(" · "+TILT_NO_SENSOR if tilt.enabled and not tilt.is_calibrated() else ""))
     if car.eight_by_eight_variant<0 and drift.advance(dt,free_mode and not flight.active,mode,flight.active):
         _notify("Дрифт-пакет разворачивается" if drift.active else "Дрифт-пакет складывается")
@@ -804,7 +808,8 @@ func _physics_process(dt: float) -> void:
     _update_transmission(dt)
     _ford_drag()
     var steering_limit := lerpf(1.0,0.58,smoothstep(4.0,12.0,car.linear_velocity.length()))
-    var steering_intent := Input.get_axis("Steer Right","Steer Left")
+    var steering_intent := _ground_steering()
+    ground_steer = steering_intent
     if drift.active:
         steering_limit = lerpf(steering_limit,lerpf(0.97,0.48,smoothstep(2.5,6.0,car.linear_velocity.length())),drift.blend)
     car.steering_input = move_toward(car.steering_input,steering_intent * steering_limit,dt*6.2)
@@ -836,6 +841,19 @@ func _physics_process(dt: float) -> void:
                 _notify("Отметка %d/%d взята  ·  %s" % [run.done, STAGES.size(), STAGES[stage]["name"]])
                 _play_signal("gate")
     previous_pos = car.global_position
+
+## Steering keys and buttons plus the phone turned like a wheel; + is left. With the tilt setting
+## restored at start the neutral is taken at the first pedal press, when the phone is already in hand.
+func _ground_steering() -> float:
+    var stick := Input.get_axis("Steer Right","Steer Left")
+    if not tilt.enabled:
+        return stick
+    var gravity: Vector3 = tilt.gravity_source.call()
+    if not tilt.is_calibrated():
+        if _ground_pedals()!=Vector2.ZERO:
+            tilt.calibrate(gravity)
+        return stick
+    return clampf(stick-tilt.read(gravity).x,-1.0,1.0)
 
 func _seed_touchdown_suspension() -> void:
     # Contact already exists when we switch to the suspension solver. Seed
@@ -869,8 +887,8 @@ func _make_eight_hull() -> void:
 ## Puts beams, ground pools and fog lamps on the points of the current vehicle (-1 is the stock van).
 func _mount_lamps(variant: int) -> void:
     var m := EightArt.lamp_mounts(variant)
-    lamps.set_mounts(m.head,m.tail[0].y,m.tail_z)
-    lamps.mount_fog(m.fog,m.fog_rear,body_art if variant<0 else big_body_art[variant])
+    lamps.set_mounts(m.head,m.tail[0].y,m.tail_z,m.reverse)
+    lamps.mount_fog(m.fog,m.fog_rear,body_art if variant<0 else big_body_art[variant],m.fog_round)
 
 ## Flight name for notices and the HUD: the stock van is the Cyber-Bukhanka, the 8×8 are neutral.
 func _flight_name(hud: bool) -> String:
@@ -1160,7 +1178,7 @@ func _process(dt: float) -> void:
     chase.far = flight_far if flight.active else 140.0
     _camera(dt)
     garage.update_modes(1.0 if car.eight_by_eight_variant>=0 else flight.gear_tuck,drift.blend)
-    var signal_turn := Input.get_axis("Steer Right","Steer Left") if not flight.active else 0.0
+    var signal_turn := ground_steer if not flight.active else 0.0
     lamps.set_airborne(flight.active)
     lamps.advance(dt,day_night.blend, not flight.active and (car.brake_input>0.11 or car.handbrake_input>0.15),not flight.active and car.current_gear<0,signal_turn)
     if is_instance_valid(trailer_rig.attached):
@@ -1201,7 +1219,7 @@ func _process(dt: float) -> void:
         var panel_open := full_map or (is_instance_valid(finish_panel) and finish_panel.visible)
         light_button.visible = touch_menu_open and not panel_open
         fog_button.visible = touch_menu_open and not panel_open
-        tilt_button.visible = touch_menu_open and not panel_open and free_mode and not taxi.enabled
+        tilt_button.visible = touch_menu_open and not panel_open
         for menu_button in touch_menu_plain:
             menu_button.visible = touch_menu_open
     _update_audio(dt)
