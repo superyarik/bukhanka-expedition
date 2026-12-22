@@ -1,0 +1,125 @@
+extends SceneTree
+## Cargo integrity without the game: jolts, smooth driving, teleports, tipping over, penalties and stars.
+const DT := 1.0/120.0
+var Care: GDScript
+var care: RefCounted
+var failures := 0
+
+func _initialize() -> void:
+    if ResourceLoader.exists("res://cargo_care.gd"):
+        Care = load("res://cargo_care.gd")
+    if Care==null:
+        check(false,"the cargo care model exists")
+        quit(1)
+        return
+    _driving()
+    _jolts()
+    _teleports()
+    _tipping()
+    _penalties()
+    _stars()
+    print("CARGO CARE failures=",failures)
+    quit(int(failures!=0))
+
+func check(ok: bool, label: String) -> void:
+    print(("PASS " if ok else "FAIL ") + label)
+    failures += int(not ok)
+
+func fresh() -> void:
+    care = Care.new()
+
+func hold(seconds: float, velocity: Vector3, up := Vector3.UP) -> void:
+    for i in roundi(seconds/DT):
+        care.step(DT,velocity,up)
+
+## The speed along `axis` goes up for 0.5 s and down for 0.5 s with the same acceleration.
+func saw(seconds: float, accel: float, axis: Vector3) -> void:
+    var speed := 0.0
+    for i in roundi(seconds/DT):
+        speed += (accel if i%120<60 else -accel)*DT
+        care.step(DT,axis*speed,Vector3.UP)
+
+## A constant acceleration from rest, then the speed it gave.
+func push(seconds: float, accel: Vector3, rest := 1.0) -> void:
+    hold(DT,Vector3.ZERO)
+    for i in roundi(seconds/DT):
+        care.step(DT,accel*(i+1)*DT,Vector3.UP)
+    hold(rest,accel*seconds)
+
+func _driving() -> void:
+    fresh()
+    hold(30.0,Vector3(0,0,15))
+    check(care.integrity==100.0,"30 s at a constant speed take nothing (%.2f)" % care.integrity)
+
+    fresh()
+    for i in roundi(5.0/DT):
+        care.step(DT,Vector3(0,0,3.0*i*DT),Vector3.UP)
+    check(care.integrity==100.0,"5 s of 3 m/s² take nothing (%.2f)" % care.integrity)
+
+    fresh()
+    saw(2.0,20.0,Vector3.RIGHT)
+    check(care.integrity<90.0,"2 s of a horizontal 20 m/s² saw take more than 10 (%.2f)" % care.integrity)
+
+    var before: float = care.integrity
+    care.step(0.0,Vector3(0,10,0),Vector3.RIGHT)
+    check(care.integrity==before,"a step of zero time changes nothing (%.2f)" % care.integrity)
+
+    care.reset()
+    check(care.integrity==100.0,"reset gives whole cargo")
+    hold(1.0,Vector3(0,0,12))
+    check(care.integrity==100.0,"the first frame after a reset does not count (%.2f)" % care.integrity)
+
+func _jolts() -> void:
+    fresh()
+    push(2.0,Vector3(0,0,-7.5))
+    check(care.integrity==100.0,"2 s of firm braking at 7.5 m/s² take nothing (%.2f)" % care.integrity)
+
+    fresh()
+    push(0.2,Vector3(20,0,0)) # 0.1 s costs only 0.24: the smoothing hides it
+    check(care.integrity>=90.0 and care.integrity<=98.0,"0.2 s of a horizontal 20 m/s² take from 2 to 10 (%.2f)" % care.integrity)
+
+    fresh()
+    saw(2.0,1.0,Vector3.UP)
+    var gentle: float = care.integrity
+    check(gentle==100.0,"2 s of a vertical 1 m/s² saw take nothing (%.2f)" % gentle)
+    fresh()
+    saw(2.0,6.0,Vector3.UP)
+    check(care.integrity<gentle,"a vertical 6 m/s² saw takes more (%.2f)" % care.integrity)
+
+    fresh()
+    push(0.3,Vector3(0,-9.8,0),0.0) # costs 96.5 at GAIN 8.0, without the landing
+    check(care.integrity>=0.0 and care.integrity<100.0,"0.3 s of free fall take something (%.2f)" % care.integrity)
+
+func _teleports() -> void:
+    fresh()
+    hold(1.0,Vector3.ZERO)
+    hold(1.0,Vector3(30,0,0))
+    check(care.integrity==100.0,"a 30 m/s change in one frame is a teleport (%.2f)" % care.integrity)
+
+    fresh()
+    hold(1.0,Vector3.ZERO)
+    care.skip()
+    hold(1.0,Vector3(10,0,0))
+    check(care.integrity==100.0,"a skipped 10 m/s change takes nothing (%.2f)" % care.integrity)
+    hold(1.0,Vector3.ZERO)
+    check(care.integrity<100.0,"the same change without a skip is a jolt (%.2f)" % care.integrity)
+
+func _tipping() -> void:
+    fresh()
+    hold(2.0,Vector3.ZERO,Vector3.RIGHT)
+    check(care.integrity>=49.0 and care.integrity<=51.0,"2 s on the side take half (%.2f)" % care.integrity)
+    hold(10.0,Vector3.ZERO,Vector3.RIGHT)
+    check(care.integrity==0.0,"integrity stops at 0 (%.2f)" % care.integrity)
+
+func _penalties() -> void:
+    fresh()
+    care.penalize(15.0)
+    check(care.integrity==85.0,"a penalty of 15 leaves 85 (%.2f)" % care.integrity)
+    care.penalize(80.0)
+    care.penalize(15.0)
+    check(care.integrity==0.0,"a penalty of 15 from 5 leaves 0 (%.2f)" % care.integrity)
+
+func _stars() -> void:
+    for sample: Array in [[95.0,false,3],[90.0,false,3],[89.9,false,2],[70.0,false,2],[69.9,false,1],[0.0,false,1],[100.0,true,1]]:
+        var got: int = Care.stars(sample[0],sample[1])
+        check(got==sample[2],"%.1f %% with flew=%s give %d stars (%d)" % [sample[0],sample[1],sample[2],got])
