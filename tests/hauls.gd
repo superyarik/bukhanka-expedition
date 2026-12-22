@@ -1,6 +1,7 @@
 extends SceneTree
 ## Cargo hauls in the game: the unloading zones, the start by coupling, delivery and its stars, the integrity
 ## that belongs to the trailer, recovery, the way home, and the modes in which nothing runs.
+const DriftLayout = preload("res://drift_layout.gd")
 const PATH := "user://logbook-test.cfg"
 const BOAT := 2
 const FIELD := Vector2(236.0,378.0) # open asphalt of the trailer yard, off the bays and the parking places
@@ -107,6 +108,7 @@ func _probe() -> void:
     _shapes()
     for route: Dictionary in Routes.TRAILER_ROUTES:
         _zone(route)
+    _all_zones()
     await ticks(2)
     check(hauls.hud()=="" and hauls.target()==null and not game.haul_label.visible,"nothing runs before a trailer is coupled")
     var route: Dictionary = Routes.TRAILER_ROUTES.filter(func(r: Dictionary) -> bool: return r["id"]=="boat")[0]
@@ -117,6 +119,8 @@ func _probe() -> void:
     await _recovery(route)
     await _brought_home()
     await _bay_taken(route)
+    await _every_route()
+    await _wrong_zone()
     await _messages()
     await _with_trials()
     await _timed_run()
@@ -170,7 +174,30 @@ func _zone(route: Dictionary) -> void:
             var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(spot.x,level+30.0,spot.y),Vector3(spot.x,level-5.0,spot.y)))
             blocked += int(hit.is_empty() or not hit["collider"].has_meta("expedition_terrain_surface") or absf(hit["position"].y-level)>0.3)
     check(blocked==0,"%s: nine rays from above meet only the ground (%d do not)" % [id,blocked])
+    # The ground of the game is a mesh, in places a little higher than `sample`: there it would hide the paint.
+    var ring: PackedVector2Array = Routes.corners(center,yaw,size)
+    var least := INF
+    for i in 4:
+        for step in 32:
+            var p: Vector2 = ring[i].lerp(ring[(i+1)%4],step/32.0)
+            var level: float = game.course.sample(p.x,p.y)
+            var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(p.x,level+30.0,p.y),Vector3(p.x,level-5.0,p.y)))
+            least = minf(least,level+hauls.PAINT_LIFT-hit["position"].y if not hit.is_empty() else -INF)
+    check(least>=0.02,"%s: the outline lies at least %.3f m above the ground" % [id,least])
     check(hauls.find_children("*","CollisionObject3D",true,false).is_empty(),"%s: paint and sign have no collision" % id)
+
+func _all_zones() -> void:
+    var routes: Array = Routes.TRAILER_ROUTES
+    check(routes.map(func(r: Dictionary) -> String: return r["id"])==["moto","kart","boat","car"] and routes.map(func(r: Dictionary) -> int: return r["kind"])==[0,1,2,3],"four routes in the order of the trailers")
+    var rings: Array = routes.map(func(r: Dictionary) -> PackedVector2Array: return Routes.corners(r["center"],r["yaw"],Routes.ZONE_SIZE))
+    var shared := 0
+    for i in rings.size():
+        for j in i:
+            shared += Geometry2D.intersect_polygons(rings[i],rings[j]).size()
+    check(shared==0,"the zones do not overlap")
+    for i in routes.size():
+        if routes[i]["place"]=="drift":
+            check(Array(rings[i]).all(func(p: Vector2) -> bool: return not DriftLayout.PAD.grow(3.0).has_point(p)),"%s: all corners are off the drift pad (%s)" % [routes[i]["id"],rings[i]])
 
 func _delivery(route: Dictionary) -> void:
     await start()
@@ -336,6 +363,39 @@ func _bay_taken(route: Dictionary) -> void:
     await seconds(0.5)
     check(rig.at_home(boat),"the boat goes home once its bay is free")
 
+## Each trailer in its own zone; then the van leaves and the trailer goes home.
+func _every_route() -> void:
+    rig.detach()
+    game._teleport(ground(FIELD,0.65),0.0)
+    await quiet()
+    for route: Dictionary in Routes.TRAILER_ROUTES:
+        var id: String = route["id"]
+        var trailer: RigidBody3D = rig.trailers[route["kind"]]
+        rig.park_home(trailer)
+        await ticks(5)
+        game.logbook._cfg.set_value("records","haul/"+id,0.0)
+        await couple(trailer,route["center"],route["yaw"])
+        check(hauls.target()==route["center"] and game.logbook.record("haul/"+id)==0.0,"%s: the haul leads to its zone" % id)
+        await seconds(1.6)
+        check(game.logbook.record("haul/"+id)==3.0,"%s: delivered with 3 stars (%.0f)" % [id,game.logbook.record("haul/"+id)])
+        await seconds(1.4)
+        check(heard_of("Доставлено: %s  ·" % route["title"]).size()==1 and heard_of("Рейс: %s → %s" % [route["title"],route["to"]]).size()==1,"%s: both messages name the cargo (%s)" % [id,said])
+        check(not game.drift.active,"%s: 3 s in the zone do not open the drift kit" % id)
+        rig.detach()
+        game._teleport(ground(FIELD,0.65),0.0)
+        await quiet()
+        check(rig.at_home(trailer) and said.has(route["returned"]) and route["returned"].begins_with(route["title"]),"%s: back on the yard (%s)" % [id,said])
+
+func _wrong_zone() -> void:
+    var other: Dictionary = Routes.TRAILER_ROUTES.filter(func(r: Dictionary) -> bool: return r["id"]=="moto")[0]
+    game.logbook._cfg.set_value("records","haul/boat",0.0)
+    game.logbook._cfg.set_value("records","haul/moto",0.0)
+    await couple(boat,other["center"],other["yaw"])
+    await seconds(3.0)
+    check(in_play() and heard_of("Доставлено").is_empty() and game.logbook.record("haul/boat")==0.0 and game.logbook.record("haul/moto")==0.0,"the boat in the zone of the motorbike is not delivered (%s)" % [said])
+    for id in ["boat","moto"]:
+        game.logbook._cfg.set_value("records","haul/"+id,3.0)
+
 ## The queue is shared: a call that lost its sense goes, and the trials do not drop what the hauls say.
 func _messages() -> void:
     await line_up(boat,rig.Layout.PARKS[BOAT],0.0)
@@ -417,9 +477,9 @@ func _timed_run() -> void:
 
 func _journal() -> void:
     var section: Dictionary = hauls.section()
-    check(section["title"]=="РЕЙСЫ" and section["of"]==15 and section["rows"]==[["Лодка → Каменный брод",3]] and section["stars"]==3,"the section of the logbook (%s)" % [section])
+    check(section["title"]=="РЕЙСЫ" and section["of"]==15 and section["rows"]==[["Мотоцикл → Станция Тихая",3],["Кросскарт → Белый карьер",3],["Лодка → Каменный брод",3],["Спорткар → Дрифт-полигон",3]] and section["stars"]==12,"the section of the logbook (%s)" % [section])
     game.logbook._cfg.set_value("records","haul/boat",16.0)
-    check(hauls.total_stars()==3,"a haul never has more than three stars")
+    check(hauls.total_stars()==12,"a haul never has more than three stars")
     game.logbook._cfg.set_value("records","haul/boat",3.0)
     game._show_map(true,1)
     check(game.journal.sections.map(func(part: Dictionary) -> String: return part["title"])==["ИСПЫТАНИЯ","РЕЙСЫ"],"the page shows both sections")

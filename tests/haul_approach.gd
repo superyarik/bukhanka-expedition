@@ -52,8 +52,11 @@ func set_off(trailer: RigidBody3D, at: Vector2, way: Vector2) -> void:
     game._teleport(ground(at,0.65),yaw+PI)
     Input.action_press("Brakes")
     await ticks(90)
-    var axle: Vector2 = at-way*(rig.LENGTHS[int(trailer.get_meta("kind"))]+rig.hitch_offset().z)
-    trailer.global_transform = Transform3D(Basis(Vector3.UP,yaw),ground(axle,rig.PARK_HEIGHT))
+    var length: float = rig.LENGTHS[int(trailer.get_meta("kind"))]
+    var axle: Vector2 = at-way*(length+rig.hitch_offset().z)
+    # The road climbs, so the drawbar follows the ground too.
+    var climb: float = ground(axle+way*length,0.0).y-ground(axle,0.0).y
+    trailer.global_transform = Transform3D(Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,-atan2(climb,length)),ground(axle,rig.PARK_HEIGHT))
     PhysicsServer3D.body_set_state(trailer.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,trailer.global_transform)
     await ticks(2)
     Input.action_press("trailer_hitch")
@@ -90,11 +93,22 @@ func approach(route: Dictionary, label: String, at: Vector2, way: Vector2) -> vo
     var bend := 0.0
     var arrived := false
     var frames := 0
+    var driven := 0.0
+    var bend_at := at
+    var pitch := 0.0
+    var pitch_at := at
     while frames<TIME*120.0 and not arrived:
         var to_center := center-flat(car.global_position)
         steer_to(center if to_center.length()>6.0 and to_center.dot(center-at)>0.0 else beyond)
+        var before := flat(car.global_position)
         await ticks(1)
         frames += 1
+        driven += before.distance_to(flat(car.global_position))
+        if absf(rig._bend(trailer))>bend:
+            bend_at = flat(car.global_position)
+        if absf(car.global_basis.z.y)>pitch:
+            pitch = absf(car.global_basis.z.y)
+            pitch_at = flat(car.global_position)
         least = minf(least,minf(car.global_basis.y.y,trailer.global_basis.y.y))
         bend = maxf(bend,absf(rig._bend(trailer)))
         arrived = Routes.inside(center,route["yaw"],Routes.ZONE_SIZE-Vector2.ONE*MARGIN*2.0,flat(trailer.global_position))
@@ -103,6 +117,7 @@ func approach(route: Dictionary, label: String, at: Vector2, way: Vector2) -> vo
     await ticks(360)
     release()
     var left: float = game.hauls.care(route["kind"]).integrity
+    print("HARD %s: %.0f m driven, largest bend with the van at %s, slope up to %.0f %% at %s" % [label,driven,bend_at,100.0*pitch/sqrt(1.0-pitch*pitch),pitch_at])
     print("APPROACH %s: %.1f s, axle %.1f m from the centre, van at %s, least up %.2f, bend %.0f°, cargo %.1f %%" % [label,frames/120.0,flat(trailer.global_position).distance_to(center),flat(car.global_position),least,rad_to_deg(bend),left])
     check(arrived and rig.attached==trailer and Routes.inside(center,route["yaw"],Routes.ZONE_SIZE,flat(trailer.global_position)),"%s: the axle stands in the zone" % label)
     check(least>UPRIGHT and bend<rig.REVERSE_STOP_ANGLE,"%s: nothing tips or folds" % label)

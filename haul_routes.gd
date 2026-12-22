@@ -4,8 +4,14 @@ extends RefCounted
 ## a vehicle is expected to drive in.
 const ZONE_SIZE := Vector2(7.0,16.0) # across and along
 const TRAILER_ROUTES: Array = [
+    # The empty western yard, between the road and the rails.
+    {"id":"moto","kind":0,"title":"Мотоцикл","place":"station","to":"Станция Тихая","center":Vector2(200.0,624.0),"yaw":-0.2,"returned":"Мотоцикл вернулся на полигон"},
+    # The floor of the quarry, inside the last bend of the road down.
+    {"id":"kart","kind":1,"title":"Кросскарт","place":"quarry","to":"Белый карьер","center":Vector2(-431.0,432.0),"yaw":2.8,"returned":"Кросскарт вернулся на полигон"},
     # North bank. The road from the north turns to the ford at (468, 110); the zone lies straight ahead there.
-    {"id":"boat","kind":2,"title":"Лодка","place":"ford","to":"Каменный брод","center":Vector2(490.0,90.0),"yaw":2.5,"returned":"Лодка вернулась на полигон"}
+    {"id":"boat","kind":2,"title":"Лодка","place":"ford","to":"Каменный брод","center":Vector2(490.0,90.0),"yaw":2.5,"returned":"Лодка вернулась на полигон"},
+    # South of the drift pad, with the long side along its edge; the way in is from the ring road in the east.
+    {"id":"car","kind":3,"title":"Спорткар","place":"drift","to":"Дрифт-полигон","center":Vector2(328.0,236.0),"yaw":-1.65,"returned":"Спорткар вернулся на полигон"}
 ]
 const EDGE := 0.001 # m, so that the corners themselves are inside
 
