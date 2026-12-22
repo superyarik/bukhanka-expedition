@@ -9,7 +9,7 @@ const STOP_SPEED := 0.3
 const RETURN_DISTANCE := 120.0 # m from the vehicle to a delivered trailer
 const MAX_STARS := 15 # five hauls, three stars each
 const AMBER := Color("#e6bc7e")
-const PAINT := Color("#dd8f2c") # the sun washes it out to amber
+const PAINT := Color("#b87f42") # in the sun it looks #ffd487, like the diamond of the goal on the map
 const PANEL := Color("#303e43")
 const POST := Color("#626966")
 const PAINT_WIDTH := 0.22
@@ -34,7 +34,6 @@ var _touch := false
 var _hauls: Array[TrailerHaul] = []
 var _coupled: TrailerHaul # behind the vehicle now
 var _still := 0.0 # s of standing in the zone
-var _running := false # hauls run in free roam only
 
 func setup(course: Node3D, car: Vehicle, rig: Node, book, notices, touch: bool) -> void:
     self.course = course
@@ -53,9 +52,6 @@ func setup(course: Node3D, car: Vehicle, rig: Node, book, notices, touch: bool) 
 ## Once per physics frame. Outside free roam everything waits as it is; a trailer cannot fly, so a flight changes
 ## nothing for it.
 func step(dt: float, eligible: bool, _airborne: bool) -> void:
-    if _running and not eligible:
-        notices.clear() # other texts belong there
-    _running = eligible
     _couple(_haul_of(rig.attached) if eligible else null)
     if not eligible:
         return
@@ -65,9 +61,10 @@ func step(dt: float, eligible: bool, _airborne: bool) -> void:
     if _coupled!=null and _coupled.state==State.ON_WAY:
         _step_towed(dt,_coupled)
 
-## The game calls this before a recovery moves the vehicle: the cargo pays for it.
+## The game calls this before a recovery moves the vehicle: the cargo pays for it, except in its own bay, where it
+## is whole again as soon as the trailer is uncoupled.
 func rescued() -> void:
-    if not _under_way():
+    if not _under_way() or rig.at_home(_coupled.trailer):
         return
     _coupled.care.penalize(Care.RESCUE)
     notices.hold(notices.MESSAGE_TIME) # the game says something about the recovery itself
@@ -132,7 +129,7 @@ func _couple(haul: TrailerHaul) -> void:
         notices.push(_call(haul))
 
 func _call(haul: TrailerHaul) -> String:
-    return "Рейс: %s → %s  ·  %s — карта" % [haul.route["title"],haul.route["to"],"КАРТА" if _touch else "K"]
+    return "Рейс: %s → %s  ·  %s" % [haul.route["title"],haul.route["to"],"цель — на карте" if _touch else "K — карта"]
 
 func _step_towed(dt: float, haul: TrailerHaul) -> void:
     var trailer := haul.trailer

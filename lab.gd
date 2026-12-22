@@ -733,6 +733,7 @@ func _physics_process(dt: float) -> void:
         _show_map(not full_map or map_page==0,1 if full_map else 0)
     if Input.is_action_just_pressed("new_run"):
         if free_mode:
+            hauls.rescued() # the restart takes the vehicle away from a trailer too
             _open_world()
         else:
             _new_run()
@@ -1170,6 +1171,8 @@ func _step_jobs(dt: float) -> void:
     var eligible := free_mode and not taxi.locked() and not is_instance_valid(taxi.passenger)
     trials.step(dt,mode,eligible,flight.active)
     hauls.step(dt,free_mode,flight.active)
+    if not free_mode:
+        notices.clear() # other texts belong there
     var words := notices.step(dt)
     if not words.is_empty():
         _notify(words)
@@ -1478,7 +1481,7 @@ func _process(dt: float) -> void:
         trailer_button.visible = can_tow and not full_map and not tow_status.is_empty()
         trailer_label.text = "ОТЦЕПИТЬ" if trailer_rig.attached != null else "СЦЕПКА"
     haul_label.text = hauls.hud()
-    haul_label.visible = not haul_label.text.is_empty()
+    haul_label.visible = not haul_label.text.is_empty() and not full_map
     free_map.set_haul(hauls.target())
     expanded_map.set_haul(hauls.target())
     if free_mode:

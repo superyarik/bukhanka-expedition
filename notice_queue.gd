@@ -13,7 +13,10 @@ func push(text: String) -> void:
 func withdraw(text: String) -> void:
     _messages.erase(text)
 
-## Drops all waiting messages; the time after the last one goes on.
+func is_empty() -> bool:
+    return _messages.is_empty()
+
+## Drops all waiting messages, whoever pushed them: only for the owner, the game. The time after the last one goes on.
 func clear() -> void:
     _messages.clear()
 

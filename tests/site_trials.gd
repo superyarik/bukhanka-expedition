@@ -145,8 +145,10 @@ func _queue() -> void:
     trials.cancel()
     check(queue._messages==(["итог"] as Array[String]),"a cancelled attempt takes back its waiting prompt, not a result (%s)" % [queue._messages])
     queue._hold = 1.0
+    trials._say("занос")
     trials.step(1.0/120.0,1,false,false)
-    check(queue._messages.is_empty(),"a timed run, practice or a taxi ride drops the waiting messages (%s)" % [queue._messages])
+    check(queue._messages==(["итог"] as Array[String]),"a timed run, practice or a taxi ride takes back only what the trials said (%s)" % [queue._messages])
+    queue.clear()
     for i in 240:
         trials.slide.step(1.0/120.0,10.0,30.0,true)
     trials.step(1.0/120.0,1,true,true)

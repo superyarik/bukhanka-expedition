@@ -174,12 +174,18 @@ func _zone(route: Dictionary) -> void:
 
 func _delivery(route: Dictionary) -> void:
     await start()
-    var key := "КАРТА — карта" if game.touch_ui else "K — карта"
+    var key := "цель — на карте" if game.touch_ui else "K — карта"
     check(rig.attached==boat and heard=="Рейс: Лодка → Каменный брод  ·  "+key,"coupling in the bay starts the haul (%s)" % [said])
     check(hauls.target()==route["center"],"the target is the centre of the zone")
     check(in_play() and game.haul_label.text.contains("ГРУЗ 100 %") and game.haul_label.text.contains("Каменный брод"),"the line shows the cargo (%s)" % game.haul_label.text)
     var line: Rect2 = game.haul_label.get_global_rect()
     check(line.end.x<game.MENU_BUTTON.position.x and line.position.y>=game.message.position.y+20.0,"the line lies below the messages and left of the menu button (%s)" % line)
+    var seen := []
+    for step in 3: # map, logbook, closed
+        await press("full_map")
+        await ticks(5)
+        seen.append(game.haul_label.visible)
+    check(seen==[false,false,true] and not game.full_map,"the map and the logbook cover the line (%s)" % [seen])
     await deliver_boat(route)
     var away := Vector2(boat.global_position.x,boat.global_position.z).distance_to(route["center"])
     check(away<1.0 and hauls.hud()=="ГРУЗ 100 %%  ·  Каменный брод  %d м" % roundi(away) and game.logbook.record("haul/boat")==0.0,"in the zone, not yet delivered (%s)" % hauls.hud())
@@ -278,6 +284,27 @@ func _recovery(route: Dictionary) -> void:
     game._recover()
     await quiet()
     check(heard_of("пострадал").is_empty() and hauls.care(BOAT).integrity==65.0,"recovery after the delivery costs nothing (%s)" % [said])
+    # The restart key moves the van away from the trailer too.
+    await home()
+    await couple(boat,FIELD,YAW)
+    hauls.care(BOAT).integrity = 80.0
+    await quiet()
+    listen()
+    await press("new_run")
+    check(game.free_mode and rig.attached==null and hauls.care(BOAT).integrity==65.0,"the restart in free roam costs 15 too (%.1f)" % hauls.care(BOAT).integrity)
+    await quiet()
+    check(said==(["Куда поедем?  ·  K открыть карту","Груз пострадал: −15 %"] as Array[String]),"and says so after its own message (%s)" % [said])
+    await press("new_run")
+    await ticks(5)
+    check(hauls.care(BOAT).integrity==65.0,"a restart without the trailer costs nothing")
+    for action in ["reset_car","new_run"]:
+        await home()
+        hauls.care(BOAT).integrity = 80.0
+        await quiet()
+        listen()
+        await press(action)
+        await quiet()
+        check(heard_of("пострадал").is_empty() and rig.attached==null and hauls.care(BOAT).integrity==100.0,"%s with the boat still in its bay: no penalty, no message (%s)" % [action,said])
 
 func _brought_home() -> void:
     await home()
@@ -321,9 +348,16 @@ func _messages() -> void:
     await seconds(1.5)
     check(heard_of("Рейс").is_empty(),"no call to a haul that is already off (%s)" % [said])
     await start()
+    await couple(boat,FIELD,YAW) # away from its bay a recovery costs something
+    await quiet()
+    game.notices.hold(1.0)
+    listen()
+    game.notices.push("Доставлено: проверка")
+    game.trials._say("Занос: проверка")
     var shark := Node3D.new()
     game.taxi.passenger = shark # a passenger on board: the trials pause, the haul does not
-    await ticks(5)
+    await seconds(4.0)
+    check(said==(["Доставлено: проверка"] as Array[String]),"boarding takes back what the trials say, not a delivery (%s)" % [said])
     game.notices.hold(1.0)
     listen()
     hauls.rescued()
