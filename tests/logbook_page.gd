@@ -120,7 +120,7 @@ func _game() -> void:
     check(game.map_popup.visible and game.full_map and game.journal.visible and not game.expanded_map.visible,"second press opens the logbook")
     check(game.map_title.text=="БОРТЖУРНАЛ","the logbook has its title")
     check(game.map_legend.text==("КАРТА ещё раз — закрыть" if game.touch_ui else "K — закрыть"),"the logbook legend says how to close")
-    check(game.journal.sections.size()==1 and game.journal.sections[0]["title"]=="ИСПЫТАНИЯ","the page has the section of the trials")
+    check(game.journal.sections.any(func(part: Dictionary) -> bool: return part["title"]=="ИСПЫТАНИЯ"),"the page has the section of the trials")
     phone_page("logbook")
     var before: int = drawn[0]
     await ticks(10)

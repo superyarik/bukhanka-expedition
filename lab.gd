@@ -25,6 +25,7 @@ const MobileQuality = preload("res://mobile_quality.gd")
 const Logbook = preload("res://logbook.gd")
 const LogbookPage = preload("res://logbook_page.gd")
 const SiteTrials = preload("res://site_trials.gd")
+const NoticeQueue = preload("res://notice_queue.gd")
 const SHARK_PATH := "res://art/plush_shark.glb"
 const BODY_PATH := "res://art/bukhanka_body.glb"
 const WHEEL_PATH := "res://art/bukhanka_wheel.glb"
@@ -177,6 +178,7 @@ var map_title: Label
 var map_legend: Label
 var journal: Control
 var trials: SiteTrials
+var notices := NoticeQueue.new() # messages of the trials that wait for their turn
 var free_map: Control
 var expanded_map: Control
 var last_safe := Vector3.ZERO
@@ -340,7 +342,7 @@ func _ready() -> void:
     trials = SiteTrials.new()
     trials.name = "SiteTrials"
     add_child(trials)
-    trials.setup(logbook,car,drift,trailer_rig,cardboard_town)
+    trials.setup(logbook,notices,car,drift,trailer_rig,cardboard_town)
     _open_world()
     if MobileQuality.wanted():
         # Deferred so props that modules add with call_deferred are covered too.
@@ -1147,7 +1149,10 @@ func _show_map(open: bool, page := 0) -> void:
     var again := "КАРТА ещё раз — " if touch_ui else "K — "
     map_legend.text = again+("закрыть" if map_page==1 else "журнал   ·   Голубой квадрат — такси   ·   Янтарный — цель")
     if map_page==1:
-        _refresh_journal([trials.section()])
+        _refresh_journal(_journal_sections())
+
+func _journal_sections() -> Array:
+    return [trials.section()]
 
 func _refresh_journal(sections: Array) -> void:
     journal.refresh(logbook,course.exploration_places(),sections)
@@ -1155,12 +1160,13 @@ func _refresh_journal(sections: Array) -> void:
 ## Optional trials at the sites: free roam only, never with a passenger.
 func _step_trials(dt: float) -> void:
     var eligible := free_mode and not taxi.locked() and not is_instance_valid(taxi.passenger)
-    var words := trials.step(dt,mode,eligible,flight.active)
+    trials.step(dt,mode,eligible,flight.active)
+    var words := notices.step(dt)
     if not words.is_empty():
         _notify(words)
     if trials.improved:
         trials.improved = false
-        journal.sections = [trials.section()]
+        journal.sections = _journal_sections()
         _play_signal("gate")
 
 ## Test isolation: tests start with --script and must not write the player's logbook.

@@ -50,7 +50,7 @@ func release() -> void:
 
 ## Waits until the next message can come out at once.
 func quiet() -> void:
-    await ticks(roundi(game.trials.MESSAGE_TIME*120.0)+5)
+    await ticks(roundi(game.notices.MESSAGE_TIME*120.0)+5)
 
 func press(action: String) -> void:
     Input.action_press(action)
@@ -126,53 +126,56 @@ func _probe() -> void:
     print("SITE TRIALS failures=",failures)
     quit(int(failures!=0))
 
-## The queue alone: a coordinator outside the game. In the air it reads nothing from the car.
+## A coordinator outside the game with its own queue. In the air it reads nothing from the car.
 func _queue() -> void:
-    var queue: Node = load("res://site_trials.gd").new()
-    queue.town = game.cardboard_town
+    var trials: Node = load("res://site_trials.gd").new()
+    var queue: RefCounted = load("res://notice_queue.gd").new()
+    trials.town = game.cardboard_town
+    trials.notices = queue
     queue._messages.append_array(["первое","второе"])
     var out := []
     for i in 720:
-        var words: String = queue.step(1.0/120.0,1,true,true)
+        trials.step(1.0/120.0,1,true,true)
+        var words: String = queue.step(1.0/120.0)
         if not words.is_empty():
             out.append([i,words])
     check(out.size()==2 and out[0]==[0,"первое"] and out[1][1]=="второе" and absi(out[1][0]-300)<=1,"two messages of one frame come out 2.5 s apart, in order (%s)" % [out])
-    queue._clay_prompt = "старт"
+    trials._clay_prompt = "старт"
     queue._messages.append_array(["итог","старт"])
-    queue.cancel()
+    trials.cancel()
     check(queue._messages==(["итог"] as Array[String]),"a cancelled attempt takes back its waiting prompt, not a result (%s)" % [queue._messages])
     queue._hold = 1.0
-    queue.step(1.0/120.0,1,false,false)
+    trials.step(1.0/120.0,1,false,false)
     check(queue._messages.is_empty(),"a timed run, practice or a taxi ride drops the waiting messages (%s)" % [queue._messages])
     for i in 240:
-        queue.slide.step(1.0/120.0,10.0,30.0,true)
-    queue.step(1.0/120.0,1,true,true)
-    check(not queue.slide.sliding and queue.slide.current==0.0 and queue._messages.is_empty(),"a take-off ends a slide without a result")
-    queue.free()
+        trials.slide.step(1.0/120.0,10.0,30.0,true)
+    trials.step(1.0/120.0,1,true,true)
+    check(not trials.slide.sliding and trials.slide.current==0.0 and queue._messages.is_empty(),"a take-off ends a slide without a result")
+    trials.free()
 
 ## The call to start waits behind an earlier message; the climb begins before its turn comes.
 func _late_prompt() -> void:
     game.set_mode(2,false)
     await quiet()
-    game.trials._hold = 60.0
+    game.notices._hold = 60.0
     await park()
     # The drop after `_teleport` counts as a start; the trial arms again 2 s later.
     Input.action_press("Brakes")
     await ticks(360)
     release()
-    check(game.trials._messages==(["Глина · старт с места в 4L · газ!"] as Array[String]),"the prompt waits for its turn (%s)" % [game.trials._messages])
+    check(game.notices._messages==(["Глина · старт с места в 4L · газ!"] as Array[String]),"the prompt waits for its turn (%s)" % [game.notices._messages])
     await climb(13.0,540.0)
-    game.trials._hold = 0.0
+    game.notices._hold = 0.0
     await ticks(5)
-    check(said.is_empty() and game.trials._messages.is_empty(),"no call to start in the middle of the climb (%s)" % [said])
+    check(said.is_empty() and game.notices._messages.is_empty(),"no call to start in the middle of the climb (%s)" % [said])
     # The same prompt, but the van creeps backwards out of the start.
     await quiet()
-    game.trials._hold = 60.0
+    game.notices._hold = 60.0
     await park()
     Input.action_press("Brakes")
     await ticks(360)
     release()
-    var waiting: int = game.trials._messages.size()
+    var waiting: int = game.notices._messages.size()
     var armed := true
     for i in 1800:
         if car.position.z<528.9:
@@ -180,9 +183,9 @@ func _late_prompt() -> void:
         armed = armed and (game.trials.clay.armed() or car.position.z<529.1)
         car.linear_velocity = car.global_basis.z*0.6
         await ticks(1)
-    game.trials._hold = 0.0
+    game.notices._hold = 0.0
     await ticks(5)
-    check(waiting==1 and armed and car.position.z<529.0 and said.is_empty() and game.trials._messages.is_empty(),"no call to start after the van crept away (z %.1f, armed %s, %s)" % [car.position.z,armed,said])
+    check(waiting==1 and armed and car.position.z<529.0 and said.is_empty() and game.notices._messages.is_empty(),"no call to start after the van crept away (z %.1f, armed %s, %s)" % [car.position.z,armed,said])
 
 func _records() -> void:
     game.set_mode(2,false)
@@ -699,8 +702,8 @@ func ripe_results() -> Array[String]:
     var book: RefCounted = game.logbook
     if book._cfg.has_section("records"):
         book._cfg.erase_section("records")
-    trials._messages.clear()
-    trials._hold = 60.0
+    game.notices._messages.clear()
+    game.notices._hold = 60.0
     place(Vector2(ClayClimb.X,571.0),PI)
     trials.clay._state = ClayTrial.State.CLIMBING
     trials.clay._mode = 2
@@ -725,9 +728,9 @@ func ripe_results() -> Array[String]:
     trials.bay._still = trials.bay.HOLD
     await ticks(1)
     rig.detach()
-    var out: Array[String] = trials._messages.duplicate()
-    trials._messages.clear()
-    trials._hold = 0.0
+    var out: Array[String] = game.notices._messages.duplicate()
+    game.notices._messages.clear()
+    game.notices._hold = 0.0
     return out
 
 ## Of the four, only the streak is written: it was driven before the mode changed, and is saved without a message.
@@ -796,7 +799,7 @@ func _restart() -> void:
 
 func _journal() -> void:
     game._show_map(true,1)
-    check(game.journal.sections.size()==1 and game.journal.sections[0]["title"]=="ИСПЫТАНИЯ","the logbook page gets the section")
+    check(game.journal.sections.any(func(part: Dictionary) -> bool: return part["title"]=="ИСПЫТАНИЯ"),"the logbook page gets the section")
     game._show_map(false)
     for mode in 4:
         game.logbook.submit("clay/%d" % mode,32.0)

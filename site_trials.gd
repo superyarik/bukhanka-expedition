@@ -1,6 +1,7 @@
 extends Node
 ## Optional trials at the sites. Each trial is a small object without a scene; this node feeds them with
-## the state of the game, keeps their records in the logbook and words the messages. It only observes.
+## the state of the game, keeps their records in the logbook and words the messages, which leave through the
+## queue of the game. It only observes.
 const ClayTrial = preload("res://clay_trial.gd")
 const DriftScore = preload("res://drift_score.gd")
 const BayTrial = preload("res://bay_trial.gd")
@@ -9,10 +10,10 @@ const TrailerLayout = preload("res://trailer_layout.gd")
 const MODE_NAMES: Array[String] = ["2H","4H","4L","4L+БЛОК"]
 const MODE_SHORT: Array[String] = ["2H","4H","4L","БЛОК"] # for the narrow row of the logbook
 const MAX_STARS := 12
-const MESSAGE_TIME := 2.5 # s before the next message may replace the last one
 
 var improved := false # a new record; the game reads and clears it
 var book
+var notices # notice_queue.gd, shared with the hauls
 var car: Vehicle
 var drift: Node
 var rig: Node
@@ -21,26 +22,24 @@ var clay := ClayTrial.new()
 var slide := DriftScore.new()
 var bay := BayTrial.new()
 var streak := CardboardStreak.new()
-var _messages: Array[String] = [] # wait here: the game shows one message at a time, a new one replaces it
-var _hold := 0.0 # s until the next message may leave
 var _bay_problem := BayTrial.Problem.NONE
 var _bay_yaw := 0.0 # degrees
 var _clay_prompt := "" # the last call to start; pointless once the van has left the start
 
-func setup(book, car: Vehicle, drift: Node, rig: Node, town: Node) -> void:
+func setup(book, notices, car: Vehicle, drift: Node, rig: Node, town: Node) -> void:
     self.book = book
+    self.notices = notices
     self.car = car
     self.drift = drift
     self.rig = rig
     self.town = town
 
-## Once per physics frame. Returns a message to show, or "". A take-off ends all attempts, only
-## the streak in the town gives its result. Outside free roam it is saved silently, and the waiting messages
-## go, because other texts belong there.
-func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
+## Once per physics frame. A take-off ends all attempts, only the streak in the town gives its result.
+## Outside free roam it is saved silently, and the waiting messages go, because other texts belong there.
+func step(dt: float, mode: int, eligible: bool, airborne: bool) -> void:
     if not eligible:
         cancel()
-        _messages.clear()
+        notices.clear()
     elif airborne:
         _cancel_driving()
     else:
@@ -48,11 +47,6 @@ func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
         _step_drift(dt)
         _step_bay(dt)
     _step_streak(dt,eligible and not airborne,airborne)
-    _hold = maxf(_hold-dt,0.0)
-    if _messages.is_empty() or _hold>0.0:
-        return ""
-    _hold = MESSAGE_TIME
-    return _messages.pop_front()
 
 ## Ends all attempts without a message; a streak in the town is saved. Results that wait in the queue stay.
 func cancel() -> void:
@@ -116,7 +110,7 @@ func _new_stars(before: int, now: int) -> String:
 
 func _cancel_clay() -> void:
     clay.cancel()
-    _messages.erase(_clay_prompt)
+    notices.withdraw(_clay_prompt)
 
 ## Only the ordinary van: the 8x8 has no transfer case.
 func _step_clay(dt: float, mode: int) -> void:
@@ -125,17 +119,17 @@ func _step_clay(dt: float, mode: int) -> void:
         return
     var event := clay.step(dt,car.global_position,car.linear_velocity.length(),-car.global_basis.z.z,mode)
     if not clay.armed():
-        _messages.erase(_clay_prompt)
+        notices.withdraw(_clay_prompt)
     match event.get("event",""):
         "armed":
             _clay_prompt = "Глина · старт с места в %s · газ!" % MODE_NAMES[mode]
-            _messages.append(_clay_prompt)
+            notices.push(_clay_prompt)
         "done":
             var metres := floorf(event["metres"]) # as shown
             var reached: String = "вершина!" if event["top"] else "%d м" % metres
             var stars := _clay_stars()
             var better := _submit("clay/%d" % event["mode"],metres)
-            _messages.append("Глина · %s: %s%s%s" % [MODE_NAMES[event["mode"]],reached,"  ·  лучший результат" if better else "",_new_stars(stars,_clay_stars())])
+            notices.push("Глина · %s: %s%s%s" % [MODE_NAMES[event["mode"]],reached,"  ·  лучший результат" if better else "",_new_stars(stars,_clay_stars())])
 
 func _clay_metres() -> Array:
     return range(MODE_NAMES.size()).map(func(mode: int) -> float: return book.record("clay/%d" % mode))
@@ -159,7 +153,7 @@ func _step_drift(dt: float) -> void:
         return
     var stars := _drift_stars()
     _submit("drift/best",points)
-    _messages.append("Занос: %d  ·  рекорд %d%s" % [points,book.record("drift/best"),_new_stars(stars,_drift_stars())])
+    notices.push("Занос: %d  ·  рекорд %d%s" % [points,book.record("drift/best"),_new_stars(stars,_drift_stars())])
 
 func _drift_stars() -> int:
     return DriftScore.stars(book.record("drift/best"))
@@ -187,7 +181,7 @@ func _step_bay(dt: float) -> void:
     if event.is_empty():
         return
     _submit("bay/%d" % kind,event["stars"])
-    _messages.append("%s в боксе  ·  звёзд: %d из 3%s" % [rig.title(trailer),event["stars"],"  ·  конус задет" if event["cone"] else ""])
+    notices.push("%s в боксе  ·  звёзд: %d из 3%s" % [rig.title(trailer),event["stars"],"  ·  конус задет" if event["cone"] else ""])
 
 ## From the axis of the nearest cone of the bays to the vehicle or the trailer.
 func _cone_gap(kind: int, axle: Vector2, drawbar: Vector2) -> float:
@@ -223,13 +217,13 @@ func _step_streak(dt: float, counting: bool, airborne: bool) -> void:
     if houses==0:
         return
     if airborne:
-        _hold = maxf(_hold,MESSAGE_TIME) # the game has just said something about the take-off
+        notices.hold(notices.MESSAGE_TIME) # the game has just said something about the take-off
     var stars := _streak_stars()
     _submit("cardboard/streak",houses)
     var words := "Картон: %d подряд  ·  рекорд %d%s" % [houses,book.record("cardboard/streak"),_new_stars(stars,_streak_stars())]
     if houses<town.HOUSES and town.houses_broken()>0:
         words += "  ·  отъедь, и городок соберётся заново"
-    _messages.append(words)
+    notices.push(words)
 
 func _streak_stars() -> int:
     return CardboardStreak.stars(int(book.record("cardboard/streak")))
