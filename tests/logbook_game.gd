@@ -67,7 +67,7 @@ func _probe() -> void:
     teleport(468.0,65.0)
     await ticks(40)
     check(game.logbook.places.has("ford"),"the ford is entered in the logbook")
-    check(game.message.text=="Найдено: Каменный брод  ·  Держись вех и включи пониженную  ·  1 / 13","the message counts the places (%s)" % game.message.text)
+    check(game.message.text=="Найдено 1 / 13: Каменный брод  ·  Держись вех и включи пониженную","the message counts the places (%s)" % game.message.text)
     check(saved().places.has("ford"),"the ford is on disk at once")
 
     game.free()
@@ -187,6 +187,22 @@ func _probe() -> void:
     check(game.message.text=="Все 13 мест найдены!","the last place is celebrated (%s)" % game.message.text)
     check(game.map_discovery.text=="Места  13 / 13" and saved().places.size()==13,"all places are on the map and on disk")
 
+    # The warnings of the logbook printed here are expected.
+    game.logbook.path = "user://no-such-dir/logbook.cfg"
+    game.logbook.add("taxi",1.0)
+    game.logbook.flush()
+    await ticks(3)
+    check(game.logbook.save_failed and game.message.text=="Бортжурнал не сохраняется: проверь свободное место","a failed save is reported (%s)" % game.message.text)
+    game.message.text = ""
+    game.logbook.path = PATH
+    game.logbook.flush()
+    await ticks(3)
+    game.logbook.path = "user://no-such-dir/logbook.cfg"
+    game.logbook.add("taxi",1.0)
+    game.logbook.flush()
+    await ticks(3)
+    check(game.logbook.save_failed and game.message.text=="","the failure is reported once per session (%s)" % game.message.text)
+    game.logbook.path = PATH
     check(player_file()==own,"the player's logbook is not touched")
 
     print("LOGBOOK GAME failures=",failures)

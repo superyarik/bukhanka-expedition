@@ -152,3 +152,15 @@ func _game() -> void:
     game.finish_panel.hide()
     await press("full_map")
     check(game.expanded_map.visible and not game.journal.visible and game.map_title.text=="КАРТА МЕСТНОСТИ","after the finish the key opens the map again")
+
+    game._show_map(false)
+    game._open_world()
+    game.discovery_cooldown = 0.0
+    game._teleport(Vector3(240.0,game.course.sample(240.0,-198.0)+0.7,-198.0),PI)
+    await ticks(40)
+    check(game.logbook.places.has("mud_wash") and game.message.visible and game.message.text.begins_with("Найдено 1 / 13: Грязевая яма и автомойка  ·  "),"the message starts with the count (%s)" % game.message.text)
+    var words: Rect2 = game.message.get_global_rect()
+    if game.touch_ui:
+        check(words.end.x<=794.0 and game.message.text_overrun_behavior==TextServer.OVERRUN_TRIM_ELLIPSIS,"the message ends left of the menu button (%.0f)" % words.end.x)
+    else:
+        check(game.message.text_overrun_behavior==TextServer.OVERRUN_NO_TRIMMING,"the message is not cut on the desktop")

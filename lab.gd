@@ -166,6 +166,7 @@ var logged_events := {"taxi":0,"washes":0,"houses":0}
 ## Seconds between two writes of the odometer.
 const LOGBOOK_PERIOD := 20.0
 var logbook_timer := 0.0
+var save_failure_told := false
 var discovery_cooldown := 0.0
 var map_discovery: Label
 var map_popup: Panel
@@ -708,6 +709,7 @@ func _physics_process(dt: float) -> void:
             _open_world()
         return
     if Input.is_action_just_pressed("full_map"):
+        # closed → map → logbook → closed
         _show_map(not full_map or map_page==0,1 if full_map else 0)
     if Input.is_action_just_pressed("new_run"):
         if free_mode:
@@ -1115,7 +1117,7 @@ func _discover(dt: float) -> void:
             logbook.mark_place(id)
             var total: int = course.exploration_places().size()
             map_discovery.text = _places_text()
-            _notify("Все %d мест найдены!" % total if found_places.size()==total else "Найдено: %s  ·  %s  ·  %d / %d" % [site["name"],site["hint"],found_places.size(),total])
+            _notify("Все %d мест найдены!" % total if found_places.size()==total else "Найдено %d / %d: %s  ·  %s" % [found_places.size(),total,site["name"],site["hint"]])
             _play_signal("gate")
             break
 
@@ -1151,6 +1153,9 @@ func _keep_logbook(dt: float) -> void:
     if logbook_timer>=LOGBOOK_PERIOD:
         logbook_timer = 0.0
         logbook.flush()
+    if logbook.save_failed and not save_failure_told:
+        save_failure_told = true
+        _notify("Бортжурнал не сохраняется: проверь свободное место")
 
 ## Speed times time, so a teleport adds nothing.
 func _log_distance(dt: float) -> void:
@@ -1171,13 +1176,16 @@ func _log_distance(dt: float) -> void:
 
 ## Rides, washes and smashed cardboard are saved at once.
 func _log_events() -> void:
-    var totals := {"taxi":taxi.rides,"washes":local_wash.completed,"houses":cardboard_town.broken_total}
-    for stat: String in totals:
-        var gained: int = totals[stat]-logged_events[stat]
-        if gained>0:
-            logged_events[stat] = totals[stat]
-            logbook.add(stat,gained)
-            logbook.flush()
+    _log_event("taxi",taxi.rides)
+    _log_event("washes",local_wash.completed)
+    _log_event("houses",cardboard_town.broken_total)
+
+func _log_event(stat: String, total: int) -> void:
+    var gained: int = total-logged_events[stat]
+    if gained>0:
+        logged_events[stat] = total
+        logbook.add(stat,gained)
+        logbook.flush()
 
 func _ford_drag() -> void:
     var p := car.global_position
@@ -1812,6 +1820,9 @@ func _make_ui() -> void:
     free_map.setup(world_bounds,_course_paths(),_course_places(),route_line,false)
     free_map.discovered = found_places
     message = _label("",Vector2(26,91),16)
+    if touch_ui: # long texts end left of MENU_BUTTON
+        message.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+        message.size.x = MENU_BUTTON.position.x-8.0-message.position.x
     canvas.add_child(message)
     var help := _label("W / ↑ вперёд   ·   S / ↓ назад   ·   Space тормоз   ·   Ctrl ручник   ·   G КПП   ·   Z / X передачи   ·   E режим   ·   K карта   ·   M раздатка   ·   I помощь",Vector2(20,501),13)
     if not touch_ui:
