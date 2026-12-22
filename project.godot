@@ -1,7 +1,7 @@
 config_version=5
 [application]
 config/name="Буханка: Лесная экспедиция"
-config/version="0.30.1"
+config/version="0.31.0"
 config/icon="res://icon.svg"
 run/main_scene="res://lab.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
