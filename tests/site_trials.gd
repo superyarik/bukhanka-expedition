@@ -1,12 +1,14 @@
 extends SceneTree
-## Site trials in the game: clay climb attempts, records in the logbook, and the cases that must not count.
+## Site trials in the game: clay climb attempts, drift scores, records in the logbook, and the cases that
+## must not count.
 const ClayClimb = preload("res://clay_climb.gd")
+const DriftScore = preload("res://drift_score.gd")
 const PATH := "user://logbook-test.cfg"
 const START_Z := 535.0
 var game: Node3D
 var car: Vehicle
 var failures := 0
-var said: Array[String] = [] # clay messages since the last `listen()`
+var said: Array[String] = [] # messages of the trials since the last `listen()`
 var heard := ""
 
 func _initialize() -> void:
@@ -28,7 +30,7 @@ func listen() -> void:
 func _listen_now() -> void:
     if game.message.text!=heard:
         heard = game.message.text
-        if heard.begins_with("Глина"):
+        if heard.begins_with("Глина") or heard.begins_with("Занос"):
             said.append(heard)
 
 func metres(mode: int) -> float:
@@ -98,6 +100,8 @@ func _probe() -> void:
     await _stroll()
     await _interrupted()
     await _not_eligible()
+    await _drift()
+    await _two_results()
     _journal()
     print("SITE TRIALS failures=",failures)
     quit(int(failures!=0))
@@ -212,14 +216,78 @@ func _arms_at_start() -> bool:
         await ticks(1)
     return not said.is_empty()
 
+## The driver of tests/easy_drift.gd: full gas and one steering key, here for 9 s. Returns the most points
+## that one slide had; the hint line of that time goes to `hints`.
+func arc(at: Vector2, entry_speed: float, hints: Array[String]) -> float:
+    release()
+    await quiet()
+    game._teleport(Vector3(at.x,game.course.sample(at.x,at.y)+0.62,at.y),PI)
+    await ticks(120)
+    listen()
+    car.linear_velocity = Vector3(0,0,entry_speed)
+    Input.action_press("Throttle")
+    Input.action_press("Steer Left")
+    var most := 0.0
+    for i in 9*120:
+        await ticks(1)
+        most = maxf(most,game.trials.slide.current)
+        if game.trials.slide.sliding:
+            hints.append(game.trials.hud())
+    release()
+    await ticks(180)
+    print("ARC mode ",game.mode," entry ",entry_speed," points ",most," at ",car.position," said ",said)
+    return most
+
+func _drift() -> void:
+    const PAD := Vector2(290.0,170.0)
+    var book: RefCounted = game.logbook
+    var hints: Array[String] = []
+    var easy := await arc(PAD,8.0,hints)
+    check(book.record("drift/best")>=DriftScore.STARS[0],"a simple slide earns a star (%.0f)" % book.record("drift/best"))
+    check(not hints.is_empty() and hints.all(func(words: String) -> bool: return words.begins_with("ЗАНОС  ")),"the hint line shows the points (%s)" % [hints.slice(-1)])
+    check(said.size()==1 and said[0]=="Занос: %d  ·  рекорд %d  ·  звёзд: %d из 3" % [int(easy),int(easy),DriftScore.stars(easy)],"the result is announced (%s)" % [said])
+    check(game.trials.hud()=="" and not game.trials.improved,"the hint is gone, the game took the mark of the record")
+    var fast := await arc(PAD,14.0,hints)
+    print("CALIBRATION S_easy ",easy," S_fast ",fast)
+    check(DriftScore.stars(maxf(easy,fast))==3,"three stars are in reach (%.0f, %.0f)" % [easy,fast])
+    check(hints.any(func(words: String) -> bool: return words.ends_with("  ·  выровняй машину")),"after 8 s the hint asks to straighten")
+    var best: float = book.record("drift/best")
+    check(best==floorf(maxf(easy,fast)),"the logbook keeps the best slide (%.0f)" % best)
+    book._cfg.set_value("records","drift/best",1.0)
+    hints.clear()
+    var road: Vector3 = game.course.point_at(0.0)
+    var outside := await arc(Vector2(road.x,road.z),14.0,hints)
+    check(outside==0.0 and hints.is_empty() and said.is_empty() and book.record("drift/best")==1.0,"the same on the road by the cordon gives nothing (%.0f)" % outside)
+    book._cfg.set_value("records","drift/best",best)
+
+## A slide that ends while the clay climb ends: both results are shown for their time.
+func _two_results() -> void:
+    game.set_mode(2,false)
+    await park()
+    await climb(13.0,569.0)
+    listen()
+    for i in 240:
+        game.trials.slide.step(1.0/120.0,10.0,30.0,true)
+    var at: Array[int] = []
+    for i in 600:
+        await ticks(1)
+        if said.size()>at.size():
+            at.append(i)
+    check(said.size()==2 and said[0].begins_with("Глина · 4L: вершина!") and said[1].begins_with("Занос: 200"),"both results come out in order (%s)" % [said])
+    check(at.size()==2 and absi(at[1]-at[0]-300)<=2,"the second one waits 2.5 s (%s frames)" % [at])
+
 func _journal() -> void:
     game._show_map(true,1)
     check(game.journal.sections.size()==1 and game.journal.sections[0]["title"]=="ИСПЫТАНИЯ","the logbook page gets the section")
     game._show_map(false)
     for mode in 4:
         game.logbook.submit("clay/%d" % mode,32.0)
-    var row: Array = game.trials.section()["rows"][0]
+    var rows: Array = game.trials.section()["rows"]
+    var row: Array = rows[0]
     check(row==["Глина, м  ·  2H 32  ·  4H 32  ·  4L 32  ·  БЛОК 32",3],"four tops give three stars (%s)" % [row])
+    check(rows[1]==["Дрифт  ·  лучший занос %d" % game.logbook.record("drift/best"),3],"the drift row (%s)" % [rows[1]])
+    check(game.trials.total_stars()==6,"the total sums the rows (%d)" % game.trials.total_stars())
+    game.logbook.submit("drift/best",888888.0)
     for line: Array in game.trials.section()["rows"]:
         var free: float = game.journal.row_width(game.journal.size.x,line[1])
         var width := ThemeDB.fallback_font.get_string_size(line[0],HORIZONTAL_ALIGNMENT_LEFT,-1,game.journal.MIN_FONT).x
