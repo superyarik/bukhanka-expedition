@@ -12,6 +12,7 @@ const GO_SPEED := 0.8
 const STALL_SPEED := 0.4
 const STALL_TIME := 2.0
 const EXIT_Z := 529.0
+const MIN_METRES := 1.0 # a shorter attempt ends without a result
 const UPHILL := 0.7 # smallest `heading_z` of a van that faces the climb
 
 enum State {IDLE,ARMED,CLIMBING}
@@ -25,7 +26,7 @@ var _still := 0.0
 func step(dt: float, pos: Vector3, speed: float, heading_z: float, mode: int) -> Dictionary:
     match _state:
         State.IDLE:
-            if _at_start(pos) and speed<ARM_SPEED and heading_z>UPHILL:
+            if _at_start(pos) and not _out_of_ruts(pos) and speed<ARM_SPEED and heading_z>UPHILL:
                 _state = State.ARMED
                 return {"event":"armed"}
         State.ARMED:
@@ -60,6 +61,8 @@ func _climb(dt: float, pos: Vector3, speed: float, mode: int) -> Dictionary:
     if not top and _still<=STALL_TIME and not _out_of_ruts(pos):
         return {}
     _state = State.IDLE
+    if _farthest<MIN_METRES:
+        return {}
     return {"event":"done","mode":_mode,"metres":_farthest,"top":top}
 
 func _at_start(pos: Vector3) -> bool:

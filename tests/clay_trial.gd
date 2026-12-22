@@ -64,6 +64,11 @@ func _arming() -> void:
     fresh(535.0)
     stand(3.0,-1.0)
     check(events.is_empty(),"facing downhill does not arm (%s)" % [events])
+    for side: float in [-1.5,1.5]:
+        fresh(535.0)
+        at.x += side
+        stand(3.0)
+        check(events.is_empty(),"standing %.1f m off the axis does not arm (%s)" % [side,events])
 
 func _finishes() -> void:
     arm()
@@ -121,6 +126,18 @@ func _no_attempt() -> void:
     stand(0.5)
     drive_to(571.0)
     check(events.size()==2 and events[1].get("top")==true,"the next stop at the start arms again (%s)" % [events])
+
+    arm()
+    drive_to(528.0)
+    check(events.is_empty(),"backing out of the start is silent (%s)" % [events])
+    arm()
+    drive_to(538.9)
+    stand(2.1)
+    check(events.is_empty(),"a stop before 1 m is silent (%s)" % [events])
+    arm()
+    drive_to(539.1)
+    stand(2.1)
+    check(only_event().get("event")=="done","a stop after 1 m is a result (%s)" % [events])
 
 func _stars() -> void:
     for sample: Array in [[[0,0,0,0],0],[[14,0,0,0],1],[[14,0,32,0],2],[[14,22,32,32],3],[[14,22,20,5],1]]:

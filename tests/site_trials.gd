@@ -87,7 +87,7 @@ func _probe() -> void:
         quit(1)
         return
     check(game.trials.section()["of"]==12 and game.trials.total_stars()==0,"a new logbook has 0 of 12 stars")
-    check(game.trials.section()["rows"][0]==["Глина  ·  2H —  ·  4H —  ·  4L —  ·  БЛОК —",0],"the row of a new logbook (%s)" % [game.trials.section()["rows"]])
+    check(game.trials.section()["rows"][0]==["Глина, м  ·  2H —  ·  4H —  ·  4L —  ·  БЛОК —",0],"the row of a new logbook (%s)" % [game.trials.section()["rows"]])
     await _records()
     await _stroll()
     await _interrupted()
@@ -192,5 +192,12 @@ func _arms_at_start() -> bool:
 func _journal() -> void:
     game._show_map(true,1)
     check(game.journal.sections.size()==1 and game.journal.sections[0]["title"]=="ИСПЫТАНИЯ","the logbook page gets the section")
-    print("ROW ",game.journal.sections[0]["rows"])
     game._show_map(false)
+    for mode in 4:
+        game.logbook.submit("clay/%d" % mode,32.0)
+    var row: Array = game.trials.section()["rows"][0]
+    check(row==["Глина, м  ·  2H 32  ·  4H 32  ·  4L 32  ·  БЛОК 32",3],"four tops give three stars (%s)" % [row])
+    # The page's own layout: right column, less the margins and the stars; 10 is its smallest font.
+    var free: float = game.journal.size.x-12.0-(game.journal.SPLIT+10.0)-44.0
+    var width := ThemeDB.fallback_font.get_string_size(row[0],HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
+    check(width<=free,"the longest clay row fits the page (%.0f of %.0f px)" % [width,free])

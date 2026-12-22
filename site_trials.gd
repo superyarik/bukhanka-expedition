@@ -71,13 +71,8 @@ func _clay_stars() -> int:
     return ClayTrial.stars(_clay_metres())
 
 func _clay_row() -> String:
-    var words: Array[String] = ["Глина"]
+    var words: Array[String] = ["Глина, м"]
     var metres := _clay_metres()
     for mode in metres.size():
-        var reached := "—"
-        if metres[mode]>=ClayTrial.LENGTH:
-            reached = "вершина"
-        elif metres[mode]>0.0:
-            reached = "%d м" % metres[mode]
-        words.append(MODE_SHORT[mode]+" "+reached)
+        words.append(MODE_SHORT[mode]+" "+("%d" % metres[mode] if metres[mode]>0.0 else "—"))
     return "  ·  ".join(words)
