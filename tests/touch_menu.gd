@@ -2,7 +2,7 @@ extends SceneTree
 ## Phone UI: five translucent driving buttons stay on screen, the rest hides behind the ☰ button.
 var game: Node3D
 var fails := 0
-const MENU := ["mode","overview","switch_mode","reset_car","full_map","toggle_night","toggle_winter","toggle_taxi","toggle_lights","toggle_fog","toggle_tilt","toggle_transmission","toggle_flight"]
+const MENU := ["mode","overview","switch_mode","reset_car","full_map","toggle_night","toggle_winter","toggle_taxi","toggle_lights","toggle_fog","toggle_tilt","cycle_assist","toggle_transmission","toggle_flight"]
 const MAIN := ["Steer Left","Steer Right","touch_throttle","touch_brakes","touch_reverse"]
 
 func _initialize() -> void:
@@ -95,7 +95,7 @@ func _probe() -> void:
     touch(0,light_spot,false)
     await press("touch_menu")
     check(game.touch_menu_open,"touch_menu opens the menu")
-    for a in ["mode","overview","switch_mode","reset_car","full_map","toggle_night","toggle_winter","toggle_lights","toggle_fog","toggle_transmission"]:
+    for a in ["mode","overview","switch_mode","reset_car","full_map","toggle_night","toggle_winter","toggle_lights","toggle_fog","cycle_assist","toggle_transmission"]:
         check(shown(a),a+" is shown with the menu open")
     touch(0,light_spot,true)
     check(not game.camera_touches.has(0),"menu open: a touch on the light button does not start a swipe")

@@ -120,6 +120,11 @@ var flight_button_label: Label
 var flight_cut_button: TouchScreenButton
 var tilt_button: TouchScreenButton
 var tilt_button_label: Label
+var assist := DrivingAssist.new() # «Прогулка», «Экспедиция», «Симулятор»
+var assist_button: TouchScreenButton
+var assist_button_label: Label
+## Right of НАКЛОН, above ПТФ.
+const ASSIST_BUTTON := Rect2(131,312,118,32)
 var tilt := TiltControl.new() # optional phone-tilt steering, plus climbing in flight
 var ground_steer := 0.0 # driver's steering on the ground, -1..1, + is left; keys, buttons and tilt
 const FLIGHT_CUT_BUTTON := Rect2(633,315,88,50)
@@ -204,6 +209,7 @@ func _ready() -> void:
     _setup_actions()
     if touch_ui:
         tilt.load_setting()
+    assist.load_setting()
     course = Course.new()
     add_child(course)
     var world_env := WorldEnvironment.new()
@@ -330,7 +336,7 @@ func _setup_actions() -> void:
         "toggle_transmission": [KEY_G], "gear_up": [KEY_X], "gear_down": [KEY_Z],
         "zoom_in": [KEY_EQUAL, KEY_KP_ADD], "zoom_out": [KEY_MINUS, KEY_KP_SUBTRACT],
         "toggle_flight": [KEY_H], "flight_cut_engines": [KEY_Y], "flight_up": [KEY_SPACE], "flight_down": [KEY_SHIFT],
-        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P], "toggle_tilt": [], "touch_menu": []
+        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P], "toggle_tilt": [], "touch_menu": [], "cycle_assist": [KEY_I]
     }
     for i in STAGES.size():
         bindings["stage_" + str(i)] = [KEY_1+i]
@@ -424,7 +430,7 @@ func _make_car() -> void:
     car.position = Vector3(0,0.62,0)
     car.rotation.y = PI
     add_child(car)
-    set_mode(DEFAULT_TRANSFER_MODE,false)
+    set_mode(DrivingAssist.START_MODES[assist.level],false)
 
 func _apply_cabin_glass(graphic: Node3D) -> void:
     for node in graphic.find_children("*","MeshInstance3D",true,false):
@@ -540,6 +546,7 @@ func set_mode(target: int, require_stop := true) -> bool:
                 car.drive_axles_inertia += wheel.wheel_moment
                 car.average_drive_wheel_radius += wheel.tire_radius
     car.average_drive_wheel_radius /= float(car.drive_wheels.size())
+    assist.manual_choice()
     _notify("4L · оба моста заблокированы" if lock_diffs else "Раздатка: " + MODE_NAMES[mode])
     return true
 
@@ -575,6 +582,7 @@ func _teleport(pos: Vector3, yaw: float, snap_camera := true) -> void:
     shift_cooldown = 0.0
     auto_throttle = 0.0
     reverse = false
+    assist.release()
     for wheel: Wheel in car.wheel_array:
         wheel.spin = 0.0
         wheel.max_spring_length = wheel.spring_length
@@ -607,7 +615,7 @@ func _open_world() -> void:
     practice = false
     stage = 0
     run.reset()
-    set_mode(DEFAULT_TRANSFER_MODE,false)
+    set_mode(DrivingAssist.START_MODES[assist.level],false)
     reset_vehicle()
     last_safe = car.position
     last_safe_yaw = course.yaw_at(0.0)
@@ -623,7 +631,7 @@ func _new_run() -> void:
     practice = false
     stage = 0
     run.reset()
-    set_mode(DEFAULT_TRANSFER_MODE,false)
+    set_mode(DrivingAssist.START_MODES[assist.level],false)
     reset_vehicle()
     finish_panel.hide()
     _sync_gates()
@@ -697,6 +705,8 @@ func _physics_process(dt: float) -> void:
         return
     if Input.is_action_just_pressed("mode") and not flight.active:
         set_mode((mode + 1)%MODE_NAMES.size())
+    if Input.is_action_just_pressed("cycle_assist"):
+        _set_assist((assist.level+1)%DrivingAssist.NAMES.size())
     if Input.is_action_just_pressed("next_stage"):
         _train((stage + 1)%STAGES.size())
         return
@@ -744,7 +754,8 @@ func _physics_process(dt: float) -> void:
             _notify(_flight_name(false)+": взлёт"+(" · "+TILT_NO_SENSOR if tilt.enabled and not tilt.is_calibrated() else ""))
     if car.eight_by_eight_variant<0 and drift.advance(dt,free_mode and not flight.active,mode,flight.active):
         _notify("Дрифт-пакет разворачивается" if drift.active else "Дрифт-пакет складывается")
-    car.traction_control_enabled = test_traction_control_allowed and car.eight_by_eight_variant<0 and not flight.active and drift.blend<0.48
+    _sync_assist()
+    car.traction_control_enabled = test_traction_control_allowed and car.traction_control_max_cut > 0.0 and car.eight_by_eight_variant<0 and not flight.active and drift.blend<0.48
     _discover(dt)
     local_wash.step(dt,car,grime,free_mode and not flight.active,audio_on,_notify)
     grime.sync()
@@ -818,6 +829,8 @@ func _physics_process(dt: float) -> void:
     # Forward remains available to straighten the combination.
     if reverse and pedals.x > 0.0 and trailer_rig.reverse_blocked():
         pedals = Vector2(0.0,1.0)
+    if car.eight_by_eight_variant<0 and not run.is_finished():
+        pedals = _assist_drive(dt,pedals)
     car.throttle_input = pedals.x
     car.brake_input = pedals.y
     if not free_mode and not practice and run.state == Run.State.READY and (car.throttle_input < 0.05 or car.current_gear == 0) and not reverse:
@@ -841,6 +854,47 @@ func _physics_process(dt: float) -> void:
                 _notify("Отметка %d/%d взята  ·  %s" % [run.done, STAGES.size(), STAGES[stage]["name"]])
                 _play_signal("gate")
     previous_pos = car.global_position
+
+func _set_assist(level: int) -> void:
+    assist.set_level(level)
+    _notify("%s: %s" % [DrivingAssist.NAMES[assist.level],DrivingAssist.NOTES[assist.level]])
+    # A standing van also takes the new starting drive; a moving one keeps its own.
+    if car.eight_by_eight_variant>=0:
+        stock_mode_before_hangar = DrivingAssist.START_MODES[assist.level]
+    elif not flight.active and car.linear_velocity.length() < YAW_LIMIT:
+        var words := message.text
+        set_mode(DrivingAssist.START_MODES[assist.level],false)
+        _notify(words)
+
+func _sync_assist() -> void:
+    var stock := car.eight_by_eight_variant<0
+    var strength := DrivingAssist.YAW_STRENGTHS[assist.level if stock else DrivingAssist.EXPEDITION]
+    drift.baseline["stability_yaw_strength"] = strength
+    if drift.blend == 0.0:
+        car.stability_yaw_strength = strength
+    car.traction_control_max_cut = DrivingAssist.SLIP_CUTS[assist.level]
+
+## Automatic transfer case and hill hold for the ordinary 4x4 on the ground.
+func _assist_drive(dt: float, pedals: Vector2) -> Vector2:
+    var way := -1.0 if reverse else 1.0
+    var slope := (-car.global_basis.z).y*way
+    var speed := car.linear_velocity.length()
+    var grounded := car.get_wheel_contact_count() >= 3
+    if drift.active or drift.blend > 0.0:
+        assist.release()
+        return pedals
+    var picked := assist.pick_mode(dt,mode,pedals.x,speed,slope,grounded and pedals.y < 0.1)
+    if picked >= 0:
+        var back := assist.restore_mode
+        set_mode(picked,false)
+        assist.restore_mode = back # set_mode counts as the driver's choice, this one is not
+        _notify("Прогулка: "+(["включила 2H","вернула 4H","включила пониженную 4L","включила 4L и блокировки"][picked]))
+    var load := car.mass
+    if is_instance_valid(trailer_rig.attached):
+        load += trailer_rig.attached.mass
+    var need := load*9.81*maxf(slope,0.0)
+    var push := car.clutch_torque*car.get_gear_ratio(car.current_gear)/maxf(car.average_drive_wheel_radius,0.10)*way
+    return assist.hold(dt,pedals,speed,slope,push/maxf(need,1.0),grounded)
 
 ## Steering keys and buttons plus the phone turned like a wheel; + is left. With the tilt setting
 ## restored at start the neutral is taken at the first pedal press, when the phone is already in hand.
@@ -1216,10 +1270,12 @@ func _process(dt: float) -> void:
         light_button_label.text = "СВЕТ ✓" if lamps.headlights_on else "СВЕТ"
         fog_button_label.text = "ПТФ ✓" if lamps.fog_on else "ПТФ"
         tilt_button_label.text = "НАКЛОН ✓" if tilt.enabled else "НАКЛОН"
+        assist_button_label.text = DrivingAssist.NAMES[assist.level].to_upper()
         var panel_open := full_map or (is_instance_valid(finish_panel) and finish_panel.visible)
         light_button.visible = touch_menu_open and not panel_open
         fog_button.visible = touch_menu_open and not panel_open
         tilt_button.visible = touch_menu_open and not panel_open
+        assist_button.visible = touch_menu_open and not panel_open and not flight.active
         for menu_button in touch_menu_plain:
             menu_button.visible = touch_menu_open
     _update_audio(dt)
@@ -1233,6 +1289,8 @@ func _process(dt: float) -> void:
     var drive_gear := "R" if reverse else ("N" if car.current_gear == 0 else str(car.current_gear))
     var trans := "М" if manual_transmission else "А"
     info.text = "%s  ·  %s%s  ·  %d/%d" % ["8×8" if car.eight_by_eight_variant>=0 else MODE_NAMES[mode],trans,drive_gear,car.get_wheel_contact_count(),car.wheel_array.size()]
+    if assist.restore_mode>=0 and car.eight_by_eight_variant<0:
+        info.text = "%s  АВТО  ·  %s%s" % [MODE_NAMES[mode],trans,drive_gear]
     var rpm := clampf(car.motor_rpm,0.0,car.max_rpm*1.12)
     tach_rpm = lerpf(tach_rpm,rpm,1.0-exp(-12.0*dt))
     tach_text.text = "%d об/мин" % (roundi(tach_rpm/25.0)*25)
@@ -1680,7 +1738,7 @@ func _make_ui() -> void:
     free_map.discovered = found_places
     message = _label("",Vector2(26,91),16)
     canvas.add_child(message)
-    var help := _label("W / ↑ вперёд   ·   S / ↓ назад в авто   ·   Space тормоз   ·   Ctrl ручник   ·   G КПП   ·   Z / X передачи   ·   E режим   ·   K карта   ·   M раздатка",Vector2(20,501),13)
+    var help := _label("W / ↑ вперёд   ·   S / ↓ назад   ·   Space тормоз   ·   Ctrl ручник   ·   G КПП   ·   Z / X передачи   ·   E режим   ·   K карта   ·   M раздатка   ·   I помощь",Vector2(20,501),13)
     if not touch_ui:
         canvas.add_child(help)
     else:
@@ -1735,6 +1793,9 @@ func _make_ui() -> void:
         tilt_button = _touch(canvas,"toggle_tilt","НАКЛОН",TILT_BUTTON.position,TILT_BUTTON.size)
         tilt_button_label = tilt_button.get_child(1) as Label
         _reserve(tilt_button,TILT_BUTTON.grow(4.0))
+        assist_button = _touch(canvas,"cycle_assist","ЭКСПЕДИЦИЯ",ASSIST_BUTTON.position,ASSIST_BUTTON.size)
+        assist_button_label = assist_button.get_child(1) as Label
+        _reserve(assist_button,ASSIST_BUTTON.grow(4.0))
         garage_button = _touch(canvas,"garage_swap","СМЕНА",GARAGE_BUTTON.position,GARAGE_BUTTON.size)
         garage_button.hide()
         trailer_button = _touch(canvas,"trailer_hitch","СЦЕПКА",TRAILER_BUTTON.position,TRAILER_BUTTON.size)
