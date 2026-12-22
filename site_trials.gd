@@ -4,6 +4,7 @@ extends Node
 const ClayTrial = preload("res://clay_trial.gd")
 const DriftScore = preload("res://drift_score.gd")
 const BayTrial = preload("res://bay_trial.gd")
+const CardboardStreak = preload("res://cardboard_streak.gd")
 const TrailerLayout = preload("res://trailer_layout.gd")
 const MODE_NAMES: Array[String] = ["2H","4H","4L","4L+БЛОК"]
 const MODE_SHORT: Array[String] = ["2H","4H","4L","БЛОК"] # for the narrow row of the logbook
@@ -19,6 +20,7 @@ var town: Node
 var clay := ClayTrial.new()
 var slide := DriftScore.new()
 var bay := BayTrial.new()
+var streak := CardboardStreak.new()
 var _messages: Array[String] = [] # wait here: the game shows one message at a time, a new one replaces it
 var _hold := 0.0 # s until the next message may leave
 var _clay_prompt := "" # the last call to start; pointless once the van has left the start
@@ -30,18 +32,20 @@ func setup(book, car: Vehicle, drift: Node, rig: Node, town: Node) -> void:
     self.rig = rig
     self.town = town
 
-## Once per physics frame. Returns a message to show, or "". A take-off ends all attempts; outside free
-## roam the waiting messages go too, because other texts belong there.
+## Once per physics frame. Returns a message to show, or "". A take-off ends all attempts but the
+## streak in the town; outside free roam that ends too, and the waiting messages go, because other texts
+## belong there.
 func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
     if not eligible:
         cancel()
         _messages.clear()
     elif airborne:
-        cancel()
+        _cancel_driving()
     else:
         _step_clay(dt,mode)
         _step_drift(dt)
         _step_bay(dt)
+    _step_streak(dt,eligible and not airborne)
     _hold = maxf(_hold-dt,0.0)
     if _messages.is_empty() or _hold>0.0:
         return ""
@@ -50,6 +54,10 @@ func step(dt: float, mode: int, eligible: bool, airborne: bool) -> String:
 
 ## Ends all attempts without a result. Results that wait in the queue stay.
 func cancel() -> void:
+    _cancel_driving()
+    streak.cancel()
+
+func _cancel_driving() -> void:
     _cancel_clay()
     slide.cancel()
     bay.cancel()
@@ -58,6 +66,8 @@ func cancel() -> void:
 func hud() -> String:
     if slide.sliding:
         return "ЗАНОС  %d" % slide.current+("  ·  выровняй машину" if slide.full() else "")
+    if streak.count>0:
+        return "КАРТОН  %d / %d" % [streak.count,town.HOUSES]
     return ""
 
 ## Section of the logbook page: one row per trial.
@@ -68,7 +78,7 @@ func total_stars() -> int:
     return _rows().reduce(func(sum: int, row: Array) -> int: return sum+row[1],0)
 
 func _rows() -> Array:
-    return [[_clay_row(),_clay_stars()],[_drift_row(),_drift_stars()],[_bay_row(),_bay_stars()]]
+    return [[_clay_row(),_clay_stars()],[_drift_row(),_drift_stars()],[_bay_row(),_bay_stars()],[_streak_row(),_streak_stars()]]
 
 func _submit(key: String, value: float) -> bool:
     var better: bool = book.submit(key,value)
@@ -171,3 +181,20 @@ func _bay_row() -> String:
     var records := _bay_records()
     var parked := records.filter(func(stars: float) -> bool: return stars>0.0).size()
     return "Задний ход с прицепом  ·  прицепов %d / %d" % [parked,records.size()]
+
+## Any vehicle on the ground. Runs in every state, so that houses that do not count are not counted later.
+func _step_streak(dt: float, counting: bool) -> void:
+    var houses := streak.step(dt,town.houses_broken(),counting)
+    if houses==0:
+        return
+    _submit("cardboard/streak",houses)
+    var words := "Картон: %d подряд  ·  рекорд %d" % [houses,book.record("cardboard/streak")]
+    if houses<town.HOUSES:
+        words += "  ·  отъедь, и городок соберётся заново"
+    _messages.append(words)
+
+func _streak_stars() -> int:
+    return CardboardStreak.stars(int(book.record("cardboard/streak")))
+
+func _streak_row() -> String:
+    return "Картонный городок  ·  подряд %d / %d" % [book.record("cardboard/streak"),town.HOUSES]

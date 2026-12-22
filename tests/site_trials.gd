@@ -1,12 +1,15 @@
 extends SceneTree
-## Site trials in the game: clay climb attempts, drift scores, the trailer bay, records in the logbook, and the cases that
-## must not count.
+## Site trials in the game: clay climb attempts, drift scores, the trailer bay, the streak in the cardboard town, records
+## in the logbook, and the cases that must not count.
 const ClayClimb = preload("res://clay_climb.gd")
 const DriftScore = preload("res://drift_score.gd")
 const TrailerLayout = preload("res://trailer_layout.gd")
+const CardboardTown = preload("res://cardboard_town.gd")
 const PATH := "user://logbook-test.cfg"
 const START_Z := 535.0
 const PAD := Vector2(290.0,170.0) # start on the drift pad
+## All twelve houses in one drive: along the north side, down the west one, back through the south and east.
+const TOWN_ROUTE: Array[String] = ["Boxes","Kiosk","Depot","Workshop","HouseWest","Barn","Lookout","TicketStand","MiniMart","HouseEast","Cinema","StarterHouse"]
 var game: Node3D
 var car: Vehicle
 var failures := 0
@@ -32,7 +35,7 @@ func listen() -> void:
 func _listen_now() -> void:
     if game.message.text!=heard:
         heard = game.message.text
-        if heard.begins_with("Глина") or heard.begins_with("Занос") or heard.contains("в боксе"):
+        if heard.begins_with("Глина") or heard.begins_with("Занос") or heard.contains("в боксе") or heard.begins_with("Картон:"):
             said.append(heard)
 
 func metres(mode: int) -> float:
@@ -106,6 +109,8 @@ func _probe() -> void:
     await _drift()
     await _two_results()
     await _bay()
+    await _streak()
+    await _full_streak()
     _journal()
     print("SITE TRIALS failures=",failures)
     quit(int(failures!=0))
@@ -113,6 +118,7 @@ func _probe() -> void:
 ## The queue alone: a coordinator outside the game. In the air it reads nothing from the car.
 func _queue() -> void:
     var queue: Node = load("res://site_trials.gd").new()
+    queue.town = game.cardboard_town
     queue._messages.append_array(["первое","второе"])
     var out := []
     for i in 720:
@@ -411,6 +417,143 @@ func _bay() -> void:
     game._set_eight_variant(-1)
     release()
 
+func house(id: String) -> Area3D:
+    return game.cardboard_town.get_node("Buildings/"+id)
+
+## Stands still at `at` from the centre of the cardboard town, in a town that is whole again.
+func enter_town(at: Vector2, yaw: float) -> void:
+    release()
+    await quiet()
+    game._teleport(Vector3(PAD.x,game.course.sample(PAD.x,PAD.y)+0.65,PAD.y),PI)
+    await ticks(5)
+    var p: Vector2 = CardboardTown.CENTER+at
+    game._teleport(Vector3(p.x,game.course.sample(p.x,p.y)+0.65,p.y),yaw)
+    Input.action_press("Brakes")
+    await ticks(60)
+    release()
+    game.message.text = ""
+    listen()
+
+## Steers for `at` (from the centre of the town) at up to 8 m/s, slower in a turn.
+func steer_to(at: Vector2) -> void:
+    var way: Vector2 = CardboardTown.CENTER+at-Vector2(car.position.x,car.position.z)
+    var forward := -car.global_basis.z
+    var adjust := wrapf(atan2(way.x,way.y)-atan2(forward.x,forward.z),-PI,PI)
+    release()
+    if absf(adjust)>0.035:
+        Input.action_press("Steer Left" if adjust>0.0 else "Steer Right",clampf(absf(adjust)*1.6,0.0,1.0))
+    var wanted := lerpf(8.0,4.5,clampf(absf(adjust),0.0,1.0))
+    var speed := car.linear_velocity.length()
+    if speed<wanted:
+        Input.action_press("Throttle")
+    elif speed>wanted+1.5:
+        Input.action_press("Brakes",0.5)
+
+## Drives into the houses in this order; the next one is the target once the last one is down.
+## Returns the longest time between two houses, or INF after `seconds` without the last one.
+func smash(route: Array[String], seconds: float) -> float:
+    var longest := 0.0
+    var since := 0
+    var next := 0
+    for i in roundi(seconds*120.0):
+        while next<route.size() and house(route[next]).get_meta("broken"):
+            if next>0:
+                longest = maxf(longest,since/120.0)
+            print("TOWN %s at %.1f s, %.1f s after the last" % [route[next],i/120.0,since/120.0])
+            since = 0
+            next += 1
+        if next==route.size():
+            release()
+            return longest
+        var p := house(route[next]).position
+        steer_to(Vector2(p.x,p.z)-CardboardTown.CENTER)
+        await ticks(1)
+        since += 1
+    release()
+    print("TOWN stopped before ",route[next]," at ",car.position)
+    return INF
+
+func stop() -> void:
+    release()
+    Input.action_press("Brakes")
+    await ticks(120)
+    release()
+
+func _streak() -> void:
+    var town: Node3D = game.cardboard_town
+    var book: RefCounted = game.logbook
+    var trials: Node = game.trials
+    game.set_mode(1,false)
+    await enter_town(Vector2(0.0,-14.0),PI)
+    check(town.houses_broken()==0 and trials.hud()=="","the town is whole (%d)" % town.houses_broken())
+    await smash(["StarterHouse","Lookout"],20.0)
+    await stop()
+    check(town.houses_broken()==2 and trials.hud()=="КАРТОН  2 / 12","the hint line counts the houses (%d, %s)" % [town.houses_broken(),trials.hud()])
+    check(said.is_empty() and book.record("cardboard/streak")==0.0,"no result while the window is open (%s)" % [said])
+    await ticks(1260)
+    check(book.record("cardboard/streak")==2.0 and trials.hud()=="","two houses are a streak of 2 (%.0f)" % book.record("cardboard/streak"))
+    check(said==(["Картон: 2 подряд  ·  рекорд 2  ·  отъедь, и городок соберётся заново"] as Array[String]),"the result is announced (%s)" % [said])
+    check(trials.section()["rows"][3]==["Картонный городок  ·  подряд 2 / 12",0],"the row of the town (%s)" % [trials.section()["rows"][3]])
+
+    # The right leg of the arch.
+    await enter_town(Vector2(4.68,26.0),PI)
+    for i in 1200:
+        if house("EntryArch").get_meta("broken"):
+            break
+        steer_to(Vector2(4.68,45.0))
+        await ticks(1)
+    await ticks(2)
+    check(house("EntryArch").get_meta("broken") and town.houses_broken()==0 and trials.hud()=="","the arch is not a house (%d)" % town.houses_broken())
+    release()
+
+    # In the air: the streak from the ground goes on, a house broken in flight is not in it.
+    await enter_town(Vector2(0.0,-14.0),PI)
+    await smash(["StarterHouse"],20.0)
+    await stop()
+    check(game.flight.can_start(),"the van can take off in the town")
+    game.flight.start()
+    await ticks(10)
+    town._impact(car,house("Kiosk"),Vector3(0.0,0.0,5.0))
+    await ticks(10)
+    check(game.flight.active and town.houses_broken()==2 and trials.streak.count==1,"a house broken in flight does not count (%d)" % trials.streak.count)
+    await ticks(1260)
+    town._impact(car,house("Depot"),Vector3(0.0,0.0,5.0))
+    await ticks(10)
+    check(game.flight.active and trials.streak.count==0 and said.is_empty(),"nor does it start a streak (%d, %s)" % [trials.streak.count,said])
+
+    # R ends the streak; what falls in a timed run is not in it either.
+    await enter_town(Vector2(0.0,-14.0),PI)
+    await smash(["StarterHouse","Lookout"],20.0)
+    await stop()
+    var before: int = trials.streak.count
+    Input.action_press("reset_car")
+    await ticks(2)
+    Input.action_release("reset_car")
+    await ticks(1260)
+    check(before==2 and trials.streak.count==0 and said.is_empty(),"recovery ends a streak of %d without a result (%s)" % [before,said])
+    await enter_town(Vector2(0.0,-14.0),PI)
+    town._impact(car,house("StarterHouse"),Vector3(0.0,0.0,5.0))
+    town._impact(car,house("Lookout"),Vector3(0.0,0.0,5.0))
+    await ticks(2)
+    before = trials.streak.count
+    game._new_run()
+    await ticks(2)
+    town._impact(car,house("Kiosk"),Vector3(0.0,0.0,5.0))
+    await ticks(2)
+    game._open_world()
+    await ticks(2)
+    check(before==2 and trials.streak.count==0 and trials.hud()=="","a timed run ends the streak and counts no houses (%d, %d)" % [before,trials.streak.count])
+
+## The proof that three stars are in reach: a scripted driver on the ground takes the whole town.
+func _full_streak() -> void:
+    game.set_mode(1,false)
+    await enter_town(Vector2(46.0,-24.0),PI*0.5)
+    var longest := await smash(TOWN_ROUTE,90.0)
+    await stop()
+    print("CALIBRATION longest pause in the town ",longest)
+    check(game.logbook.record("cardboard/streak")==12.0 and game.cardboard_town.houses_broken()==CardboardTown.HOUSES,"twelve houses in a row, at most %.1f s apart (%.0f)" % [longest,game.logbook.record("cardboard/streak")])
+    check(said==(["Картон: 12 подряд  ·  рекорд 12"] as Array[String]),"the whole town is announced at once (%s)" % [said])
+
 func _journal() -> void:
     game._show_map(true,1)
     check(game.journal.sections.size()==1 and game.journal.sections[0]["title"]=="ИСПЫТАНИЯ","the logbook page gets the section")
@@ -424,7 +567,8 @@ func _journal() -> void:
     for kind in 4:
         game.logbook.submit("bay/%d" % kind,3.0)
     check(game.trials.section()["rows"][2]==["Задний ход с прицепом  ·  прицепов 4 / 4",3],"the bay row (%s)" % [game.trials.section()["rows"][2]])
-    check(game.trials.total_stars()==9,"the total sums the rows (%d)" % game.trials.total_stars())
+    check(rows[3]==["Картонный городок  ·  подряд 12 / 12",3],"the row of the whole town (%s)" % [rows[3]])
+    check(game.trials.total_stars()==12,"the total sums the rows (%d)" % game.trials.total_stars())
     game.logbook.submit("drift/best",888888.0)
     for line: Array in game.trials.section()["rows"]:
         var free: float = game.journal.row_width(game.journal.size.x,line[1])

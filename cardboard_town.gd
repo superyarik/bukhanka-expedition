@@ -3,6 +3,7 @@ extends Node3D
 ## All the small debris shares one bounded MultiMesh and never blocks wheels.
 const CENTER := Vector2(218,-55)
 const RESTORE_DISTANCE := 105.0
+const HOUSES := 12 # the entry arch is not a house
 const MAX_CHIPS := 256
 const KRAFT := Color("#bd8958")
 const INK := Color("#574333")
@@ -69,6 +70,10 @@ func build(course: Node3D) -> void:
     _structure("TicketStand",Vector2(12,33),Vector3(3.1,3.05,3.2),0.0,"БИЛЕТЫ",0)
     _arch(Vector2(0,35))
     set_physics_process(false)
+
+## Houses that lie in pieces now; the entry arch is not one of them.
+func houses_broken() -> int:
+    return structures.keys().filter(func(building: Area3D) -> bool: return building.name!=&"EntryArch" and building.get_meta("broken")).size()
 
 func _mat(c: Color) -> StandardMaterial3D:
     if not materials.has(c):
