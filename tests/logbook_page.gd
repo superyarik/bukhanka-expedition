@@ -32,6 +32,10 @@ func press(action: String) -> void:
     Input.action_release(action)
     await ticks(4)
 
+## Contents of the best time file; empty when there is none.
+func best_file() -> String:
+    return FileAccess.get_file_as_string(game.BEST_PATH) if FileAccess.file_exists(game.BEST_PATH) else ""
+
 func closed(label: String) -> void:
     check(not game.map_popup.visible and not game.full_map and game.map_page==0,label)
 
@@ -134,7 +138,12 @@ func _game() -> void:
     await press("full_map")
     await press("full_map")
     check(game.journal.visible and game.map_page==1,"the logbook is open before the finish")
+    # A finish slower than the best time is not a record, so the player's file is not written.
+    game.run.elapsed = 10.0
+    game.best = 1.0
+    var record := best_file()
     game._announce_finish()
+    check(best_file()==record and game.best==1.0 and not game.finish_text.text.contains("НОВЫЙ РЕКОРД"),"the finish leaves the best time file alone")
     closed("the finish closes the logbook")
     check(game.finish_panel.visible,"the finish panel is shown")
     game.finish_panel.hide()
