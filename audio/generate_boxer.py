@@ -122,19 +122,23 @@ def render(kind, rpm, load, seed, cycles=CYCLES, limiter=False):
         ticks[int((k + rng.normal(0, 0.03)) * SAMPLES / 8) % n] += rng.uniform(0.4, 1.0)
     ring = sum(a * np.sin(TAU * h * t) * np.exp(-t / d) for h, a, d in [(1350, 1.0, 0.0022), (2300, 0.7, 0.0015), (3600, 0.35, 0.001)])
     tick = np.fft.irfft(np.fft.rfft(ticks) * np.fft.rfft(ring), n)
-    sound += tick / np.abs(tick).max() * (0.10 if diesel else 0.075)
+    sound += tick / np.abs(tick).max() * (0.02 if diesel else 0.075)
 
     if diesel:
-        # Combustion knock of a big compression-ignition block, uneven from hit to hit.
+        # Combustion rumble of a big compression-ignition block. Every firing shakes loose a cloud of
+        # small dull impacts, and the iron answers with noise: a few clean ringing tones sound like wood.
         knock = np.zeros(n)
         for c in range(cycles):
             for angle, strength, _bank in FIRING[kind]:
-                at = int(((c * 720 + angle - 14 + rng.normal(0, 3)) / 720 * SAMPLES)) % n
-                knock[at] += strength * rng.uniform(0.55, 1.15)
-        clank = sum(a * np.sin(TAU * h * t + p) * np.exp(-t / d) for h, a, d, p in [
-            (410, 1.0, 0.0085, 0.2), (690, 0.9, 0.0065, 1.0), (1130, 0.75, 0.0045, 2.0), (1780, 0.5, 0.0032, 0.4), (2650, 0.28, 0.0022, 1.3)])
-        rattle = np.fft.irfft(np.fft.rfft(knock) * np.fft.rfft(clank), n)
-        sound += rattle / rattle.std() * (0.36 if load else 0.30) * (1 - 0.35 * high)
+                force = strength * rng.uniform(0.8, 1.1)
+                for _ in range(16):
+                    at = (c * 720 + angle + rng.gamma(2.0, 24)) / 720 * SAMPLES
+                    knock[int(at) % n] += force * rng.uniform(-1, 1)
+        iron = rng.normal(size=n) * (1 - np.exp(-t / 0.002)) * np.exp(-t / 0.016)
+        grain = peak(f, 210, 0.8, 1.0) + peak(f, 480, 0.8, 0.8) + peak(f, 1050, 0.9, 0.45)
+        rattle = np.fft.irfft(np.fft.rfft(knock) * np.fft.rfft(iron) * grain * lowpass(f, 1700, 2), n)
+        rattle = np.tanh(rattle / rattle.std() * 0.7)
+        sound += rattle / rattle.std() * (0.26 if load else 0.19) * (1 + 0.25 * high)
         # Straight-cut gears and a lazy turbo: whole orders of the cycle keep the loop seamless.
         turn = TAU * np.arange(n) / SAMPLES
         sway = 0.35 * np.sin(turn / 4)
