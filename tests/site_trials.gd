@@ -438,6 +438,13 @@ func _bay() -> void:
     check(said.is_empty() and yaw>12.0 and game.hint.text=="БОКС  ·  прицеп под углом %d°, нужно до 12°" % ceili(yaw),"crooked in the bay: the hint line tells why (%.1f, %s, %s)" % [yaw,game.hint.text,said])
     game.trials.step(1.0/120.0,game.mode,false,false)
     check(game.trials.bay_hint()=="","no bay hint outside free roam")
+    await dock(2,BAY,75.0)
+    await ticks(5)
+    var shown: String = game.trials.bay_hint()
+    var gear: int = car.current_gear
+    car.current_gear = -1
+    check(shown.contains("под углом") and game.trailer_rig.reverse_blocked() and game.trials.bay_hint()=="","the warning about a folded trailer comes before the bay hint (%s)" % shown)
+    car.current_gear = gear
     await dock(2,Vector2(BAY.x,394.5))
     await ticks(30)
     check(game.hint.text=="БОКС  ·  подай прицеп глубже","too shallow (%s)" % game.hint.text)
