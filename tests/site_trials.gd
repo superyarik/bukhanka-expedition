@@ -1,0 +1,196 @@
+extends SceneTree
+## Site trials in the game: clay climb attempts, records in the logbook, and the cases that must not count.
+const ClayClimb = preload("res://clay_climb.gd")
+const PATH := "user://logbook-test.cfg"
+const START_Z := 535.0
+var game: Node3D
+var car: Vehicle
+var failures := 0
+var said: Array[String] = [] # clay messages since the last `listen()`
+var heard := ""
+
+func _initialize() -> void:
+    call_deferred("_probe")
+
+func check(ok: bool, label: String) -> void:
+    print(("PASS " if ok else "FAIL ") + label)
+    failures += int(not ok)
+
+func ticks(n: int) -> void:
+    for i in n:
+        await physics_frame
+        _listen_now()
+
+func listen() -> void:
+    said.clear()
+    heard = game.message.text
+
+func _listen_now() -> void:
+    if game.message.text!=heard:
+        heard = game.message.text
+        if heard.begins_with("Глина"):
+            said.append(heard)
+
+func metres(mode: int) -> float:
+    return game.logbook.record("clay/%d" % mode)
+
+func release() -> void:
+    for action in ["Throttle","Steer Left","Steer Right","Brakes"]:
+        Input.action_release(action)
+
+## Stands at the bottom of the ruts, nose uphill, until the car settles.
+func park() -> void:
+    release()
+    game._teleport(Vector3(ClayClimb.X,game.course.sample(ClayClimb.X,START_Z)+0.65,START_Z),PI)
+    game.message.text = ""
+    listen()
+    Input.action_press("Brakes")
+    await ticks(75)
+    Input.action_release("Brakes")
+
+## The driver of tests/traction.gd: full throttle and a light line correction. Stops at a result.
+## Returns the largest distance from the axis of the ruts.
+func climb(seconds: float, until_z := INF) -> float:
+    var widest := 0.0
+    var results := said.size()
+    Input.action_press("Throttle")
+    for i in roundi(seconds*120.0):
+        await ticks(1)
+        widest = maxf(widest,absf(car.position.x-ClayClimb.X))
+        if said.size()>results or car.position.z>=until_z:
+            break
+        var forward := -car.global_basis.z
+        var target := atan2((ClayClimb.X-car.position.x)*0.45,1.0)
+        var adjust := wrapf(target-atan2(forward.x,forward.z),-PI,PI)
+        Input.action_release("Steer Left")
+        Input.action_release("Steer Right")
+        if absf(adjust)>0.035:
+            Input.action_press("Steer Left" if adjust>0.0 else "Steer Right",clampf(absf(adjust)*1.6,0.0,0.70))
+    release()
+    print("CLIMB mode ",game.mode," z ",car.position.z," widest ",widest," said ",said)
+    return widest
+
+func result() -> String:
+    return said[-1] if not said.is_empty() else ""
+
+func _probe() -> void:
+    for old in [PATH,PATH+".tmp"]:
+        if FileAccess.file_exists(old):
+            DirAccess.remove_absolute(old)
+    game = load("res://lab.tscn").instantiate()
+    root.add_child(game)
+    current_scene = game
+    car = game.car
+    await ticks(40)
+    if game.get("trials")==null:
+        check(false,"the game has site trials")
+        quit(1)
+        return
+    check(game.trials.section()["of"]==12 and game.trials.total_stars()==0,"a new logbook has 0 of 12 stars")
+    check(game.trials.section()["rows"][0]==["Глина  ·  2H —  ·  4H —  ·  4L —  ·  БЛОК —",0],"the row of a new logbook (%s)" % [game.trials.section()["rows"]])
+    await _records()
+    await _stroll()
+    await _interrupted()
+    await _not_eligible()
+    _journal()
+    print("SITE TRIALS failures=",failures)
+    quit(int(failures!=0))
+
+func _records() -> void:
+    game.set_mode(2,false)
+    await park()
+    check("Глина · старт с места в 4L · газ!" in said,"stopping at the start arms the climb (%s)" % [said])
+    var widest := await climb(13.0)
+    check(result()=="Глина · 4L: вершина!  ·  лучший результат","4L takes the top (%s, %.2f m off the axis)" % [result(),widest])
+    check(metres(2)==32.0,"the top is 32 m in the logbook (%.2f)" % metres(2))
+    check(not game.trials.improved,"the game takes the mark of a new record")
+    var saved := ConfigFile.new()
+    saved.load(PATH)
+    check(saved.get_value("records","clay/2",0.0)==32.0,"the record is on disk at once")
+
+    await park()
+    await climb(13.0)
+    check(result()=="Глина · 4L: вершина!","the same result again is not a record (%s)" % result())
+
+    game.set_mode(0,false)
+    await park()
+    await climb(20.0)
+    # Held at full throttle 2H creeps at 0.5 m/s and never stands; here the driver gives up after 20 s.
+    if not result().contains("лучший"):
+        Input.action_press("Brakes")
+        await ticks(360)
+        release()
+    check(metres(0)>0.0 and result()==("Глина · 2H: вершина!" if metres(0)==32.0 else "Глина · 2H: %d м" % int(metres(0)))+"  ·  лучший результат","2H has its own record (%s, %.2f m)" % [result(),metres(0)])
+    check(game.trials.total_stars()>=2,"the top gives two stars (%d)" % game.trials.total_stars())
+
+## «Прогулка» changes to the low range by itself when the van stands under gas; a wall makes it stand.
+func _stroll() -> void:
+    game._set_assist(DrivingAssist.STROLL)
+    game.set_mode(1,false)
+    await park()
+    var wall := _wall(550.0)
+    Input.action_press("Throttle")
+    for i in 1200:
+        await ticks(1)
+        if game.mode>=2:
+            break
+    wall.free()
+    check(game.mode==2 and game.assist.restore_mode==1,"the game engaged the low range during the attempt (mode %d)" % game.mode)
+    await climb(20.0)
+    check(result()=="Глина · 4L: вершина!" and metres(1)==0.0,"the helped climb counts for 4L, not for 4H (%s, %.2f m)" % [result(),metres(1)])
+    game._set_assist(DrivingAssist.EXPEDITION)
+
+func _wall(z: float) -> StaticBody3D:
+    var wall := StaticBody3D.new()
+    var shape := CollisionShape3D.new()
+    var box := BoxShape3D.new()
+    box.size = Vector3(8.0,6.0,1.0)
+    shape.shape = box
+    wall.add_child(shape)
+    wall.position = Vector3(ClayClimb.X,game.course.sample(ClayClimb.X,z)+1.0,z)
+    game.add_child(wall)
+    return wall
+
+func _interrupted() -> void:
+    game.set_mode(3,false)
+    await park()
+    await climb(13.0,545.0)
+    check(car.position.z>=545.0 and result().begins_with("Глина · старт"),"the attempt is under way (%s)" % result())
+    # Recovery in the ruts above the start: standing there must not end the old attempt.
+    game.last_safe = Vector3(ClayClimb.X,game.course.sample(ClayClimb.X,542.0)+0.65,542.0)
+    game.last_safe_yaw = PI
+    game.message.text = ""
+    listen()
+    Input.action_press("Brakes")
+    Input.action_press("reset_car")
+    await ticks(2)
+    Input.action_release("reset_car")
+    await ticks(360)
+    release()
+    check(absf(car.position.z-542.0)<1.0 and said.is_empty() and metres(3)==0.0,"recovery ends the attempt without a result (%s, %.2f m)" % [said,metres(3)])
+
+func _not_eligible() -> void:
+    game._set_eight_variant(0)
+    await park()
+    await ticks(60)
+    check(car.position.z>531.0 and car.position.z<538.0 and said.is_empty(),"the 8x8 does not take part (%s)" % [said])
+    game._set_eight_variant(-1)
+    check(await _arms_at_start(),"the ordinary van arms at once")
+    game._new_run()
+    check(not await _arms_at_start() and not game.free_mode,"a timed run does not start the trial (%s)" % [said])
+    game._open_world()
+
+## A timed run sends a van this far from the route back at once, so it is put on the start again and again.
+func _arms_at_start() -> bool:
+    game.message.text = ""
+    listen()
+    for i in 30:
+        game._teleport(Vector3(ClayClimb.X,game.course.sample(ClayClimb.X,START_Z)+0.65,START_Z),PI)
+        await ticks(1)
+    return not said.is_empty()
+
+func _journal() -> void:
+    game._show_map(true,1)
+    check(game.journal.sections.size()==1 and game.journal.sections[0]["title"]=="ИСПЫТАНИЯ","the logbook page gets the section")
+    print("ROW ",game.journal.sections[0]["rows"])
+    game._show_map(false)

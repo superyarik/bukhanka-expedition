@@ -24,6 +24,7 @@ const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const Logbook = preload("res://logbook.gd")
 const LogbookPage = preload("res://logbook_page.gd")
+const SiteTrials = preload("res://site_trials.gd")
 const SHARK_PATH := "res://art/plush_shark.glb"
 const BODY_PATH := "res://art/bukhanka_body.glb"
 const WHEEL_PATH := "res://art/bukhanka_wheel.glb"
@@ -173,6 +174,7 @@ var map_popup: Panel
 var map_title: Label
 var map_legend: Label
 var journal: Control
+var trials: SiteTrials
 var free_map: Control
 var expanded_map: Control
 var last_safe := Vector3.ZERO
@@ -333,6 +335,10 @@ func _ready() -> void:
     trailer_rig.setup(car,course)
     local_wash=course.get_node("MudWash")
     cardboard_town=course.get_node("CardboardTown")
+    trials = SiteTrials.new()
+    trials.name = "SiteTrials"
+    add_child(trials)
+    trials.setup(logbook,car,drift,trailer_rig,cardboard_town)
     _open_world()
     if MobileQuality.wanted():
         # Deferred so props that modules add with call_deferred are covered too.
@@ -580,6 +586,8 @@ func _teleport(pos: Vector3, yaw: float, snap_camera := true) -> void:
     if is_instance_valid(trailer_rig):
         trailer_rig.detach()
         trailer_rig.refresh_hitch()
+    if is_instance_valid(trials):
+        trials.cancel()
     car.transform = Transform3D(Basis(Vector3.UP,yaw),pos)
     PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,car.transform)
     car.linear_velocity = Vector3.ZERO
@@ -771,6 +779,7 @@ func _physics_process(dt: float) -> void:
     _sync_assist()
     car.traction_control_enabled = test_traction_control_allowed and car.traction_control_max_cut > 0.0 and car.eight_by_eight_variant<0 and not flight.active and drift.blend<0.48
     _discover(dt)
+    _step_trials(dt)
     local_wash.step(dt,car,grime,free_mode and not flight.active,audio_on,_notify)
     _keep_logbook(dt)
     grime.sync()
@@ -1136,10 +1145,21 @@ func _show_map(open: bool, page := 0) -> void:
     var again := "КАРТА ещё раз — " if touch_ui else "K — "
     map_legend.text = again+("закрыть" if map_page==1 else "журнал   ·   Голубой квадрат — такси   ·   Янтарный — цель")
     if map_page==1:
-        _refresh_journal()
+        _refresh_journal([trials.section()])
 
-func _refresh_journal() -> void:
-    journal.refresh(logbook,course.exploration_places(),[])
+func _refresh_journal(sections: Array) -> void:
+    journal.refresh(logbook,course.exploration_places(),sections)
+
+## Optional trials at the sites: free roam only, never with a passenger.
+func _step_trials(dt: float) -> void:
+    var eligible := free_mode and not taxi.locked() and not is_instance_valid(taxi.passenger)
+    var words := trials.step(dt,mode,eligible,flight.active)
+    if not words.is_empty():
+        _notify(words)
+    if trials.improved:
+        trials.improved = false
+        journal.sections = [trials.section()]
+        _play_signal("gate")
 
 ## Test isolation: tests start with --script and must not write the player's logbook.
 func _logbook_path() -> String:
@@ -1426,6 +1446,9 @@ func _process(dt: float) -> void:
     var tow_status := trailer_rig.status(touch_ui) if can_tow else ""
     if not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
         hint.text = tow_status
+    var trial_hint := trials.hud()
+    if not trial_hint.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0 and tow_status.is_empty():
+        hint.text = trial_hint
     if is_instance_valid(trailer_button):
         trailer_button.visible = can_tow and not full_map and not tow_status.is_empty()
         trailer_label.text = "ОТЦЕПИТЬ" if trailer_rig.attached != null else "СЦЕПКА"
@@ -1448,7 +1471,7 @@ func _process(dt: float) -> void:
     if full_map:
         expanded_map.track(car.global_position,facing)
         if map_page==1:
-            _refresh_journal()
+            _refresh_journal(journal.sections) # they change only with a new record
 
 func _cancel_orbit_pointer() -> void:
     camera_mouse_button = 0
