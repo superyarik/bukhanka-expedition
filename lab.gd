@@ -126,8 +126,9 @@ const FLIGHT_UP_BUTTON := Rect2(725,315,65,50)
 const FLIGHT_DOWN_BUTTON := Rect2(795,315,62,50)
 ## Left column above СВЕТ: 16+ px from every button, well away from the flight cluster on the right.
 const TILT_BUTTON := Rect2(23,312,100,32)
-## ☰ sits in the top-right corner; the menu row beside it is shifted left and narrowed to clear the speed panel.
-const MENU_BUTTON := Rect2(891,16,52,53)
+## ☰ sits just below the top button row (627..943 x 16..69), left of the minimap (864..943 x 86..222): 8+ px from both.
+## The top row keeps its old places; nothing else lives at x 796..860, y 72..130.
+const MENU_BUTTON := Rect2(802,78,52,46)
 const TOUCH_FILL_REST := 0.34
 const TOUCH_FILL_PRESSED := 0.8
 const TOUCH_LABEL_REST := 0.5
@@ -562,9 +563,11 @@ func _teleport(pos: Vector3, yaw: float, snap_camera := true) -> void:
     car.steering_input = 0
     gear_forward = 1
     shift_cooldown = 0.0
+    auto_throttle = 0.0
     reverse = false
     for wheel: Wheel in car.wheel_array:
         wheel.spin = 0.0
+        wheel.max_spring_length = wheel.spring_length
         wheel.previous_global_position = car.transform * wheel.position
         wheel.local_velocity = Vector3.ZERO
         wheel.force_vector = Vector2.ZERO
@@ -1177,7 +1180,7 @@ func _process(dt: float) -> void:
     elif not touch_ui and free_mode and not flight.active:
         camera_help.text += "   ·   T — такси"
     if _inside_camera():
-        camera_help.text = ("Свайп — оглядеться  ·  ВИД — сменить ракурс" if touch_ui else
+        camera_help.text = ("Свайп — оглядеться  ·  ☰ → ВИД — сменить ракурс" if touch_ui else
                             "Тяни мышью — оглядеться  ·  C — сменить ракурс  ·  V — вид сзади")
     if not touch_ui:
         camera_help.text += "   ·   J — зима   ·   L — ночь"
@@ -1531,9 +1534,9 @@ func _announce_finish() -> void:
 Эвакуации   %d  ·  +%d с
 Рекорд   %s
 
-N / ↻  —  новый заезд" % [
+%s  —  новый заезд" % [
         "НОВЫЙ РЕКОРД" if new_best else "ЭКСПЕДИЦИЯ ЗАВЕРШЕНА", _clock(current),run.rescues,run.rescues*5,
-        _clock(best) if best > 0.0 else "—"]
+        _clock(best) if best > 0.0 else "—","☰ → СБРОС" if touch_ui else "N / ↻"]
     finish_panel.show()
     _play_signal("finish")
 
@@ -1666,10 +1669,10 @@ func _make_ui() -> void:
         ["touch_brakes","ТОРМОЗ",Vector2(744,416),Vector2(91,88),true],
         ["touch_throttle","ГАЗ",Vector2(845,396),Vector2(91,108),true],
         ["touch_reverse","R",Vector2(874,305),Vector2(60,55),true],
-        ["mode","РАЗДАТКА",Vector2(617,16),Vector2(96,53),false],
-        ["overview","ВИД",Vector2(717,16),Vector2(50,53),false],
-        ["switch_mode","РЕЖИМ",Vector2(771,16),Vector2(58,53),false],
-        ["reset_car","СБРОС",Vector2(833,16),Vector2(52,53),false],
+        ["mode","РАЗДАТКА",Vector2(627,16),Vector2(127,53),false],
+        ["overview","ВИД",Vector2(761,16),Vector2(57,53),false],
+        ["switch_mode","РЕЖИМ",Vector2(824,16),Vector2(61,53),false],
+        ["reset_car","СБРОС",Vector2(891,16),Vector2(52,53),false],
         ["full_map","КАРТА",Vector2(859,229),Vector2(84,39),false]
     ]
     for item in controls:

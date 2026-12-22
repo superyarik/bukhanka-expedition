@@ -67,7 +67,7 @@ func _probe() -> void:
     current_scene = game
     await ticks(30)
     if not game.touch_ui:
-        check(btn("touch_menu")==null and not InputMap.has_action("touch_menu") or btn("touch_menu")==null,"no menu button off the phone")
+        check(btn("touch_menu")==null,"no menu button off the phone")
         check(not ("touch_menu_open" in game) or not game.touch_menu_open,"menu stays closed off the phone")
         quit(int(fails!=0))
         return
@@ -102,6 +102,20 @@ func _probe() -> void:
     touch(0,light_spot,false)
     check(game.free_mode and shown("toggle_tilt") and shown("toggle_taxi") and shown("toggle_flight"),"free ride: tilt, taxi and flight buttons shown in the menu")
     check(btn("flight_cut_engines").visible==false and not shown("flight_up") and not shown("flight_down"),"no flight controls on the ground")
+    # the top row keeps the rects it has on main; the menu button is clear of the row, the speed panel and the minimap
+    var main_rects := {"mode":Rect2(627,16,127,53),"overview":Rect2(761,16,57,53),"switch_mode":Rect2(824,16,61,53),"reset_car":Rect2(891,16,52,53)}
+    for a in main_rects:
+        check(rect_of(btn(a))==main_rects[a],a+" keeps its old rect "+str(rect_of(btn(a))))
+    var menu_rect := rect_of(btn("touch_menu"))
+    var speed_panel := Rect2(395,12,217,70)
+    var minimap_rect := Rect2(864,86,79,136)
+    check(not menu_rect.grow(7.9).intersects(speed_panel) and not menu_rect.grow(7.9).intersects(minimap_rect),"menu button is 8 px from the speed panel and the minimap "+str(menu_rect))
+    var near := true
+    for a in MAIN+MENU+["flight_cut_engines","flight_up","flight_down","garage_swap","trailer_hitch","gear_up","gear_down"]:
+        if btn(a)!=null and menu_rect.grow(7.9).intersects(rect_of(btn(a))):
+            near = false
+            print("too close: ",a)
+    check(near,"menu button is 8 px from every other touch button")
     disjoint(MAIN+["touch_menu"]+MENU+["flight_cut_engines","flight_up","flight_down","garage_swap","trailer_hitch","gear_up","gear_down"],"no two buttons overlap anywhere (menu open)")
     await press("touch_menu")
     check(not game.touch_menu_open and MENU.all(func(a: String) -> bool: return not shown(a)),"second press hides the menu again")

@@ -6,7 +6,6 @@ extends SceneTree
 var game: Node3D
 var car: Vehicle
 var failures := 0
-var expected_failures := 0
 var table: Array[String] = []
 var global_min_gap := 99.0
 
@@ -21,14 +20,6 @@ func _initialize() -> void:
 func check(ok: bool, label: String) -> void:
     print(("PASS " if ok else "FAIL ") + label)
     failures += int(not ok)
-
-## Documented expected failure: printed clearly, not counted in the failure total.
-func check_expected_fail(ok: bool, label: String, until: String) -> void:
-    if ok:
-        print("PASS " + label + " (marker can be removed)")
-    else:
-        print("EXPECTED-FAIL until " + until + ": " + label)
-        expected_failures += 1
 
 func ticks(n: int) -> void:
     for i in n:
@@ -184,9 +175,7 @@ func _probe() -> void:
     for climb in [["dirt",0.10],["dirt",0.20],["clay",0.10],["clay",0.20],["grass",0.10],["grass",0.20],["main",1],["main",2]]:
         var on: Dictionary
         var off: Dictionary
-        # The first run after a different climb comes out a few percent off (state the 150-step brake
-        # hold does not settle), so the traction-control-on climb runs once as a discarded warm-up.
-        for flag in [true,true,false]:
+        for flag in [true,false]:
             game.test_traction_control_allowed = flag
             var r: Dictionary
             if climb[0] == "main":
@@ -239,5 +228,4 @@ func _probe() -> void:
     print("BENCH TABLE")
     for line in table:
         print(line)
-    print("EXPECTED-FAIL count (not in total): ",expected_failures)
     quit(int(failures != 0))
