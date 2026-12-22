@@ -9,17 +9,24 @@ const KM_STEPS: Array[int] = [1,5,10,25,50,100,250,500,1000]
 var path := DEFAULT_PATH
 var places: Dictionary = {} # id -> true; the same object for the life of the logbook
 var dirty := false
+var save_failed := false # the outcome of the last write
 var _cfg := ConfigFile.new()
 
 ## A missing or damaged file gives an empty logbook. An empty `known_places` keeps every place.
+## Without the file, a temporary one is read: the game was killed just before the rename.
 func load_from(from := DEFAULT_PATH, known_places: Array = []) -> void:
 	path = from
 	dirty = false
+	save_failed = false
 	places.clear()
 	_cfg = ConfigFile.new()
-	if _cfg.load(path) != OK:
+	var tmp := path+".tmp"
+	var interrupted := not FileAccess.file_exists(path) and FileAccess.file_exists(tmp)
+	if _cfg.load(tmp if interrupted else path) != OK:
 		_cfg = ConfigFile.new()
 		return
+	if interrupted: # finish the rename: the next save overwrites the temporary file
+		DirAccess.rename_absolute(tmp,path)
 	if _cfg.has_section("places"):
 		for id in _cfg.get_section_keys("places"):
 			if known_places.is_empty() or id in known_places:
@@ -40,7 +47,7 @@ func add(stat: String, amount: float) -> void:
 	dirty = true
 
 func count(stat: String) -> float:
-	return float(_cfg.get_value("stats",stat,0.0))
+	return _number("stats",stat)
 
 func flush() -> void:
 	if dirty:
@@ -55,7 +62,12 @@ func submit(key: String, value: float) -> bool:
 	return true
 
 func record(key: String) -> float:
-	return float(_cfg.get_value("records",key,0.0))
+	return _number("records",key)
+
+## 0 for a missing value and for one that is not a number.
+func _number(section: String, key: String) -> float:
+	var value: Variant = _cfg.get_value(section,key,0.0)
+	return float(value) if value is int or value is float else 0.0
 
 ## Highest step of `KM_STEPS` passed between the two distances (metres), or 0.
 static func milestone(before_m: float, after_m: float) -> int:
@@ -65,8 +77,18 @@ static func milestone(before_m: float, after_m: float) -> int:
 			passed = km
 	return passed
 
-## Written aside and renamed, so an interrupted save never leaves half a file.
+func _write(to: String) -> Error:
+	return _cfg.save(to)
+
+## Written aside, read back and renamed: neither an interrupted save nor a full disk harms the old file.
 func _save() -> void:
-	_cfg.set_value("meta","version",VERSION)
+	_cfg.set_value("meta","version",maxi(int(_number("meta","version")),VERSION)) # a later release may have written it
 	var tmp := path+".tmp"
-	dirty = _cfg.save(tmp) != OK or DirAccess.rename_absolute(tmp,path) != OK
+	# On a full disk ConfigFile.save() may return OK and leave an empty file.
+	var written := _write(tmp) == OK and FileAccess.get_file_as_bytes(tmp) == _cfg.encode_to_text().to_utf8_buffer()
+	if not written and FileAccess.file_exists(tmp):
+		DirAccess.remove_absolute(tmp)
+	save_failed = not written or DirAccess.rename_absolute(tmp,path) != OK
+	dirty = save_failed
+	if save_failed:
+		push_warning("Logbook is not saved: "+path)
