@@ -1,9 +1,12 @@
 extends Node3D
 ## Optional cargo hauls, graded by care and not by time. Coupling a trailer starts its haul; standing in the
-## unloading zone delivers it. This node paints the zones, follows the integrity of every cargo, keeps the stars
-## in the logbook and words the messages. It only observes, except that a delivered trailer goes back to its bay.
+## unloading zone delivers it. Taking the flatbed 8×8 starts the fifth haul: its gifts go to three houses. This node
+## paints the zones, follows the integrity of every cargo, keeps the stars in the logbook and words the messages. It
+## only observes, except that a delivered trailer goes back to its bay and the boxes move from the flatbed to the houses.
 const Care = preload("res://cargo_care.gd")
 const Routes = preload("res://haul_routes.gd")
+const EightArt = preload("res://eight_by_eight_art.gd")
+const FLATBED := 1 # variant of the 8×8 that carries the gifts
 const HOLD := 1.5 # s of standing in the zone
 const STOP_SPEED := 0.3
 const RETURN_DISTANCE := 120.0 # m from the vehicle to a delivered trailer
@@ -14,6 +17,8 @@ const PANEL := Color("#303e43")
 const POST := Color("#626966")
 const PAINT_WIDTH := 0.22
 const PAINT_LIFT := 0.05 # m above the ground
+const STREET_LIFT := 0.10 # m, the asphalt of the town and its dashed line lie up to 6 cm above `sample`
+const GIFT_HOLD := 2.0 # s of standing at a house
 
 enum State {HOME,ON_WAY,DELIVERED}
 
@@ -30,10 +35,17 @@ var car: Vehicle
 var rig: Node
 var book
 var notices # notice_queue.gd, shared with the trials
+var gift_care := Care.new()
+var piles: Array[Node3D] = [] # gifts put down at the houses in the last run
 var _touch := false
 var _hauls: Array[TrailerHaul] = []
 var _coupled: TrailerHaul # behind the vehicle now
 var _still := 0.0 # s of standing in the zone
+var _gift_skin: Node3D # body with the boxes
+var _gift_stops: Array = [] # still to visit; a run goes on as long as there are any
+var _gift_still := 0.0 # s of standing at one of them
+var _gifts_flew := false
+var _gifts_said: Array[String] = [] # texts of the run that may still wait
 
 func setup(course: Node3D, car: Vehicle, rig: Node, book, notices, touch: bool) -> void:
     self.course = course
@@ -47,11 +59,13 @@ func setup(course: Node3D, car: Vehicle, rig: Node, book, notices, touch: bool) 
         haul.route = route
         haul.trailer = rig.trailers[route["kind"]]
         _hauls.append(haul)
-        _build_zone(route["center"],route["yaw"],Routes.ZONE_SIZE,"ВЫГРУЗКА · "+route["title"].to_upper())
+        _build_zone(route["center"],route["yaw"],Routes.ZONE_SIZE,"ВЫГРУЗКА · "+route["title"].to_upper(),PAINT_LIFT)
+    for stop: Dictionary in Routes.GIFT_STOPS:
+        _build_zone(stop["center"],stop["yaw"],Routes.GIFT_ZONE_SIZE,Routes.GIFTS["title"].to_upper(),STREET_LIFT)
 
-## Once per physics frame. Outside free roam everything waits as it is; a trailer cannot fly, so a flight changes
-## nothing for it.
-func step(dt: float, eligible: bool, _airborne: bool) -> void:
+## Once per physics frame. Outside free roam everything waits as it is; a trailer cannot fly, so a flight matters
+## only for the gifts.
+func step(dt: float, eligible: bool, airborne: bool) -> void:
     _couple(_haul_of(rig.attached) if eligible else null)
     if not eligible:
         return
@@ -60,26 +74,60 @@ func step(dt: float, eligible: bool, _airborne: bool) -> void:
             _step_parked(haul)
     if _coupled!=null and _coupled.state==State.ON_WAY:
         _step_towed(dt,_coupled)
+    if _gifts_under_way():
+        _step_gifts(dt,airborne)
 
-## The game calls this before a recovery moves the vehicle: the cargo pays for it, except in its own bay, where it
-## is whole again as soon as the trailer is uncoupled.
+## The game calls this before a recovery moves the vehicle: the cargo pays for it, except a trailer in its own bay,
+## where it is whole again as soon as it is uncoupled.
 func rescued() -> void:
-    if not _under_way() or rig.at_home(_coupled.trailer):
+    var towed: bool = _under_way() and not rig.at_home(_coupled.trailer)
+    if not towed and not _gifts_under_way():
         return
-    _coupled.care.penalize(Care.RESCUE)
     notices.hold(notices.MESSAGE_TIME) # the game says something about the recovery itself
-    notices.push("Груз пострадал: −%d %%" % roundi(Care.RESCUE))
+    var words := "Груз пострадал: −%d %%" % roundi(Care.RESCUE)
+    if towed:
+        _coupled.care.penalize(Care.RESCUE)
+        notices.push(words)
+        _gifts_said = _gifts_said.filter(func(text: String) -> bool: return text!=words) # the end of the gifts must not take it back
+    if _gifts_under_way():
+        gift_care.penalize(Care.RESCUE)
+        gift_care.skip(Care.SETTLE)
+        if not towed: # one message for both
+            _say_gifts(words)
 
-## Line under the messages while a cargo is on its way, or "".
+## The game calls this after a swap; `skin` is the body of the new vehicle. The flatbed comes with a full load, any
+## other vehicle ends the run without a word.
+func vehicle_changed(variant: int, skin: Node3D) -> void:
+    _take_gifts_back()
+    _gift_stops = []
+    for pile in piles:
+        pile.queue_free()
+    piles.clear()
+    if variant!=FLATBED:
+        return
+    _gift_skin = skin
+    _gift_stops = Routes.GIFT_STOPS.duplicate()
+    _gift_still = 0.0
+    _gifts_flew = false
+    gift_care.reset()
+    gift_care.skip(Care.SETTLE)
+    EightArt.set_gift_count(skin,EightArt.GIFT_COUNT)
+    notices.hold(notices.MESSAGE_TIME) # the game names the new vehicle first
+    _say_gifts("Подарки в кузове: развези по трём домам Северного  ·  "+_where())
+
+## Line under the messages while a cargo is on its way, or "". A trailer goes before the gifts.
 func hud() -> String:
-    if not _under_way():
-        return ""
-    var left := _flat(_coupled.trailer.global_position).distance_to(_coupled.route["center"])
-    return "ГРУЗ %d %%  ·  %s  %d м" % [_percent(_coupled.care),_coupled.route["to"],roundi(left)]
+    if _under_way():
+        return _line(_coupled.care,_coupled.route["to"],_flat(_coupled.trailer.global_position).distance_to(_coupled.route["center"]))
+    if _gifts_under_way():
+        return _line(gift_care,Routes.GIFTS["to"],_flat(car.global_position).distance_to(_next_stop()["center"]))
+    return ""
 
-## Where the cargo goes, as x and z, or null.
+## Where the cargo goes, as x and z, or null. The gifts go to the nearest house that has none yet.
 func target() -> Variant:
-    return _coupled.route["center"] if _under_way() else null
+    if _under_way():
+        return _coupled.route["center"]
+    return _next_stop()["center"] if _gifts_under_way() else null
 
 ## Section of the logbook page: one row per haul.
 func section() -> Dictionary:
@@ -98,8 +146,15 @@ func care(kind: int) -> Care:
 func _rows() -> Array:
     var rows := []
     for haul in _hauls:
-        rows.append(["%s → %s" % [haul.route["title"],haul.route["to"]],_stars(haul.route["id"])])
+        rows.append(_row(haul.route))
+    rows.append(_row(Routes.GIFTS))
     return rows
+
+func _row(haul: Dictionary) -> Array:
+    return ["%s → %s" % [haul["title"],haul["to"]],_stars(haul["id"])]
+
+func _line(cargo: Care, to: String, metres: float) -> String:
+    return "ГРУЗ %d %%  ·  %s  %d м" % [_percent(cargo),to,roundi(metres)]
 
 func _stars(id: String) -> int:
     return clampi(int(book.record("haul/"+id)),0,3) # the file may be edited by hand
@@ -136,7 +191,10 @@ func _take_back(haul: TrailerHaul) -> void:
     notices.withdraw(haul.route.get("hint",""))
 
 func _call(haul: TrailerHaul) -> String:
-    return "Рейс: %s → %s  ·  %s" % [haul.route["title"],haul.route["to"],"цель — на карте" if _touch else "K — карта"]
+    return "Рейс: %s → %s  ·  %s" % [haul.route["title"],haul.route["to"],_where()]
+
+func _where() -> String:
+    return "цель — на карте" if _touch else "K — карта"
 
 func _step_towed(dt: float, haul: TrailerHaul) -> void:
     var trailer := haul.trailer
@@ -164,6 +222,69 @@ func _step_parked(haul: TrailerHaul) -> void:
         haul.state = State.HOME
         haul.care.reset()
 
+func _gifts_under_way() -> bool:
+    return not _gift_stops.is_empty()
+
+func _next_stop() -> Dictionary:
+    var at := _flat(car.global_position)
+    return _gift_stops.reduce(func(best: Dictionary, stop: Dictionary) -> Dictionary:
+        return stop if at.distance_to(stop["center"])<at.distance_to(best["center"]) else best)
+
+func _say_gifts(words: String) -> void:
+    _gifts_said.append(words)
+    notices.push(words)
+
+func _take_gifts_back() -> void:
+    for words in _gifts_said:
+        notices.withdraw(words)
+    _gifts_said.clear()
+
+func _step_gifts(dt: float, airborne: bool) -> void:
+    if airborne:
+        gift_care.skip(Care.SETTLE) # still runs after the landing
+        _gift_still = 0.0
+        if not _gifts_flew:
+            _gifts_flew = true
+            notices.hold(notices.MESSAGE_TIME) # the game speaks about the take-off itself
+            _say_gifts("Подарки по воздуху: за аккуратность звёзд не будет")
+        return
+    gift_care.step(dt,car.linear_velocity,car.global_basis.y)
+    var stop := _next_stop() # the stops do not overlap, so the vehicle can only be inside the nearest one
+    var inside := Routes.inside(stop["center"],stop["yaw"],Routes.GIFT_ZONE_SIZE,_flat(car.global_position))
+    _gift_still = _gift_still+dt if inside and car.linear_velocity.length()<STOP_SPEED else 0.0
+    if _gift_still>=GIFT_HOLD:
+        _gift_still = 0.0
+        _give_gifts(stop)
+
+## One share of the boxes goes from the flatbed to the house.
+func _give_gifts(stop: Dictionary) -> void:
+    _gift_stops.erase(stop)
+    var of := Routes.GIFT_STOPS.size()
+    var given := of-_gift_stops.size()
+    @warning_ignore("integer_division")
+    var share := EightArt.GIFT_COUNT/of
+    EightArt.set_gift_count(_gift_skin,share*_gift_stops.size())
+    _put_down(stop,share)
+    if _gifts_under_way():
+        _say_gifts("Подарки доставлены: %d из %d" % [given,of])
+        return
+    _take_gifts_back()
+    var stars := Care.stars(gift_care.integrity,_gifts_flew)
+    improved = book.submit("haul/"+Routes.GIFTS["id"],stars) or improved
+    notices.push("Все подарки доставлены  ·  груз %d %%  ·  звёзд: %d из 3" % [_percent(gift_care),stars])
+
+## A row of boxes on the ground, along the street, with its middle at the point of the house.
+func _put_down(stop: Dictionary, count: int) -> void:
+    var pile := Node3D.new()
+    pile.position = _on_ground(stop["pile"])
+    pile.rotation.y = stop["yaw"]-PI*0.5
+    var gifts := EightArt.gifts(count,0.0) as MeshInstance3D
+    var middle := gifts.get_aabb().get_center()
+    gifts.position = -Vector3(middle.x,0.0,middle.z)
+    pile.add_child(gifts)
+    add_child(pile)
+    piles.append(pile)
+
 ## Rounded down: 89.6 % is not yet the 90 of the third star.
 func _percent(cargo: Care) -> int:
     return floori(cargo.integrity)
@@ -175,11 +296,11 @@ func _on_ground(p: Vector2, lift := 0.0) -> Vector3:
     return Vector3(p.x,course.sample(p.x,p.y)+lift,p.y)
 
 ## Amber outline on the ground and a sign on the right of the way in, both without collision.
-func _build_zone(center: Vector2, yaw: float, size: Vector2, caption: String) -> void:
+func _build_zone(center: Vector2, yaw: float, size: Vector2, caption: String, lift: float) -> void:
     var zone := Node3D.new()
     zone.position = _on_ground(center)
     add_child(zone)
-    zone.add_child(_outline(zone.position,Routes.corners(center,yaw,size)))
+    zone.add_child(_outline(zone.position,Routes.corners(center,yaw,size),lift))
     var spot := center+Vector2(-size.x*0.5-2.6,0.0).rotated(-yaw)
     var stand := Node3D.new()
     stand.position = _on_ground(spot)-zone.position
@@ -201,7 +322,7 @@ func _build_zone(center: Vector2, yaw: float, size: Vector2, caption: String) ->
         stand.add_child(words)
 
 ## One flat ribbon around the zone, in steps of up to 1 m so that it follows the ground.
-func _outline(origin: Vector3, ring: PackedVector2Array) -> MeshInstance3D:
+func _outline(origin: Vector3, ring: PackedVector2Array, lift: float) -> MeshInstance3D:
     var tool := SurfaceTool.new()
     tool.begin(Mesh.PRIMITIVE_TRIANGLES)
     tool.set_normal(Vector3.UP)
@@ -215,7 +336,7 @@ func _outline(origin: Vector3, ring: PackedVector2Array) -> MeshInstance3D:
             var a := from+along*length*j/steps
             var b := from+along*length*(j+1)/steps
             for p: Vector2 in [a-side,a+side,b+side,a-side,b+side,b-side]:
-                tool.add_vertex(_on_ground(p,PAINT_LIFT)-origin)
+                tool.add_vertex(_on_ground(p,lift)-origin)
     var paint := MeshInstance3D.new()
     paint.mesh = tool.commit()
     var material := _material(PAINT)

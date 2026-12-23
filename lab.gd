@@ -1045,6 +1045,7 @@ func _set_eight_variant(variant: int) -> void:
     _configure_flight(variant)
     garage.update_modes(1.0 if variant>=0 else 0.0,0.0)
     mountain_fleet.set_active(variant,garage.active_id)
+    hauls.vehicle_changed(variant,body_art if variant<0 else big_body_art[variant])
 
 func _garage_swap() -> void:
     if not free_mode or flight.active:

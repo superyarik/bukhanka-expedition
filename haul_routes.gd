@@ -15,6 +15,19 @@ const TRAILER_ROUTES: Array = [
     # South of the drift pad, with the long side along its edge; the way in is from the ring road in the east.
     {"id":"car","kind":3,"title":"Спорткар","place":"drift","to":"Дрифт-полигон","center":Vector2(328.0,236.0),"yaw":-1.65,"returned":"Спорткар вернулся на полигон"}
 ]
+const GIFTS := {"id":"gifts","title":"Подарки","to":"Посёлок Северный"}
+const GIFT_ZONE_SIZE := Vector2(5.0,9.0)
+## Stops of the flatbed 8×8 on the streets of the town, each at the kerb of a house whose door faces the street;
+## `pile` is where its gifts are put down. The order is that of a drive in from the north (+z, up on the map): always
+## the nearest one next.
+const GIFT_STOPS: Array = [
+    # The northern street, near its eastern end.
+    {"center":Vector2(-415.0,-61.3),"yaw":-PI*0.5,"pile":Vector2(-418.0,-68.6)},
+    # The southern street, near its eastern end.
+    {"center":Vector2(-415.0,-123.7),"yaw":PI*0.5,"pile":Vector2(-412.0,-113.0)},
+    # The same street, near its western end.
+    {"center":Vector2(-341.0,-123.7),"yaw":PI*0.5,"pile":Vector2(-338.2,-113.0)}
+]
 const EDGE := 0.001 # m, so that the corners themselves are inside
 
 static func inside(center: Vector2, yaw: float, size: Vector2, p: Vector2) -> bool:
