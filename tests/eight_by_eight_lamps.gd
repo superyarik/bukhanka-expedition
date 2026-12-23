@@ -96,7 +96,10 @@ func _probe() -> void:
         check(lamps.groups["fog_front"].size()==2 and lamps.groups["fog_rear"].size()==1,name+": one set of fog materials")
         Input.action_press("Brakes")
         await ticks(25)
-        check(lamps.energy("tail")>2.0 and lit_meshes("tail",2.0).size()>=1,name+": brake lights a visible red tail mesh")
+        # the van has the stock clusters with a stop section, the flatbed one lamp per side for tail and stop
+        var stop_id := "stop" if variant==0 else "rear"
+        check(lamps.energy(stop_id)>2.0 and lit_meshes(stop_id,2.0).size()>=1,name+": brake lights a visible red stop mesh")
+        check(variant!=0 or (lit_meshes("tail",2.0).is_empty() and lit_meshes("tail",0.3).size()>=1),name+": tail sections do not join the stop lamps")
         Input.action_release("Brakes")
         await ticks(25)
         Input.action_press("drive_backward")
@@ -141,7 +144,7 @@ func _probe() -> void:
     for variant in [0,1,-1,1,-1]:
         game._set_eight_variant(variant)
         await ticks(20)
-        var dark: bool = lamps.energy("head")==0.0 and lamps.energy("tail")==0.0 and lamps.energy("corner_l")==0.0 and lit_meshes("head",0.01).is_empty() and lit_meshes("tail",0.01).is_empty()
+        var dark: bool = lamps.energy("head")==0.0 and lamps.energy("tail")==0.0 and lamps.energy("corner_l")==0.0 and lit_meshes("head",0.01).is_empty() and lit_meshes("tail",0.01).is_empty() and lit_meshes("stop",0.01).is_empty() and lit_meshes("rear",0.01).is_empty()
         check(dark and lamps.fog_on and lamps.energy("fog_front")>1.0 and lit_meshes("fog_front",1.0).size()==2,"lights off: body %d stays dark, fog lamps stay on"%variant)
     check(beams_at(stock.head,0.001) and fog_at(stock.fog,stock.fog_rear),"back in the stock van: beams and fog on the original points")
     check(lamps.groups["fog_front"].size()==2 and lamps.groups["fog_rear"].size()==1 and lamps.get_children().filter(func(n: Node) -> bool: return n is SpotLight3D).size()==2+2+2,"no duplicated fog groups or lights after many swaps")

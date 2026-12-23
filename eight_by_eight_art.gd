@@ -218,7 +218,7 @@ static func add_lenses(skin: Node3D, variant: int) -> Array:
                 if mat!=null and mat.resource_name.begins_with("Tail lamp"):
                     var red := _glass(Color("#ff2919"))
                     mesh.set_surface_override_material(i,red)
-                    pairs.append([red,"tail"])
+                    pairs.append([red,"rear"])
         # One horizontal block per side as on a real flatbed: amber outboard, red inboard.
         # Left is the driver's side (-X, the front is -Z).
         for side in [-1.0,1.0]:

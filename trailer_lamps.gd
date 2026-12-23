@@ -96,7 +96,7 @@ func pane_position(id: String) -> Vector3:
 
 ## Copies the van's lamp energies; fog (left) and reversing (right) lamps are separate ones.
 func mirror(source: Node3D) -> void:
-    var tail: float = source.energy("tail")
+    var tail: float = source.energy("rear") # one lamp per side: tail and stop together
     _glow("tail_l",tail)
     _glow("tail_r",tail)
     _glow("fog",source.energy("fog_rear"))

@@ -55,7 +55,7 @@ func _material_lenses(m: MeshInstance3D) -> void:
         var id := material.resource_name.trim_prefix("vanlamp_").get_slice("__",0)
         var clone := material.duplicate() as StandardMaterial3D
         clone.emission_enabled = true
-        clone.emission = Color("#fff9e8") if id=="head" or id=="reverse" else (Color("#ff2919") if id=="tail" else Color("#ff991c"))
+        clone.emission = Color("#fff9e8") if id=="head" or id=="reverse" else (Color("#ff2919") if id=="tail" or id=="stop" else Color("#ff991c"))
         clone.emission_energy_multiplier = 0.0
         add_lens(clone,id)
         m.set_surface_override_material(i,clone)
@@ -173,7 +173,11 @@ func advance(dt: float, night: float, brake: bool, backing: bool, steer: float) 
     var right := pulse if turn<0.0 else 0.0
     var base := 1.0 if headlights_on else 0.0
     _glow("head",2.9*base)
-    _glow("tail",2.85 if brake else 0.62*base)
+    # The rear corner cluster of a van, top to bottom: turn signal, stop lamp, tail lamp.
+    # `rear` is for bodies and trailers with one red lamp per side doing both jobs.
+    _glow("tail",0.62*base)
+    _glow("stop",2.85 if brake else 0.0)
+    _glow("rear",2.85 if brake else 0.62*base)
     _glow("reverse",2.03 if backing else 0.0)
     _glow("corner_l",0.32*base+left*2.45)
     _glow("corner_r",0.32*base+right*2.45)
