@@ -1,7 +1,7 @@
 config_version=5
 [application]
 config/name="Буханка: Лесная экспедиция"
-config/version="0.36.3"
+config/version="0.37.0"
 config/icon="res://icon.png"
 boot_splash/bg_color=Color(0.016, 0.02, 0.012, 1)
 boot_splash/image="res://art/splash.png"
