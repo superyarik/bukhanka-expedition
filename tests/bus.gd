@@ -7,6 +7,7 @@ const Run = preload("res://bus_run.gd")
 const PATH := "user://logbook-test.cfg"
 const SEED := 10 # from `proseka`: 2 get in, then all kinds of stops, one of them without a free seat
 const LOOP: Array[String] = ["kordon","proseka","khutor","square","opushka","pond"]
+const BOAT := 2 # a trailer
 const OPEN := 0.5 # s, the door
 const TRIP := 1.1
 const STEP := 0.45
@@ -103,6 +104,26 @@ func spot(id: String, up := 0.5) -> Vector3:
     var at: Vector2 = Routes.STOPS[id].park
     return Vector3(at.x,game.course.sample(at.x,at.y)+up,at.y)
 
+## Puts the boat behind the van and couples it.
+func couple() -> void:
+    behind()
+    game.trailer_rig._connect_hitch(game.trailer_rig.trailers[BOAT])
+
+## `gap` metres between the drawbar and the ball.
+func behind(gap := 0.0) -> void:
+    var rig: Node3D = game.trailer_rig
+    var boat: RigidBody3D = rig.trailers[BOAT]
+    var yaw := car.global_rotation.y-PI
+    var back: Vector3 = -Vector3(sin(yaw),0.0,cos(yaw))*(rig.LENGTHS[BOAT]+rig.hitch_offset().z+gap)
+    boat.global_transform = Transform3D(Basis(Vector3.UP,yaw),car.global_position+back)
+    PhysicsServer3D.body_set_state(boat.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,boat.global_transform)
+
+## The boat goes back to its bay.
+func unhook() -> void:
+    game.trailer_rig.detach()
+    if game.trailer_rig.home_free(game.trailer_rig.trailers[BOAT]):
+        game.trailer_rig.park_home(game.trailer_rig.trailers[BOAT])
+
 func riders() -> int:
     return bus.sharks.seated().size()
 
@@ -155,6 +176,7 @@ func _probe() -> void:
     car.freeze = true
     await _sides()
     await _hints()
+    await _trailer_at_other_stop()
     await _boarding()
     await _whole_lap()
     await _skipping()
@@ -208,6 +230,41 @@ func _hints() -> void:
     await ticks(4)
     check(game.hint.text=="АВТОБУС  ·  Поверни правый борт к остановке","the wrong side (%s)" % game.hint.text)
     check(not game.haul_label.visible and bus.target()==null and game.free_map.bus_target==null,"without a lap there is no line and no goal")
+
+## At a stop of another route any line of a trailer comes before the hint of the bus.
+func _trailer_at_other_stop() -> void:
+    var rig: Node3D = game.trailer_rig
+    var words := "ОСТАНОВКА  ·  здесь маршрут 2, твой — 1"
+    place("lug")
+    await ticks(3)
+    check(game.hint.text==words and rig.status(game.touch_ui)=="","no trailer: the hint names the route (%s)" % game.hint.text)
+    behind()
+    await ticks(3)
+    check(rig.attached==null and game.hint.text==("Сцепка готова · Лодка" if game.touch_ui else "P — прицепить · Лодка"),"a loose trailer at the ball: how to couple it (%s)" % game.hint.text)
+    behind(2.5)
+    await ticks(3)
+    check(rig.attached==null and game.hint.text.begins_with("Лодка · Подведи фаркоп") and game.hint.text==rig.status(game.touch_ui),"2.5 m away: the way to its drawbar (%s)" % game.hint.text)
+    couple()
+    await ticks(3)
+    check(rig.attached!=null and game.hint.text==("ПРИЦЕП · Лодка" if game.touch_ui else "P — отцепить · Лодка") and bus.hud()=="","a coupled trailer: its line, none of the bus (%s)" % game.hint.text)
+    var boat: RigidBody3D = rig.attached
+    var straight := boat.global_basis
+    var gear: int = car.current_gear
+    boat.global_basis = car.global_basis
+    car.current_gear = -1
+    game._process(0.0)
+    check(rig.reverse_blocked() and game.hint.text.begins_with("Большой угол сцепки"),"a folded one: the warning (%s)" % game.hint.text)
+    car.current_gear = gear
+    boat.global_basis = straight
+    unhook()
+    await ticks(3)
+    check(game.hint.text==words,"the trailer is gone: the route again (%s)" % game.hint.text)
+    # The own stop calls first, with a loose trailer too.
+    place("proseka",0.0,15.0)
+    behind()
+    await ticks(3)
+    check(rig.status(game.touch_ui).contains("Лодка") and game.hint.text=="АВТОБУС 1  ·  правым бортом к остановке","a loose trailer at the own stop: the bus first (%s)" % game.hint.text)
+    unhook()
 
 func _boarding() -> void:
     var rest: Transform3D = game.plush.transform

@@ -26,8 +26,7 @@ const COMFORT := 93.0 # %, 2 under the least measured: 95.1…96.9 with the spee
 var time := 400.0 # s for a lap
 var stray := 3.5 # m off the line, farthest; measured: 2.5
 var upright := 0.85 # least up.y; measured: 0.91
-var first := SEED # of the lap: at every stop of it somebody gets in or out
-var loop := LOOP # the stops in driving order; the line begins less than 100 m before the first one
+var loop: Array[String] = LOOP.duplicate() # the stops in driving order; the line begins less than 100 m before the first one
 var line := PackedVector2Array() # points 1 m apart
 var limits := PackedFloat32Array() # m/s at each of them
 var stop_at: Array[int] = [] # the points of the stops in the order of the lap
@@ -185,7 +184,7 @@ func set_off(how: Dictionary) -> void:
     manner = how
     make_line()
     plan()
-    bus.seed = first
+    bus.seed = SEED # at every stop of the lap somebody gets in or out
     await stand()
 
 ## Puts the van on the first point of the line, in the direction of it.

@@ -31,15 +31,17 @@ extends RefCounted
 ## pulling away on asphalt, where the clutch bites with 6 m/s² under any pedal that moves the van. A driver who floors it
 ## from every stop but is calm otherwise loses 5.4…7.4; one who does not slow down for the trough loses 7.0…9.5.
 ##
-## The other routes, whole laps, 2026-12-23. The loss in % with the common profile and, on route 2, with its `ease`:
+## The other routes, whole laps, 2026-12-23. The loss in % with the common profile and, on route 2, with its `ease`.
+## All were driven but for the 0.4…1.1, which is 0.4 of the 1.0…2.7:
 ##   the driver                                         2, common   2, ease 0.4   3          4
 ##   slows down for every ridge and pit, five drives    1.0…2.7     0.4…1.1       0.1…0.2    0.0…0.1
 ##   15 km/h on the saw-toothed part, else 30           39.7        16.6
 ##   20 km/h whatever the road                          33.8        13.5
 ##   25 km/h                                            57.2        22.9
-##   30 km/h                                            84.6        33.8          15.0       4.7
+##   30 km/h                                            84.6        28.2…38.3     15.0       4.7
 ## Route 2 has an `ease` because its ring road is saw-toothed by a defect of the terrain: with the common profile a
-## steady 20 km/h ends with one star. With 0.4 it is two stars, 30 km/h is one, a driver who watches the road has three.
+## steady 20 km/h ends with one star. With 0.4 it is two stars, and a driver who watches the road has three. 30 km/h is on
+## the line between one star and two: five drives with the speed ±1 m/s and the look ±2 m lost 28.2…38.3, the middle one 33.8.
 ## The thresholds, the price of a recovery, of a skipped stop and of lying on the side stay as they are. The worst part,
 ## 46 of the 85, is from (-200, 512) to (-335, 305). The other bad places: (177, -245), (274, -145), (296, -110),
 ## (309, -86), (320, -60), (331, -33), (359, 120), (-359, 179), (-355, 71).

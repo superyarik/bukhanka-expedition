@@ -1,7 +1,7 @@
 extends "res://tests/bus_lap_routes.gd"
 ## The rough places of the routes 2…4, risks 7…9 of the design, with sharks aboard: the mud pit on the ring and the
 ## way round it over the wash, the ford in 4L, a van that waits on the slope of the stop at the pass.
-const CREEP := 0.10 # m, in 5 s; measured: 0.045, the locked tyres give way by a centimetre a second
+const CREEP := 0.07 # m, in 5 s; measured: 0.045, the locked tyres give way by a centimetre a second
 
 func _probe() -> void:
     if not start_game():

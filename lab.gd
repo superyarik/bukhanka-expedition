@@ -1516,7 +1516,7 @@ func _process(dt: float) -> void:
     var hint_font := HINT_FONT
     var long_hint := bus_hint if hint.text==bus_hint else ""
     var folded := car.current_gear<0 and trailer_rig.reverse_blocked()
-    if (bus_hint.is_empty() or folded) and not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
+    if (bus_hint.is_empty() or bus.elsewhere() or folded) and not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
         var bay_hint := trials.bay_hint()
         hint.text = tow_status if bay_hint.is_empty() else bay_hint
         long_hint = bay_hint

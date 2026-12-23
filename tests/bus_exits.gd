@@ -1,8 +1,6 @@
 extends "res://tests/bus.gd"
 ## Every way out of a bus lap, with the door shut and in the middle of an exchange: the pedals are free, the door is
 ## shut, the sharks are in the pool or on their seats. Then T, the refusals, the taxi, the trailer and the 8x8.
-const BOAT := 2
-
 func _probe() -> void:
     if not start_game():
         return
@@ -79,27 +77,12 @@ func _table() -> void:
 func _restore() -> void:
     game.flight.stop()
     game.taxi.set_enabled(false)
-    game.trailer_rig.detach()
-    if game.trailer_rig.home_free(game.trailer_rig.trailers[BOAT]):
-        game.trailer_rig.park_home(game.trailer_rig.trailers[BOAT])
+    unhook()
     game._set_eight_variant(-1)
     if not game.free_mode:
         await press("switch_mode")
     car.freeze = true
     await ticks(3)
-
-## Puts the boat behind the van and couples it.
-func couple() -> void:
-    behind()
-    game.trailer_rig._connect_hitch(game.trailer_rig.trailers[BOAT])
-
-func behind() -> void:
-    var rig: Node3D = game.trailer_rig
-    var boat: RigidBody3D = rig.trailers[BOAT]
-    var yaw := car.global_rotation.y-PI
-    var back: Vector3 = -Vector3(sin(yaw),0.0,cos(yaw))*(rig.LENGTHS[BOAT]+rig.hitch_offset().z)
-    boat.global_transform = Transform3D(Basis(Vector3.UP,yaw),car.global_position+back)
-    PhysicsServer3D.body_set_state(boat.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,boat.global_transform)
 
 ## The price of a recovery, on wheels.
 func _rescue() -> void:

@@ -14,6 +14,8 @@ extends Node3D
 ## rescued()          before a recovery moves the van: an open exchange ends at once, the comfort pays.
 ## teleported()       from every teleport, before the van moves: an open exchange ends at once, the jump is no jolt.
 ## hud() -> String    for the hint line, or "".      status() -> String  the line under the messages, or "".
+## elsewhere() -> bool  no lap, and no stop of this route is near: hud() can only name the routes of another stop, and
+##                    any line of a trailer comes before that.
 ## target() -> Variant  `park` of the next stop, or null.
 ## map_state() -> Dictionary  for both maps, {} while the bus is not available: "line" (closed), "stops" (their `park`),
 ##                    "color" (of the van), "next" (target()) and "done": how many points of the line are behind. During a lap the
@@ -198,7 +200,7 @@ func hud() -> String:
     if not _available or _frames<BUILD_FRAME:
         return ""
     var near := _nearest()
-    if not run.active and _distance(near)>=HINT_REACH:
+    if elsewhere():
         return "" if _towing else _other_stop()
     if not run.active and near==_served:
         return ""
@@ -212,6 +214,9 @@ func hud() -> String:
     if run.active:
         return "МАРШРУТ %d  →  %s  ·  %d м" % [route,_stops[_next()].name,roundi(_distance(_next()))]
     return "АВТОБУС %d  ·  правым бортом к остановке" % route
+
+func elsewhere() -> bool:
+    return not active() and _distance(_nearest())>=HINT_REACH
 
 func status() -> String:
     if not active():
