@@ -216,7 +216,7 @@ func fly_eight(variant: int) -> void:
         lowest_hull = minf(lowest_hull,hull_clearance())
     print(tag,"DROP fastest=",fastest," ignite=",ignition," last_speed=",terminal," lowest_hull=",lowest_hull)
     check(fastest<-11.0 and ignition>2.0 and restored,tag+"real free fall, then the thrust comes back near the ground")
-    check(not flight.active and absf(terminal)<0.8 and lowest_hull>0.30,tag+"gentle touchdown, the hull never touches the ground")
+    check(not flight.active and absf(terminal)<1.2 and lowest_hull>0.30,tag+"gentle touchdown, the hull never touches the ground")
     check(car.get_wheel_contact_count()==8 and car.wheel_array.all(func(w: Wheel) -> bool: return w.wheel_node.visible),tag+"after the fall it stands on all eight wheels")
 
 func _probe() -> void:

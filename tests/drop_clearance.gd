@@ -47,9 +47,11 @@ func _probe() -> void:
         min_y=minf(min_y,ride.position.y)
         if not flight.active:
             break
+    var run:=Vector2(ride.linear_velocity.x,ride.linear_velocity.z).length() if not flight.active else -1.0
+    var along:=ride.linear_velocity.dot(-ride.global_basis.z)
     await ticks(45)
     print("MOVING touchdown active=",flight.active," flare=",flight.drop_flare," pos=",ride.position," contacts=",ride.get_wheel_contact_count()," v=",ride.linear_velocity," fv=",flight.velocity)
-    check(not flight.active and ride.get_wheel_contact_count()==4 and ride.linear_velocity.length()<0.45,"moving drop brakes horizontally and settles on four wheels")
+    check(not flight.active and ride.get_wheel_contact_count()==4 and run>2.0 and run<7.5 and along>2.0 and ride.linear_velocity.length()<7.5,"moving drop brakes to a small run and rolls on four wheels (%.1f m/s at touchdown)" % run)
     check(min_y>=p.y-0.09 and ride.position.z>p.z+15.0,"coasts over the map without penetrating the ground")
     var landing:=Vector3(282.0,game.course.sample(282.0,182.0)+0.60,182.0)
     game._teleport(landing,PI)

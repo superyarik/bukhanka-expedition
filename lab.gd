@@ -880,9 +880,17 @@ func _physics_process(dt: float) -> void:
         if result == 1:
             var p := car.global_position
             var from_drop := flight.drop_flare
+            var roll_out := flight.roll_out
             _teleport(p,flight.yaw,false)
             if from_drop:
                 _seed_touchdown_suspension()
+                # A drop ends on the move: the van keeps its run and the wheels already turn with the road.
+                car.linear_velocity = roll_out
+                car.local_velocity = roll_out*car.global_basis
+                car.previous_global_position = car.global_position-roll_out*dt
+                PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY,roll_out)
+                for wheel: Wheel in car.wheel_array:
+                    wheel.spin = roll_out.length()/wheel.tire_radius
             _notify("Посадка завершена. Можно ехать.")
         elif result == 2:
             _notify("Слишком неровно для посадки. Найди площадку.")
@@ -1445,6 +1453,8 @@ func _process(dt: float) -> void:
     garage.update_modes(1.0 if car.eight_by_eight_variant>=0 else flight.gear_tuck,drift.blend)
     var signal_turn := ground_steer if not flight.active else 0.0
     lamps.set_airborne(flight.active)
+    # The beams turn with the body when it banks or tumbles in the air.
+    lamps.transform = flight.tilt if flight.active else Transform3D.IDENTITY
     lamps.advance(dt,day_night.blend, not flight.active and (car.brake_input>0.11 or car.handbrake_input>0.15),not flight.active and car.current_gear<0,signal_turn)
     if is_instance_valid(trailer_rig.attached):
         trailer_rig.trailer_lamps[trailer_rig.attached].mirror(lamps)

@@ -9,6 +9,21 @@ const FLARE_DECEL := 32.0
 const FLARE_PROFILE_DECEL := 24.0
 const CRAWL_HEIGHT := 0.88
 const DROP_MIN_HEIGHT := 2.0
+## With the engines out the van turns as a free body. Numbers per unit of mass, body axes (x right,
+## y up, z back): a box 1.9 x 1.9 x 4.4 m, air drag gathered at a point behind the heavy nose.
+const CENTRE := Vector3(0,0.85,0)
+const INERTIA := Vector3(1.91,1.93,0.61)
+const AIR_GRIP := Vector3(0.050,0.065,0.018)   # side, belly, nose
+const AIR_ARM := Vector3(0,0.12,0.55)
+const SPIN_DAMP := Vector3(0.030,0.030,0.008)
+const SPIN_LIMIT := 9.0
+const CUT_KICK := Vector3(-0.35,0.25,0.9)      # rad/s: the pods never die in the same instant
+const LEVEL_RATE := 7.5                        # rad/s: how stiff the stabiliser pulls the van level
+const LEVEL_ENOUGH := 0.2                      # rad: the wheels come down only when the van is this level
+const LEVEL_TIME := 0.32                       # seconds of fall the stabiliser gets before the braking
+const ROLL_OUT := Vector2(3.0,7.0)             # m/s: the van touches down rolling, no slower and no faster
+const TOUCH_SINK := 1.0                        # m/s down at the moment the wheels meet the ground
+const FLARE_ROOM := 0.35                       # the braking ends this high; the rest is the steady sink
 ## `gear_tuck` runs 0..1: the wheels lie flat at FOLDED, the thrusters light from IGNITION on.
 const FOLDED := 0.72
 const IGNITION := 0.80
@@ -18,7 +33,7 @@ const GEAR_UP_HEIGHT := 0.75
 const GEAR_DOWN_HEIGHT := 2.6
 const GEAR_HOLD := 0.95
 ## An engine-off drop brakes on the relit thrusters first and swaps to the wheels this low.
-const DROP_GEAR_HEIGHT := 3.0
+const DROP_GEAR_HEIGHT := 5.0
 const UNLIT_CLIMB := 1.5
 # The clearance box `sweep` is centred this high above the axle line.
 const SWEEP_CENTER := 0.93
@@ -66,9 +81,18 @@ var gear_process: Array[bool] = []
 var gear_visible: Array[bool] = []
 var gear_pod: Array[int] = [] # which pod each wheel folds onto
 var art: Node3D
-var art_rest := Vector3.ZERO
 var flight_pitch := 0.0
 var flight_roll := 0.0
+## Attitude over the level, yawed frame of the body, and its rate in body axes. Powered flight sets
+## it from pitch and roll; with the engines out it is a free rotation.
+var tumble := Basis.IDENTITY
+var spin := Vector3.ZERO
+## What the skin, the pods, the folded wheels and the lamp beams are turned by, in body space.
+var tilt := Transform3D.IDENTITY
+var art_home := Transform3D.IDENTITY
+var pivot := 0.0                   # 0 turns about the axle line, 1 about the centre of mass
+var drops := 0
+var roll_out := Vector3.ZERO       # velocity the van keeps when a drop ends on the wheels
 # Set per vehicle by configure(): half the wheel width and the rim radius, which place and size
 # the nozzle on a folded wheel, and the half-extents of the rectangle sampled before touchdown.
 var nozzle_face := 0.0
@@ -359,7 +383,12 @@ func start() -> void:
     flight_pitch = 0.0
     flight_roll = 0.0
     if is_instance_valid(art):
-        art_rest = art.rotation
+        art_home = art.transform
+    tumble = Basis.IDENTITY
+    spin = Vector3.ZERO
+    tilt = Transform3D.IDENTITY
+    pivot = 0.0
+    roll_out = Vector3.ZERO
     active = true
     landing = false
     engine_cut=false
@@ -367,7 +396,7 @@ func start() -> void:
     engine_power=1.0
     glow_material.emission_energy_multiplier=1.65
     burst = 0.0
-    fx.rotation = Vector3.ZERO
+    fx.transform = Transform3D.IDENTITY
     fx.show()
     _pose_gear()
     sync_engine_spill(0.0)
@@ -389,9 +418,13 @@ func stop() -> void:
     engine_power=0.0
     fx.hide()
     sync_engine_spill(0.0)
-    fx.rotation = Vector3.ZERO
+    fx.transform = Transform3D.IDENTITY
+    tumble = Basis.IDENTITY
+    spin = Vector3.ZERO
+    tilt = Transform3D.IDENTITY
+    pivot = 0.0
     if is_instance_valid(art):
-        art.rotation = art_rest
+        art.transform = art_home
     for i in body.wheel_array.size():
         var wheel: Wheel = body.wheel_array[i]
         wheel.wheel_node.transform = gear_home[i]
@@ -417,7 +450,7 @@ func toggle_landing() -> void:
 ## outwards, so the rim faces the ground), and only then light the rims as thrusters. Landing runs it
 ## backwards: thrusters out in the air, wheels upright, touchdown on the wheels.
 func _update_landing_gear(dt: float) -> void:
-    var extending := landing and altitude() < (DROP_GEAR_HEIGHT if drop_flare else GEAR_DOWN_HEIGHT)
+    var extending := landing and altitude() < (DROP_GEAR_HEIGHT if drop_flare else GEAR_DOWN_HEIGHT) and (not drop_flare or lean() < LEVEL_ENOUGH)
     var requested := 0.0 if extending or (not landing and altitude()<GEAR_UP_HEIGHT) else 1.0
     var before := gear_tuck
     gear_tuck = move_toward(gear_tuck,requested,dt*(1.9 if drop_flare else (0.85 if extending else 1.0)))
@@ -433,7 +466,6 @@ func ignition() -> float:
 
 func _pose_gear() -> void:
     var fold := smoothstep(0.0,FOLDED,gear_tuck)
-    var bank := fx.basis
     for i in body.wheel_array.size():
         var wheel: Wheel = body.wheel_array[i]
         var home := wheel.transform*gear_home[i]
@@ -441,7 +473,7 @@ func _pose_gear() -> void:
         var straight := Basis(Vector3.UP,-(wheel.rotation.y+wheel.visual_steer)*fold)
         var lay := Basis(Vector3.FORWARD,side*PI*0.5*fold)
         var pose := Transform3D(lay*straight*home.basis,home.origin.lerp(pod_home[gear_pod[i]],fold))
-        wheel.wheel_node.transform = wheel.transform.affine_inverse()*Transform3D(bank,Vector3.ZERO)*pose
+        wheel.wheel_node.transform = wheel.transform.affine_inverse()*tilt*pose
     var lit := ignition()
     for nozzle in nozzles:
         nozzle.visible = lit>0.0 and engine_power>0.015
@@ -456,11 +488,64 @@ func _animate_attitude(dt: float, drive: float, steer: float, old_velocity: Vect
     var target_roll := steer*lerpf(0.10,0.24,smoothstep(0.0,17.0,speed))
     var damping := 1.0-exp(-5.4*dt)
     var controls := 0.0 if landing else envelope
+    var before := Vector2(flight_pitch,flight_roll)
     flight_pitch = lerpf(flight_pitch,target_pitch*controls,damping)
     flight_roll = lerpf(flight_roll,target_roll*controls,damping)
+    tumble = Basis.from_euler(Vector3(flight_pitch,0,flight_roll))
+    # Kept for the moment the engines are cut: the van goes on turning the way it was.
+    spin = Vector3((flight_pitch-before.x)/maxf(dt,0.001),steer*1.11,(flight_roll-before.y)/maxf(dt,0.001))
+    pivot = move_toward(pivot,0.0,dt*2.5)
+    _apply_tilt()
+
+## Radians between the van's own up and the sky.
+func lean() -> float:
+    return tumble.y.angle_to(Vector3.UP)
+
+func _apply_tilt() -> void:
+    var centre := CENTRE*pivot
+    tilt = Transform3D(tumble,centre-tumble*centre)
     if is_instance_valid(art):
-        art.rotation = art_rest+Vector3(flight_pitch,0,flight_roll)
-    fx.rotation = Vector3(flight_pitch,0,flight_roll)
+        art.transform = tilt*art_home
+    fx.transform = tilt
+
+func _turn(dt: float) -> void:
+    spin = spin.limit_length(SPIN_LIMIT)
+    var angle := spin.length()*dt
+    if angle > 0.000001:
+        tumble = (tumble*Basis(spin.normalized(),angle)).orthonormalized()
+
+## Free rotation with the engines out: Euler's equations for a box, and the air that pushes on the
+## tail. The nose is heavy, so the van falls nose first and swings about that like a dart.
+func _tumble(dt: float) -> void:
+    var air := (Basis(Vector3.UP,yaw)*tumble).inverse()*velocity
+    var push := -AIR_GRIP*air*air.length()
+    var torque := AIR_ARM.cross(push)-SPIN_DAMP*spin*air.length()
+    spin += (torque-spin.cross(INERTIA*spin))/INERTIA*dt
+    _turn(dt)
+
+## The stabiliser: a critically damped pull back to level.
+func _level(dt: float) -> void:
+    var q := tumble.get_rotation_quaternion()
+    if q.w < 0.0:
+        q = -q
+    var error := Vector3(q.x,q.y,q.z)
+    if error.length() > 0.00001:
+        error = error.normalized()*2.0*acos(clampf(q.w,-1.0,1.0))
+    spin += (-LEVEL_RATE*LEVEL_RATE*error-2.0*LEVEL_RATE*spin)*dt
+    _turn(dt)
+
+## Where the nose will look once the van is level: along the flight, or where the nose looks now.
+func _pick_heading(flat: Vector3) -> void:
+    var world := Basis(Vector3.UP,yaw)*tumble
+    var nose := -world.z
+    nose.y = 0.0
+    var heading := yaw
+    if flat.length() > ROLL_OUT.x:
+        heading = atan2(-flat.x,-flat.z)
+    elif nose.length() > 0.35:
+        heading = atan2(-nose.x,-nose.z)
+    tumble = (Basis(Vector3.UP,heading).inverse()*world).orthonormalized()
+    yaw = heading
 
 func _safe_motion(at: Vector3, displacement: Vector3, basis: Basis) -> Vector3:
     if displacement.is_zero_approx():
@@ -560,6 +645,10 @@ func begin_engine_drop() -> bool:
     drop_flare=false
     lift_to=-INF
     height_age=0.0
+    drops += 1
+    # The kick goes the way the van already banks; from level flight it changes side every time.
+    var way := signf(flight_roll) if absf(flight_roll) > 0.02 else (1.0 if drops%2 == 1 else -1.0)
+    spin += CUT_KICK*Vector3(1.0,way,way)
     return true
 
 func _animate_thrust(dt: float, drive: float, lift: float) -> void:
@@ -584,13 +673,11 @@ func _animate_thrust(dt: float, drive: float, lift: float) -> void:
 
 func _step_drop(dt: float) -> int:
     var p:=body.global_position
-    var prior:=velocity
-    var frame:=Basis(Vector3.UP,yaw)
     var flat:=Vector3(velocity.x,0,velocity.z)
     var v_down:=maxf(0.0,-velocity.y)
-    # Use predicted stopping distance, not a fixed height: a faster dive
-    # must light the pods earlier. Reserve room for gear and final creep.
-    var trigger:=maxf(1.74,v_down*v_down/(2.0*FLARE_PROFILE_DECEL)+1.55+v_down*0.095)
+    # Use predicted stopping distance, not a fixed height: a faster dive must light the pods
+    # earlier. Reserve room for the stabiliser, the gear and the steady sink.
+    var trigger:=maxf(2.3,v_down*v_down/(2.0*FLARE_PROFILE_DECEL)+2.15+v_down*(0.095+LEVEL_TIME))
     var surface:=_landing_surface_at(p)
     var lookahead:=p+flat*minf(0.52,flat.length()/44.0)
     var forward_level:=_ground(lookahead.x,lookahead.z)
@@ -599,9 +686,14 @@ func _step_drop(dt: float) -> int:
         engine_cut=false
         drop_flare=true
         landing=true
+        burst=1.0
+        _pick_heading(flat)
+    var frame:=Basis(Vector3.UP,yaw)
     var gap:=p.y-terrain_y-REST_AXLE
     if drop_flare:
-        flat=flat.move_toward(Vector3.ZERO,28.0*dt)
+        # The pods kill the drift across the van and keep a little of the run along it.
+        var front:=-frame.z
+        flat=flat.move_toward(front*clampf(flat.dot(front),ROLL_OUT.x,ROLL_OUT.y),28.0*dt)
         # Reject ledges/roofs instead of handing them off as a road surface.
         if gap<2.8 and (surface.y-surface.x>0.50 or terrain_y-course.sample(p.x,p.z)>0.88):
             engine_cut=false
@@ -610,20 +702,31 @@ func _step_drop(dt: float) -> int:
             velocity=Vector3.ZERO
             lift_to=maxf(p.y,terrain_y+HOVER_START)
             height_age=0.0
+            # Powered flight takes the attitude over from where the stabiliser has brought it.
+            var held:=tumble.get_euler()
+            flight_pitch=held.x
+            flight_roll=held.z
             _animate_thrust(dt,0.0,1.0)
             return 2
-        var braking_speed:=sqrt(2.0*FLARE_PROFILE_DECEL*maxf(0.0,gap-CRAWL_HEIGHT))
-        var slow_speed:=clampf(0.13+gap*1.2,0.13,0.62)
-        var target_y:=-maxf(slow_speed,braking_speed)
-        if flat.length()>0.34 and gap<0.72:
-            target_y=0.0
-        velocity.y=move_toward(velocity.y,target_y,FLARE_DECEL*dt)
-        if gap<=0.035 and flat.length()<0.34 and absf(velocity.y)<0.70 and gear_tuck<=0.025:
+        _level(dt)
+        var ready:=gear_tuck<=0.025 and lean()<LEVEL_ENOUGH*0.5
+        var allowed:=maxf(TOUCH_SINK,sqrt(2.0*FLARE_PROFILE_DECEL*maxf(0.0,gap-FLARE_ROOM)))
+        if gap<FLARE_ROOM and not ready:
+            allowed=0.0      # wait just above the ground until the wheels are down
+        if -velocity.y>allowed:
+            velocity.y=move_toward(velocity.y,-allowed,FLARE_DECEL*dt)
+        else:
+            velocity.y=maxf(-allowed,velocity.y-FALL_GRAVITY*0.35*dt)
+        if gap<=0.035 and ready:
+            roll_out=flat
+            tumble=Basis.IDENTITY
             body.global_transform=Transform3D(frame,Vector3(p.x,terrain_y+REST_AXLE,p.z))
             return 1
     else:
         flat=flat.move_toward(Vector3.ZERO,0.55*dt)
         velocity.y=maxf(-48.0,velocity.y-FALL_GRAVITY*dt)
+        pivot=move_toward(pivot,1.0,dt*2.5)
+        _tumble(dt)
     velocity.x=flat.x
     velocity.z=flat.z
     _update_landing_gear(dt)
@@ -635,8 +738,9 @@ func _step_drop(dt: float) -> int:
     d.x=gx-p.x
     d.z=gz-p.z
     d.y=minf(d.y,maxf(0.0,terrain_y+MAX_HEIGHT-p.y))
-    d.y=maxf(d.y,-maxf(0.0,gap))
+    # Never under the ground, also when it rises under a van that still runs forward.
+    d.y=maxf(d.y,-gap)
     body.global_transform=Transform3D(frame,p+_safe_motion(p,d,frame))
-    _animate_attitude(dt,0.0,0.0,prior)
+    _apply_tilt()
     _animate_thrust(dt,0.0,0.85 if drop_flare else 0.0)
     return 0
