@@ -5,6 +5,7 @@ extends Node3D
 ## only observes, except that a delivered trailer goes back to its bay and the boxes move from the flatbed to the houses.
 const Care = preload("res://cargo_care.gd")
 const Routes = preload("res://haul_routes.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
 const EightArt = preload("res://eight_by_eight_art.gd")
 const FLATBED := 1 # variant of the 8×8 that carries the gifts
 const HOLD := 1.5 # s of standing in the zone
@@ -283,6 +284,7 @@ func _put_down(stop: Dictionary, count: int) -> void:
     gifts.position = -Vector3(middle.x,0.0,middle.z)
     pile.add_child(gifts)
     add_child(pile)
+    MobileQuality.limit_range(gifts) # as `apply` did for the props that were there at the start
     piles.append(pile)
 
 ## Rounded down: 89.6 % is not yet the 90 of the third star.

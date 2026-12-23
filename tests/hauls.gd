@@ -4,6 +4,7 @@ extends SceneTree
 ## runs.
 const DriftLayout = preload("res://drift_layout.gd")
 const Care = preload("res://cargo_care.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
 const PATH := "user://logbook-test.cfg"
 const BOAT := 2
 const FIELD := Vector2(236.0,378.0) # open asphalt of the trailer yard, off the bays and the parking places
@@ -635,6 +636,13 @@ func _gift_delivery() -> void:
     var box := pile.global_transform*pile.get_aabb()
     var middle := box.get_center()
     check(pile.get_meta("box_sizes").size()==3 and Vector2(middle.x,middle.z).distance_to(first["pile"])<0.05 and absf(box.position.y-game.course.sample(middle.x,middle.z))<0.02,"three boxes stand on the ground at the house (%s)" % box)
+    # A box like the pile that was there when the phone settings were applied.
+    var twin := pile.duplicate() as MeshInstance3D
+    twin.visibility_range_end = 0.0
+    pile.get_parent().add_child(twin)
+    MobileQuality.limit_far_props(pile.get_parent(),[pile])
+    check(twin.visibility_range_end>0.0 and pile.visibility_range_end==twin.visibility_range_end,"the pile is drawn as far as other small things on a phone (%.1f m, %.1f m)" % [pile.visibility_range_end,twin.visibility_range_end])
+    twin.free()
     var next: Variant = hauls.target()
     check(next!=null and next!=first["center"],"the target moves on")
     await seconds(5.0)
