@@ -20,6 +20,7 @@ const WinterWeather = preload("res://winter_weather.gd")
 const GrassTracks = preload("res://grass_tracks.gd")
 const CabinPlush = preload("res://cabin_plush.gd")
 const VanGrime = preload("res://van_grime.gd")
+const AxleArt = preload("res://axle_art.gd")
 const TempleLayout = preload("res://lost_temple_layout.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
@@ -113,6 +114,7 @@ var lamps: VehicleLamps
 var night_button_label: Label
 var garage: GarageFleet
 var mountain_fleet: MountainFleet
+var axles: AxleArt
 var stock_body_collision: CollisionShape3D
 var big_body_art: Array[Node3D] = []
 var big_hull: Array[CollisionShape3D] = []
@@ -369,6 +371,13 @@ func _ready() -> void:
     add_child(mountain_fleet)
     mountain_fleet.setup()
     _make_eight_hull()
+    if is_instance_valid(body_art):
+        axles = AxleArt.new()
+        body_art.add_child(axles)
+        axles.setup(car,flight)
+        # The mud coat is a second draw pass on each beam: the phone goes without it.
+        if not MobileQuality.wanted():
+            grime.add_gear(axles)
     trailer_rig = TrailerRig.new()
     trailer_rig.name = "TrailerRig"
     add_child(trailer_rig)

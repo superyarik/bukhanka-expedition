@@ -3,6 +3,7 @@ extends Node3D
 const Layout = preload("res://mountain_hangar_layout.gd")
 const Art = preload("res://eight_by_eight_art.gd")
 const Variants = preload("res://van_variants.gd")
+const AxleArt = preload("res://axle_art.gd")
 const STOCK_BODY = preload("res://art/bukhanka_body.glb")
 const STOCK_DOOR = preload("res://art/bukhanka_taxi_door.glb")
 const STOCK_WIPERS = preload("res://art/bukhanka_stock_wipers.glb")
@@ -60,6 +61,9 @@ func setup() -> void:
             stock_art.add_child(w)
             w.position = Vector3(x,-0.24,z)
             stock_wheels.append(w)
+    var axles := AxleArt.new()
+    stock_art.add_child(axles)
+    axles.park(-0.24)
     _set_presence(stock_display,stock_collision,false)
 
 func _platform(label: String,tr: Transform3D,ride: float) -> StaticBody3D:

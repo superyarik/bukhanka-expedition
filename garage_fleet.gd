@@ -4,6 +4,7 @@ const Variants = preload("res://van_variants.gd")
 const EightArt = preload("res://eight_by_eight_art.gd")
 const BusPlate = preload("res://bus_plate.gd")
 const BusRoutes = preload("res://bus_routes.gd")
+const AxleArt = preload("res://axle_art.gd")
 const BODY = preload("res://art/bukhanka_body.glb")
 const DOOR = preload("res://art/bukhanka_taxi_door.glb")
 const WHEEL = preload("res://art/bukhanka_wheel.glb")
@@ -144,6 +145,9 @@ func _build_display(index: int) -> void:
             van.add_child(wheel)
             wheel.position = Vector3(side*0.74,-0.18,ax*1.15)
             rolling.append(wheel)
+    var axles := AxleArt.new()
+    van.add_child(axles)
+    axles.park(-0.18)
     var sign := Label3D.new()
     sign.font_size = 34
     sign.pixel_size = 0.0105
