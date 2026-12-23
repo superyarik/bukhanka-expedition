@@ -72,6 +72,13 @@ func _probe() -> void:
     print("SLIDE ",drift_angle," front lock=",rad_to_deg(yaw_max))
     check(drift_angle>=15.0,"player controls can initiate a grounded powerslide")
     check(smoke_seen,"grounded drifting activates smoke at actual rear tires")
+    # A billboard that drops the particle scale also draws the unborn particles (scale 0, colour black):
+    # a black disc at the wheel for the first 1.5 s of every smoke start.
+    check(game.drift_smoke.puffs.all(func(fx: CPUParticles3D) -> bool:
+        var sprite: StandardMaterial3D = fx.mesh.surface_get_material(0)
+        return sprite.billboard_mode != BaseMaterial3D.BILLBOARD_DISABLED and sprite.billboard_keep_scale),"unborn smoke particles stay invisible: the sprite keeps the particle scale")
+    check(game.drift_smoke.puffs.all(func(fx: CPUParticles3D) -> bool:
+        return fx.scale_amount_min == 1.0 and fx.scale_amount_max == 1.0 and fx.scale_amount_curve == null),"the puffs keep the size they always had on screen")
     await park(290,211)
     car.linear_velocity=Vector3(0,0,8.0)
     Input.action_press("Throttle",0.55)

@@ -9,6 +9,9 @@ func _ready() -> void:
     material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
     material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+    # A billboard drops the particle scale, and unborn particles (scale 0, colour black) then show
+    # as a black disc at the wheel for the first lifetime of every smoke start. Keep the scale.
+    material.billboard_keep_scale = true
     material.vertex_color_use_as_albedo = true
     var mask := GradientTexture2D.new()
     mask.fill = GradientTexture2D.FILL_RADIAL
@@ -23,9 +26,6 @@ func _ready() -> void:
     var fade := Gradient.new()
     fade.offsets = PackedFloat32Array([0.0,0.15,0.65,1.0])
     fade.colors = PackedColorArray([Color(1,1,1,0),Color.WHITE,Color(1,1,1,0.60),Color(1,1,1,0)])
-    var swell := Curve.new()
-    swell.add_point(Vector2(0.0,0.40))
-    swell.add_point(Vector2(1.0,1.0))
     for i in 2:
         var fx := CPUParticles3D.new()
         fx.emitting = false
@@ -37,9 +37,9 @@ func _ready() -> void:
         fx.direction = Vector3.UP
         fx.initial_velocity_min = 0.18
         fx.initial_velocity_max = 1.22
-        fx.scale_amount_min = 0.85
-        fx.scale_amount_max = 2.45
-        fx.scale_amount_curve = swell
+        # Scale 1: the size the puffs always had on screen, when the billboard still dropped the scale.
+        fx.scale_amount_min = 1.0
+        fx.scale_amount_max = 1.0
         fx.color_ramp = fade
         fx.mesh = sprite
         fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
