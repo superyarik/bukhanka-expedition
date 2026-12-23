@@ -104,6 +104,7 @@ func _probe() -> void:
     current_scene = game
     car = game.car
     await ticks(40)
+    Engine.max_fps = 0 # the phone settings hold the test back to 60 steps per second
     if Routes==null or game.get("hauls")==null:
         check(false,"the game has cargo hauls")
         quit(1)
@@ -122,6 +123,7 @@ func _probe() -> void:
     await _return()
     await _fewer_stars(route)
     await _left_in_the_field()
+    await _on_its_side()
     await _recovery(route)
     await _brought_home()
     await _bay_taken(route)
@@ -208,6 +210,13 @@ func _all_zones() -> void:
         for j in i:
             shared += Geometry2D.intersect_polygons(rings[i],rings[j]).size()
     check(shared==0,"the zones do not overlap")
+    var materials := {}
+    var looks := {}
+    for part: MeshInstance3D in hauls.find_children("*","MeshInstance3D",true,false):
+        var material := part.material_override as StandardMaterial3D
+        materials[material] = true
+        looks[[material.albedo_color,material.roughness,material.cull_mode]] = true
+    check(looks.size()==3 and materials.size()<=looks.size(),"all zones share their materials (%d for %d looks)" % [materials.size(),looks.size()])
     for i in routes.size():
         if routes[i]["place"]=="drift":
             check(Array(rings[i]).all(func(p: Vector2) -> bool: return not DriftLayout.PAD.grow(3.0).has_point(p)),"%s: all corners are off the drift pad (%s)" % [routes[i]["id"],rings[i]])
@@ -299,6 +308,46 @@ func _left_in_the_field() -> void:
     game._teleport(ground(FIELD+Vector2(0.0,-200.0),0.65),0.0)
     await seconds(1.0)
     check(not rig.at_home(boat) and hauls.care(BOAT).integrity==left,"a boat that is not delivered waits where it was left")
+
+## The boat lies on its side, its axle at `at`.
+func tip(at: Vector2) -> void:
+    boat.global_transform = Transform3D(Basis(Vector3.UP,YAW)*Basis(Vector3.BACK,PI*0.5),ground(at,0.7))
+    PhysicsServer3D.body_set_state(boat.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,boat.global_transform)
+
+## Nobody can tow a trailer that lies on its side: once the van has left, it goes home and the haul can start anew.
+func _on_its_side() -> void:
+    await home()
+    await couple(boat,FIELD,YAW)
+    hauls.care(BOAT).integrity = 40.0
+    # Still coupled: the step alone, without physics, sees it far from the van.
+    var towed := boat.global_transform
+    tip(FIELD+Vector2(0.0,-130.0))
+    var tipped := boat.global_transform
+    hauls.step(1.0/120.0,true,false)
+    check(rig.attached==boat and boat.global_transform.is_equal_approx(tipped) and in_play(),"on its side but coupled, the boat is not taken away")
+    boat.global_transform = towed
+    PhysicsServer3D.body_set_state(boat.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,towed)
+    rig.detach()
+    hauls.care(BOAT).integrity = 40.0
+    await quiet()
+    listen()
+    move(boat,FIELD,YAW)
+    var left := boat.global_position
+    game._teleport(ground(FIELD+Vector2(0.0,-130.0),0.65),0.0)
+    await seconds(1.0)
+    check(boat.global_position.distance_to(left)<0.1 and hauls.care(BOAT).integrity==40.0 and heard_of("вернулась").is_empty(),"upright and 130 m away it stays in transit where it was")
+    game._teleport(ground(FIELD+Vector2(0.0,-50.0),0.65),0.0)
+    tip(FIELD)
+    left = boat.global_position
+    await seconds(1.0)
+    check(boat.global_basis.y.y<Care.TIPPED_UP and boat.global_position.distance_to(left)<0.1 and hauls.care(BOAT).integrity==40.0,"on its side and 50 m away it stays")
+    game._teleport(ground(FIELD+Vector2(0.0,-130.0),0.65),0.0)
+    await seconds(1.0)
+    check(rig.at_home(boat) and boat.global_basis.is_equal_approx(Basis.IDENTITY) and hauls.care(BOAT).integrity==100.0,"on its side and 130 m away it goes home, upright and whole")
+    check("Лодка вернулась на полигон" in said,"and that is announced (%s)" % [said])
+    game.message.text = ""
+    await start()
+    check(rig.attached==boat and hauls.hud().begins_with("ГРУЗ 100 %") and heard_of("Рейс: Лодка").size()==1,"a new haul starts with 100 %% (%s, %s)" % [hauls.hud(),said])
 
 func _recovery(route: Dictionary) -> void:
     await home()
@@ -409,7 +458,18 @@ func _wrong_zone() -> void:
     for id in ["boat","moto"]:
         game.logbook._cfg.set_value("records","haul/"+id,3.0)
 
-## A route with a hint says it right after its call, once; the hint goes with the haul.
+## A place `metres` from the zone, towards the middle of the map.
+func short_of(route: Dictionary, metres: float) -> Vector2:
+    var center: Vector2 = route["center"]
+    return center-center.normalized()*metres
+
+## Couples the trailer `metres` from its zone; `said` then has what the next 3 s brought.
+func approach(route: Dictionary, metres: float) -> void:
+    game.message.text = "" # the same text twice in a row is heard twice
+    await couple(rig.trailers[route["kind"]],short_of(route,metres),YAW)
+    await seconds(3.0)
+
+## A route with a hint says it right after its call and once more near the zone; the hint goes with the haul.
 func _hints() -> void:
     for route: Dictionary in Routes.TRAILER_ROUTES:
         var trailer: RigidBody3D = rig.trailers[route["kind"]]
@@ -422,8 +482,32 @@ func _hints() -> void:
         if route["id"]=="kart":
             told.append("В карьер с прицепом — в объезд с юга, дороги через кромку круты")
         check(said==told,"%s: %d message(s) at the start (%s)" % [route["id"],told.size(),said])
+        await approach(route,310.0)
+        check(said.is_empty(),"%s: nothing 310 m from the zone (%s)" % [route["id"],said])
+        game._recover() # the approach is still to come
+        await approach(route,290.0)
+        check(said==told.slice(1),"%s: %d message(s) 290 m from the zone (%s)" % [route["id"],told.size()-1,said])
+        await approach(route,310.0)
+        await approach(route,290.0)
+        check(said.is_empty(),"%s: no message when it comes back (%s)" % [route["id"],said])
     var kart: RigidBody3D = rig.trailers[1]
     var zone: Dictionary = Routes.TRAILER_ROUTES[1]
+    rig.detach()
+    rig.park_home(kart)
+    await ticks(5)
+    await couple(kart,FIELD,YAW)
+    await seconds(6.0)
+    game.message.text = ""
+    await line_up(kart,short_of(zone,290.0),YAW)
+    await quiet()
+    game.notices.hold(1.0)
+    listen()
+    rig._connect_hitch(kart)
+    await ticks(10)
+    var waiting: int = game.notices._messages.count(zone["hint"])
+    rig.detach()
+    await seconds(3.0)
+    check(waiting==1 and heard_of("объезд").is_empty(),"a new haul has its hint near the zone too, and it goes with the haul (%d, %s)" % [waiting,said])
     for ending in ["uncoupled","delivered","timed run"]:
         rig.detach()
         rig.park_home(kart)
@@ -520,6 +604,20 @@ func _timed_run() -> void:
     rig.detach()
     await quiet()
     check(heard_of("Рейс").is_empty() and heard_of("проверка").is_empty(),"and no message of a haul comes out (%s)" % [said])
+    game._open_world()
+    # E and R one after the other, before the next step of the hauls.
+    await home()
+    await couple(boat,FIELD,YAW)
+    hauls.care(BOAT).integrity = 80.0
+    game._new_run()
+    game._recover()
+    check(hauls.care(BOAT).integrity==80.0,"R right after the start of a timed run costs the boat nothing (%.1f)" % hauls.care(BOAT).integrity)
+    hauls.care(BOAT).integrity = 80.0
+    rig._connect_hitch(boat)
+    hauls.step(1.0/120.0,game.free_mode,false)
+    hauls.rescued()
+    check(hauls.care(BOAT).integrity==80.0,"nor does it with the boat coupled in the timed run (%.1f)" % hauls.care(BOAT).integrity)
+    rig.detach()
     game._open_world()
     Input.action_release("Brakes")
 
@@ -636,13 +734,16 @@ func _gift_delivery() -> void:
     var box := pile.global_transform*pile.get_aabb()
     var middle := box.get_center()
     check(pile.get_meta("box_sizes").size()==3 and Vector2(middle.x,middle.z).distance_to(first["pile"])<0.05 and absf(box.position.y-game.course.sample(middle.x,middle.z))<0.02,"three boxes stand on the ground at the house (%s)" % box)
-    # A box like the pile that was there when the phone settings were applied.
-    var twin := pile.duplicate() as MeshInstance3D
-    twin.visibility_range_end = 0.0
-    pile.get_parent().add_child(twin)
-    MobileQuality.limit_far_props(pile.get_parent(),[pile])
-    check(twin.visibility_range_end>0.0 and pile.visibility_range_end==twin.visibility_range_end,"the pile is drawn as far as other small things on a phone (%.1f m, %.1f m)" % [pile.visibility_range_end,twin.visibility_range_end])
-    twin.free()
+    if MobileQuality.wanted(): # run with `-- --mobile-quality`
+        # A box like the pile that was there when the phone settings were applied.
+        var twin := pile.duplicate() as MeshInstance3D
+        twin.visibility_range_end = 0.0
+        pile.get_parent().add_child(twin)
+        MobileQuality.limit_far_props(pile.get_parent(),[pile])
+        check(twin.visibility_range_end>0.0 and pile.visibility_range_end==twin.visibility_range_end,"the pile is drawn as far as other small things on a phone (%.1f m, %.1f m)" % [pile.visibility_range_end,twin.visibility_range_end])
+        twin.free()
+    else:
+        check(pile.visibility_range_end==0.0,"on a desktop the pile is drawn at any distance (%.1f m)" % pile.visibility_range_end)
     var next: Variant = hauls.target()
     check(next!=null and next!=first["center"],"the target moves on")
     await seconds(5.0)

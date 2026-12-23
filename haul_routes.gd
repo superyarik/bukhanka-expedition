@@ -1,7 +1,8 @@
 extends RefCounted
 ## Cargo haul routes: which trailer goes where, and where its unloading zone lies. Data and flat geometry only.
 ## `yaw` turns a zone like a node of the scene: its long side runs along (sin yaw, cos yaw) in x and z, the way
-## a vehicle is expected to drive in. `hint`, if a route has one, is said right after the call to the haul.
+## a vehicle is expected to drive in. `hint`, if a route has one, is said right after the call to the haul and
+## once more near the zone.
 const ZONE_SIZE := Vector2(7.0,16.0) # across and along
 const TRAILER_ROUTES: Array = [
     # The empty western yard, between the road and the rails.
