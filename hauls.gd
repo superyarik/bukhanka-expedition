@@ -2,7 +2,8 @@ extends Node3D
 ## Optional cargo hauls, graded by care and not by time. Coupling a trailer starts its haul; standing in the
 ## unloading zone delivers it. Taking the flatbed 8×8 starts the fifth haul: its gifts go to three houses. This node
 ## paints the zones, follows the integrity of every cargo, keeps the stars in the logbook and words the messages. It
-## only observes, except that a delivered trailer goes back to its bay and the boxes move from the flatbed to the houses.
+## only observes, except that a delivered or tipped trailer goes back to its bay and the boxes move from the flatbed to
+## the houses.
 const Care = preload("res://cargo_care.gd")
 const Routes = preload("res://haul_routes.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
@@ -10,7 +11,8 @@ const EightArt = preload("res://eight_by_eight_art.gd")
 const FLATBED := 1 # variant of the 8×8 that carries the gifts
 const HOLD := 1.5 # s of standing in the zone
 const STOP_SPEED := 0.3
-const RETURN_DISTANCE := 120.0 # m from the vehicle to a delivered trailer
+const RETURN_DISTANCE := 120.0 # m from the vehicle to a delivered trailer, or to one on its side
+const HINT_DISTANCE := 300.0 # m from a trailer to its zone, where the hint of the route is said again
 const MAX_STARS := 15 # five hauls, three stars each
 const AMBER := Color("#e6bc7e")
 const PAINT := Color("#b87f42") # in the sun it looks #ffd487, like the diamond of the goal on the map
@@ -29,6 +31,7 @@ class TrailerHaul:
     var trailer: RigidBody3D
     var care := Care.new()
     var state := State.HOME
+    var came_near := false # within HINT_DISTANCE of the zone in this haul
 
 var improved := false # a new record; the game reads and clears it
 var course: Node3D
@@ -47,6 +50,7 @@ var _gift_stops: Array = [] # still to visit; a run goes on as long as there are
 var _gift_still := 0.0 # s of standing at one of them
 var _gifts_flew := false
 var _gifts_said: Array[String] = [] # texts of the run that may still wait
+var _materials := {} # of the zones, by colour and cull mode
 
 func setup(course: Node3D, car: Vehicle, rig: Node, book, notices, touch: bool) -> void:
     self.course = course
@@ -79,9 +83,9 @@ func step(dt: float, eligible: bool, airborne: bool) -> void:
         _step_gifts(dt,airborne)
 
 ## The game calls this before a recovery moves the vehicle: the cargo pays for it, except a trailer in its own bay,
-## where it is whole again as soon as it is uncoupled.
+## where it is whole again as soon as it is uncoupled. `_coupled` is as old as the last step, so the rig is asked too.
 func rescued() -> void:
-    var towed: bool = _under_way() and not rig.at_home(_coupled.trailer)
+    var towed: bool = _under_way() and rig.attached==_coupled.trailer and not rig.at_home(_coupled.trailer)
     if not towed and not _gifts_under_way():
         return
     notices.hold(notices.MESSAGE_TIME) # the game says something about the recovery itself
@@ -182,6 +186,7 @@ func _couple(haul: TrailerHaul) -> void:
     haul.care.skip(Care.SETTLE)
     if haul.state==State.HOME:
         haul.state = State.ON_WAY
+        haul.came_near = false
         notices.push(_call(haul))
         if haul.route.has("hint"):
             notices.push(haul.route["hint"])
@@ -201,7 +206,13 @@ func _step_towed(dt: float, haul: TrailerHaul) -> void:
     var trailer := haul.trailer
     haul.care.step(dt,trailer.linear_velocity,trailer.global_basis.y)
     # The origin of a trailer is the centre of its axle.
-    var inside := Routes.inside(haul.route["center"],haul.route["yaw"],Routes.ZONE_SIZE,_flat(trailer.global_position))
+    var at := _flat(trailer.global_position)
+    if not haul.came_near and at.distance_to(haul.route["center"])<=HINT_DISTANCE:
+        haul.came_near = true
+        if haul.route.has("hint"):
+            notices.withdraw(haul.route["hint"]) # the one of the start may still wait
+            notices.push(haul.route["hint"])
+    var inside := Routes.inside(haul.route["center"],haul.route["yaw"],Routes.ZONE_SIZE,at)
     _still = _still+dt if inside and car.linear_velocity.length()<STOP_SPEED else 0.0
     if _still<HOLD:
         return
@@ -211,10 +222,11 @@ func _step_towed(dt: float, haul: TrailerHaul) -> void:
     improved = book.submit("haul/"+haul.route["id"],stars) or improved
     notices.push("Доставлено: %s  ·  груз %d %%  ·  звёзд: %d из 3" % [haul.route["title"],_percent(haul.care),stars])
 
-## A trailer that is not coupled: whole again in its bay, and brought there after a delivery once the player has
-## left it behind.
+## A trailer that is not coupled: whole again in its bay, and brought there once the player has left it behind, if it
+## is delivered or lies on its side. Nobody can tow it then: the coupling throws the vehicle over.
 func _step_parked(haul: TrailerHaul) -> void:
-    if haul.state==State.DELIVERED and not rig.at_home(haul.trailer):
+    var tipped := haul.trailer.global_basis.y.y<Care.TIPPED_UP
+    if (haul.state==State.DELIVERED or haul.state==State.ON_WAY and tipped) and not rig.at_home(haul.trailer):
         if haul.trailer.global_position.distance_to(car.global_position)<=RETURN_DISTANCE or not rig.home_free(haul.trailer):
             return
         rig.park_home(haul.trailer)
@@ -284,7 +296,8 @@ func _put_down(stop: Dictionary, count: int) -> void:
     gifts.position = -Vector3(middle.x,0.0,middle.z)
     pile.add_child(gifts)
     add_child(pile)
-    MobileQuality.limit_range(gifts) # as `apply` did for the props that were there at the start
+    if MobileQuality.wanted():
+        MobileQuality.limit_range(gifts) # as `apply` did for the props that were there at the start
     piles.append(pile)
 
 ## Rounded down: 89.6 % is not yet the 90 of the third star.
@@ -341,9 +354,7 @@ func _outline(origin: Vector3, ring: PackedVector2Array, lift: float) -> MeshIns
                 tool.add_vertex(_on_ground(p,lift)-origin)
     var paint := MeshInstance3D.new()
     paint.mesh = tool.commit()
-    var material := _material(PAINT)
-    material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    paint.material_override = material
+    paint.material_override = _material(PAINT,BaseMaterial3D.CULL_DISABLED)
     paint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     return paint
 
@@ -356,8 +367,13 @@ func _box(parent: Node3D, size: Vector3, at: Vector3, color: Color) -> void:
     part.position = at
     parent.add_child(part)
 
-func _material(color: Color) -> StandardMaterial3D:
-    var material := StandardMaterial3D.new()
-    material.albedo_color = color
-    material.roughness = 0.9
-    return material
+## All parts that look the same share one material.
+func _material(color: Color, cull := BaseMaterial3D.CULL_BACK) -> StandardMaterial3D:
+    var look := [color,cull]
+    if not _materials.has(look):
+        var material := StandardMaterial3D.new()
+        material.albedo_color = color
+        material.roughness = 0.9
+        material.cull_mode = cull
+        _materials[look] = material
+    return _materials[look]

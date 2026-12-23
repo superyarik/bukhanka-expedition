@@ -151,6 +151,6 @@ func _probe() -> void:
     check(arrived and towed and leap<0.5 and game.mode==1,"the zone is reached in 4H without a recovery")
     check(least>UPRIGHT,"the van never tips (%.3f)" % least)
     check(game.message.text.begins_with("Доставлено: Кросскарт"),"delivered (%s)" % game.message.text)
-    check(cargo>=70.0 and game.logbook.record("haul/kart")>=2.0,"%.0f stars" % game.logbook.record("haul/kart"))
+    check(cargo>=90.0 and game.logbook.record("haul/kart")==3.0,"%.0f stars with %.1f %% of the cargo" % [game.logbook.record("haul/kart"),cargo])
     print("HAUL QUARRY failures=",failures)
     quit(int(failures!=0))
