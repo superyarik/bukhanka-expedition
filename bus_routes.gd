@@ -8,6 +8,20 @@ extends RefCounted
 ## A stop and the next three on a route differ in colour, so a ribbon names one stop: rides are up to 3 stops.
 ## route(number) -> the record or {}; routes_of(stop_id) -> the numbers of its routes;
 ## side(stop), sign_point(stop), queue_point(stop, index) -> x and z in the world.
+##
+## The comfort of the passengers (COMFORT in shark_bus.gd) was calibrated on whole laps of route 1, 2026-12-23: real
+## pedals, every stop served, one line for all manners. The accelerations were recorded and other profiles were
+## replayed over them. The loss of a lap, in brackets over small changes of speed, bends and look-ahead:
+##   calm, up to 30 km/h, easing off at the crest:  3.3 % (3.1…4.0)
+##   ordinary, up to 45 km/h, firm braking:         28 % (21…28)
+##   full throttle and the brake to the floor:      29 % (26…30)
+##   30 s of standing:                              0
+## The design began with a0 = 3.0: there the calm lap lost 10 % (6…18), and three stars were a matter of luck. It wanted
+## 35 % of the roughest manner. That takes a0 = 4.5, where the ordinary one loses 36 % instead of 30 at most. The two
+## fast manners are so close because most of the loss comes from places where the van is hardly faster at full
+## throttle: the crest at (-98, 10), the ring road round (-265, -155) and the way out of the pond. A van that takes the
+## crest at 34 km/h leaves the ground and loses 6 % there.
+## On the dirt the whole brake gives 3…4 m/s²: braking alone costs 1…2 %, a start at full throttle up to 1.7 %.
 const CURB := 6.0 # m from `park` to the sign
 const QUEUE_STEP := 0.9 # m between the sharks of a queue
 ## Centres of the sharks in the frame of the body, in the order the seats fill.

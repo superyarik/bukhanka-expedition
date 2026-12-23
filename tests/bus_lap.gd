@@ -1,0 +1,197 @@
+extends "res://tests/bus.gd"
+## A whole lap of route 1 as the player has it: the ordinary van in 4H comes to the stop at the cordon, takes the
+## sharks, drives round over the map roads and stands at every stop with the right side to the sign until the door is
+## shut. Real pedals and steering keys, no recovery. This is the calm manner: such a lap has to be worth three stars.
+## Standing at a stop, the lock of the pedals included, takes no comfort.
+## tests/bus_bench.gd drives the other manners with the same driver over the same line.
+
+## A manner: the top speed, m/s; the speed over the crest; the braking and the push to the side in a bend that it
+## plans with, m/s²; the least press on the brake pedal.
+const CALM := {"top":30.0/3.6,"crest":6.5,"brake":1.5,"side":1.5,"pedal":0.0}
+## The line, corner by corner. The branch to the west begins behind the fence and the hut at the origin, so the line
+## turns off before them, past the bench of the stop. It keeps clear of the firs and the birch that stand on that branch
+## at x = -36, -61 and -68: they have no collision. On the way back it cuts the corner at (-49, -247), where the road
+## itself hangs over a trough on a side slope of 35 %.
+const ROAD: Array[Vector2] = [Vector2(-1,-28),Vector2(0,-15.5),Vector2(0,-6.5),Vector2(-14,-6.5),Vector2(-24,-3),Vector2(-30,2),Vector2(-38,4.6),Vector2(-52,3),Vector2(-61,2),Vector2(-70,2.2),Vector2(-86,7),Vector2(-143,17),Vector2(-235,48),Vector2(-340,68),Vector2(-352,63),Vector2(-379,4),Vector2(-395,-27),Vector2(-389,-45),Vector2(-389,-91),Vector2(-323,-91),Vector2(-307,-86)]
+const CREST := Vector2(-98,9.5) # a careful driver eases off before it: from 9 m/s on the van leaves the ground
+const RING := Vector2(212.0,254.5) # degrees, from and to
+const BACK: Array[Vector2] = [Vector2(-80,-291),Vector2(-55,-252.5),Vector2(-43,-249.5),Vector2(-41,-238),Vector2(-41,-225),Vector2(-36.5,-205),Vector2(-23,-159),Vector2(0,-29),Vector2(0,8)]
+const CORNER := 12.0 # m of the line that a bend takes on each side of its corner
+const LOOK := Vector2(4.0,0.6) # m, and s of travel: the driver looks this far along the line
+const PEDAL := 8.0 # m/s² for the whole brake; on the dirt the wheels give no more than 4
+const TIME := 400.0 # s for a lap
+const COMFORT := 93.0 # %, 3 more than three stars need; measured: 96.0…96.9 with the speed ±1 m/s and the look ±2 m
+const ASIDE := 3.5 # m off the line, farthest; measured: 2.6
+const UPRIGHT := 0.85 # least up.y; measured: 0.93
+var line := PackedVector2Array() # points 1 m apart
+var limits := PackedFloat32Array() # m/s at each of them
+var stop_at: Array[int] = [] # the points of the stops in the order of the lap
+var manner := CALM
+var look := LOOK
+var next := 0 # point of the line beside the van
+var gas := 0.0
+var driven := 0.0
+var frames := 0
+var least := 1.0
+var leap := 0.0 # longest way in one frame: a recovery would be a jump
+var wide := 0.0
+
+func release() -> void:
+    for action in ["Throttle","Brakes","Steer Left","Steer Right"]:
+        Input.action_release(action)
+
+func here() -> Vector2:
+    return Vector2(car.global_position.x,car.global_position.z)
+
+## Rounds the corners and puts a point on every metre.
+func make_line() -> void:
+    var corners := PackedVector2Array(ROAD)
+    for i in 18:
+        var a := deg_to_rad(lerpf(RING.x,RING.y,i/17.0))
+        corners.append(game.course.LOOP_CENTER+game.course.LOOP_RADII*Vector2(cos(a),sin(a)))
+    corners.append_array(PackedVector2Array(BACK))
+    var curve := Curve2D.new()
+    curve.bake_interval = 1.0
+    curve.add_point(corners[0])
+    for i in range(1,corners.size()-1):
+        var back := corners[i-1]-corners[i]
+        var on := corners[i+1]-corners[i]
+        var from := corners[i]+back.limit_length(minf(CORNER,back.length()*0.5))
+        var to := corners[i]+on.limit_length(minf(CORNER,on.length()*0.5))
+        curve.add_point(from,Vector2.ZERO,(corners[i]-from)*0.6)
+        curve.add_point(to,(corners[i]-to)*0.6)
+    curve.add_point(corners[-1])
+    line.clear()
+    for i in floori(curve.get_baked_length()):
+        line.append(curve.sample_baked(i,true))
+    stop_at.clear()
+    for id: String in LOOP+(["kordon"] as Array[String]):
+        var best := 0
+        for i in range(0 if stop_at.is_empty() else stop_at[-1]+100,line.size() if stop_at.size()!=0 else 100):
+            if best==0 or line[i].distance_to(Routes.STOPS[id].park)<line[best].distance_to(Routes.STOPS[id].park):
+                best = i
+        stop_at.append(best)
+
+## How fast the manner goes at each point: its top speed, slower in a bend, and the braking before that.
+func plan() -> void:
+    limits.resize(line.size())
+    for i in line.size():
+        var a := line[maxi(i-3,0)]
+        var c := line[mini(i+3,line.size()-1)]
+        var bend := absf((line[i]-a).angle_to(c-line[i]))/maxf(a.distance_to(c)*0.5,0.1)
+        limits[i] = minf(manner.top,sqrt(manner.side/maxf(bend,0.0001)))
+        if line[i].distance_to(CREST)<6.0:
+            limits[i] = minf(limits[i],manner.crest)
+    for i in range(line.size()-2,-1,-1):
+        limits[i] = minf(limits[i],sqrt(limits[i+1]*limits[i+1]+2.0*manner.brake))
+
+## Turn from the heading of the van to the point.
+func bearing(to: Vector2) -> float:
+    var way := to-here()
+    var forward := -car.global_basis.z
+    return wrapf(atan2(way.x,way.y)-atan2(forward.x,forward.z),-PI,PI)
+
+## One frame along the line, to stand at its point `goal`.
+func drive(goal: int) -> void:
+    var at := here()
+    for i in range(next,mini(next+12,line.size())):
+        if at.distance_to(line[i])<=at.distance_to(line[next]):
+            next = i
+    var speed := car.linear_velocity.length()
+    var ahead := look.x+speed*look.y
+    var turn := bearing(line[mini(next+roundi(ahead),line.size()-1)])
+    # The turn of a circle through the point ahead, against the turn the van already makes.
+    var need := 2.0*sin(clampf(turn,-PI*0.5,PI*0.5))/ahead
+    var command := need*30.0+(need-car.angular_velocity.y/maxf(speed,2.0))*40.0
+    release()
+    if absf(command)>0.02:
+        Input.action_press("Steer Left" if command>0.0 else "Steer Right",minf(absf(command),1.0))
+    var way := (line[mini(next+1,line.size()-1)]-line[next]).normalized()
+    var left := goal-next-(at-line[next]).dot(way)
+    var soon := next+roundi(speed*0.25)
+    var wanted := minf(limits[mini(soon,line.size()-1)],sqrt(2.0*manner.brake*maxf(left-speed*0.2,0.0)))
+    if speed>wanted:
+        gas = 0.0
+        Input.action_press("Brakes",clampf((manner.brake+(speed-wanted)*4.0)/PEDAL,manner.pedal,1.0))
+    else:
+        gas = move_toward(gas,clampf((wanted-speed)*0.6+0.1,0.0,1.0),4.0/120.0)
+        Input.action_press("Throttle",maxf(gas,0.05))
+
+func watch(from: Vector2) -> void:
+    frames += 1
+    driven += from.distance_to(here())
+    leap = maxf(leap,from.distance_to(here()))
+    least = minf(least,car.global_basis.y.y)
+    wide = maxf(wide,here().distance_to(line[next]))
+
+## Drives on until the stop number `k` of the lap is served and the door is shut again.
+func serve_stop(k: int) -> void:
+    var id: String = LOOP[k%LOOP.size()]
+    var before: int = bus.run.next
+    var running: bool = bus.active()
+    var comfort := 100.0
+    var since := frames
+    while frames<TIME*120.0 and bus.run.next==before and bus.active()==running:
+        var at := here()
+        if running:
+            comfort = bus.care.integrity
+        drive(stop_at[k])
+        await ticks(1)
+        watch(at)
+    release()
+    if frames>=TIME*120.0:
+        check(false,"%s: not served, the van is at %s" % [id,here()])
+        return
+    var aside: float = car.to_local(bus._waits[k%LOOP.size()]).x
+    var off := here().distance_to(Routes.STOPS[id].park)
+    Input.action_press("Brakes",0.3)
+    var opened: bool = bus.locked()
+    while bus.locked():
+        await ticks(1)
+        frames += 1
+    await ticks(48)
+    frames += 48
+    print("STOP %s: %.1f s, %.1f m from its place, comfort %.1f %%, %d aboard" % [id,(frames-since)/120.0,off,bus.care.integrity,riders()])
+    check(opened and aside>1.5 and off<bus.NEAR,"%s: the door opens with the sign %.1f m to the right" % [id,aside])
+    check(bus.care.integrity==comfort,"%s: the lock and the exchange take no comfort (%.3f, %.3f)" % [id,comfort,bus.care.integrity])
+    check(riders()>0 or not bus.active(),"%s: the van goes on with %d aboard" % [id,riders()])
+
+## From a place before the first stop, standing.
+func set_off(how: Dictionary) -> void:
+    manner = how
+    make_line()
+    plan()
+    bus.seed = SEED
+    var nose := line[4]-line[0]
+    game._teleport(Vector3(line[0].x,game.course.sample(line[0].x,line[0].y)+0.65,line[0].y),atan2(-nose.x,-nose.y))
+    Input.action_press("Brakes")
+    await seconds(2.0)
+    release()
+
+## Drives the whole lap. Returns the comfort it leaves.
+func whole_lap(how: Dictionary) -> float:
+    await set_off(how)
+    for k in stop_at.size():
+        await serve_stop(k)
+        if failures>0:
+            break
+    release()
+    check(not bus.active(),"the lap is over at its first stop")
+    check(leap<0.5 and least>UPRIGHT and wide<ASIDE,"no recovery, upright, on the line (%.2f m, %.2f, %.1f m)" % [leap,least,wide])
+    return bus.care.integrity
+
+func _probe() -> void:
+    if not start_game():
+        return
+    await seconds(0.5)
+    listen()
+    var comfort := await whole_lap(CALM)
+    await seconds(game.notices.MESSAGE_TIME*2.0)
+    var result: String = heard_of("Круг завершён")[0] if not heard_of("Круг завершён").is_empty() else ""
+    print("BUS LAP %.0f m in %.1f s, comfort %.1f %%, %d sharks, %.0f stars" % [driven,frames/120.0,comfort,game.logbook.count("bus_sharks"),game.logbook.record("bus/1/stars")])
+    check(result.contains("звёзд: 3 из 3") and heard_of("Пропущен").is_empty(),"three stars, no stop is skipped (%s)" % result)
+    check(comfort>=COMFORT and game.logbook.record("bus/1/comfort")==floorf(comfort),"a calm lap keeps at least %.0f %% (%.1f)" % [COMFORT,comfort])
+    check(game.logbook.record("bus/1/stars")==3.0 and game.logbook.count("bus_laps")==1.0 and game.logbook.count("bus_sharks")>0.0,"the lap is in the logbook")
+    check(game.mode==1,"all of it in 4H")
+    print("BUS LAP failures=",failures)
+    quit(int(failures!=0))
