@@ -14,6 +14,12 @@ var last_grime := -1.0
 var skin: Node3D
 var skin_rest := Transform3D.IDENTITY
 
+## The mud frame is read in _process, after every script that moves the van in this frame.
+const LAST := 1000000
+
+func _ready() -> void:
+    process_priority = LAST
+
 func setup(car: Vehicle, body: Node3D, door: Node3D) -> void:
     van = car
     coat.shader = COATING
@@ -88,8 +94,18 @@ func sync() -> void:
     if not is_equal_approx(last_grime,level):
         coat.set_shader_parameter("grime",level)
         last_grime=level
-    if level>0.0 and is_instance_valid(van):
-        var frame := van.get_global_transform_interpolated()
-        if is_instance_valid(skin):
-            frame = skin.get_global_transform_interpolated()*skin_rest.affine_inverse()
-        coat.set_shader_parameter("van_from_world",frame.affine_inverse())
+    place()
+
+func _process(_dt: float) -> void:
+    place()
+
+## Hands the shader the frame of the body skin as it will be drawn. Read it once per drawn frame,
+## after the last physics tick, never inside the tick: flight moves the van late in the tick, and a
+## frame read before that leaves the pattern behind by speed/120 m, so it crawls as the speed changes.
+func place() -> void:
+    if level<=0.0 or not is_instance_valid(van):
+        return
+    var frame := van.get_global_transform_interpolated()
+    if is_instance_valid(skin):
+        frame = skin.get_global_transform_interpolated()*skin_rest.affine_inverse()
+    coat.set_shader_parameter("van_from_world",frame.affine_inverse())

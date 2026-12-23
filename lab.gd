@@ -846,7 +846,6 @@ func _physics_process(dt: float) -> void:
     _step_jobs(dt)
     local_wash.step(dt,car,grime,free_mode and not flight.active,audio_on,_notify)
     _keep_logbook(dt)
-    grime.sync()
     if not flight.active and car.eight_by_eight_variant<0 and is_instance_valid(plush):
         plush.move_with_cabin(dt,body_art.global_transform)
     if flight.active:
