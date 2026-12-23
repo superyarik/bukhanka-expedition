@@ -67,10 +67,14 @@ static func limit_far_props(root: Node, keep: Array[Node]) -> int:
         if size < SMALL_PROP:
             g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         if g.visibility_range_end <= 0.0:
-            g.visibility_range_end = maxf(50.0,30.0+size*20.0)
-            g.visibility_range_end_margin = 5.0
+            limit_range(g)
         changed += 1
     return changed
+
+## Also for a prop that the game puts down after `apply`.
+static func limit_range(g: GeometryInstance3D) -> void:
+    g.visibility_range_end = maxf(50.0,30.0+extent(g)*20.0)
+    g.visibility_range_end_margin = 5.0
 
 ## Average half-diagonal of the visible box in world metres.
 static func extent(g: GeometryInstance3D) -> float:

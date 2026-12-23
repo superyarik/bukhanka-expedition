@@ -1,10 +1,16 @@
 extends SceneTree
 ## Cargo hauls in the game: the unloading zones, the start by coupling, delivery and its stars, the integrity
-## that belongs to the trailer, recovery, the way home, and the modes in which nothing runs.
+## that belongs to the trailer, recovery, the way home, the gifts on the flatbed 8×8, and the modes in which nothing
+## runs.
 const DriftLayout = preload("res://drift_layout.gd")
+const Care = preload("res://cargo_care.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
 const PATH := "user://logbook-test.cfg"
 const BOAT := 2
 const FIELD := Vector2(236.0,378.0) # open asphalt of the trailer yard, off the bays and the parking places
+const FLATBED := 1
+const GIFTS_CALL := "Подарки в кузове: развези по трём домам Северного  ·  "
+const FLOWN := "Подарки по воздуху: за аккуратность звёзд не будет"
 const YAW := PI # of a trailer placed by the test: drawbar to -Z
 var Routes: GDScript
 var game: Node3D
@@ -125,6 +131,12 @@ func _probe() -> void:
     await _messages()
     await _with_trials()
     await _timed_run()
+    _stops()
+    await _gift_delivery()
+    await _gift_flight()
+    await _gift_swap()
+    await _gift_recovery()
+    await _gifts_and_boat(route)
     _journal()
     print("HAULS failures=",failures)
     quit(int(failures!=0))
@@ -511,11 +523,294 @@ func _timed_run() -> void:
     game._open_world()
     Input.action_release("Brakes")
 
+func _stops() -> void:
+    var stops: Array = Routes.GIFT_STOPS
+    var size: Vector2 = Routes.GIFT_ZONE_SIZE
+    check(stops.size()==3 and size==Vector2(5.0,9.0),"three stops of 5×9 m")
+    var space := game.get_world_3d().direct_space_state
+    var rings: Array = stops.map(func(s: Dictionary) -> PackedVector2Array: return Routes.corners(s["center"],s["yaw"],size))
+    for n in stops.size():
+        var center: Vector2 = stops[n]["center"]
+        var yaw: float = stops[n]["yaw"]
+        var off := 0
+        var blocked := 0
+        for i in 11:
+            for j in 19:
+                var p := center+Vector2((i/10.0-0.5)*size.x,(j/18.0-0.5)*size.y).rotated(-yaw)
+                off += int(not game.course.town_asphalt(p.x,p.y))
+                var level: float = game.course.sample(p.x,p.y)
+                var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(p.x,level+30.0,p.y),Vector3(p.x,level-5.0,p.y),0xFFFFFFFF,[car.get_rid()]))
+                blocked += int(hit.is_empty() or absf(hit["position"].y-level)>0.3)
+        check(off==0 and blocked==0,"stop %d: all asphalt, nothing stands on it (%d, %d)" % [n+1,off,blocked])
+        # The asphalt of the town lies above `sample`, and its dashed line above the asphalt.
+        var least := INF
+        for i in 4:
+            for step in 32:
+                var p: Vector2 = rings[n][i].lerp(rings[n][(i+1)%4],step/32.0)
+                var level: float = game.course.sample(p.x,p.y)
+                var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(p.x,level+30.0,p.y),Vector3(p.x,level-5.0,p.y),0xFFFFFFFF,[car.get_rid()]))
+                least = minf(least,level+hauls.STREET_LIFT-hit["position"].y if not hit.is_empty() else -INF)
+        check(least>=0.03,"stop %d: the outline lies %.3f m above the asphalt" % [n+1,least])
+        var pile: Vector2 = stops[n]["pile"]
+        var level: float = game.course.sample(pile.x,pile.y)
+        var blocked_pile := PhysicsShapeQueryParameters3D.new()
+        var shape := BoxShape3D.new()
+        shape.size = Vector3(2.0,0.4,0.7)
+        blocked_pile.shape = shape
+        blocked_pile.transform = Transform3D(Basis(Vector3.UP,yaw-PI*0.5),Vector3(pile.x,level+0.5,pile.y))
+        check(not game.course.town_asphalt(pile.x,pile.y) and not Routes.inside(center,yaw,size,pile) and space.intersect_shape(blocked_pile).is_empty(),"stop %d: the pile stands clear of the road and of the walls" % [n+1])
+        # A wall of a house right behind the pile.
+        var away := (pile-center).rotated(yaw)
+        var wall := Vector2(signf(away.x)*3.0,0.0).rotated(-yaw)
+        var behind := PhysicsRayQueryParameters3D.create(Vector3(pile.x,level+1.0,pile.y),Vector3(pile.x+wall.x,level+1.0,pile.y+wall.y))
+        check(not space.intersect_ray(behind).is_empty() and pile.distance_to(center)<16.0,"stop %d: the pile stands at a house, %.1f m from the stop" % [n+1,pile.distance_to(center)])
+    var shared := 0
+    for route: Dictionary in Routes.TRAILER_ROUTES:
+        rings.append(Routes.corners(route["center"],route["yaw"],Routes.ZONE_SIZE))
+    for i in rings.size():
+        for j in i:
+            shared += Geometry2D.intersect_polygons(rings[i],rings[j]).size()
+    check(shared==0,"stops and zones do not overlap")
+    check(hauls.find_children("*","CollisionObject3D",true,false).is_empty(),"paint, signs and piles have no collision")
+    check(hauls.find_children("*","Label3D",true,false).filter(func(l: Label3D) -> bool: return l.text=="ПОДАРКИ").size()==6,"three signs, readable from both sides")
+
+func boxes() -> int:
+    var pile := game.big_body_art[FLATBED].find_child("NewYearGifts",true,false) as Node3D
+    return pile.get_meta("box_sizes").size() if pile.visible else 0
+
+## A new gift run. The swap in the hangar is one call, so the test makes it where the van stands.
+func load_gifts() -> void:
+    rig.detach()
+    game._set_eight_variant(-1)
+    game._teleport(ground(FIELD,0.65),0.0)
+    await quiet()
+    game.message.text = ""
+    listen()
+    game._set_eight_variant(FLATBED)
+    game._teleport(ground(FIELD,0.68),0.0)
+    await ticks(2)
+
+## The flatbed appears on the stop. The game announces its own teleports to the cargo, so the test does it too.
+func stand(stop: Dictionary, s: float) -> void:
+    game._teleport(ground(stop["center"],0.72),stop["yaw"]+PI)
+    hauls.gift_care.skip(Care.SETTLE)
+    Input.action_press("Brakes")
+    await seconds(s)
+
+func at_stops() -> void:
+    for stop: Dictionary in Routes.GIFT_STOPS:
+        await stand(stop,3.0)
+    await quiet()
+
+func piles_seen() -> Array:
+    return hauls.find_children("NewYearGifts*","MeshInstance3D",true,false).filter(func(n: Node) -> bool: return not n.is_queued_for_deletion())
+
+func _gift_delivery() -> void:
+    var stops: Array = Routes.GIFT_STOPS
+    rig.detach()
+    for trailer: RigidBody3D in rig.trailers: # the tests before left some of them in the field
+        rig.park_home(trailer)
+    game._set_eight_variant(0)
+    await seconds(3.0)
+    check(hauls.hud()=="" and hauls.target()==null and heard_of("Подарки").is_empty(),"the 8×8 van starts no gift run")
+    await load_gifts()
+    await seconds(3.0)
+    check(said==([GIFTS_CALL+("цель — на карте" if game.touch_ui else "K — карта")] as Array[String]),"the flatbed starts it (%s)" % [said])
+    var from := Vector2(car.global_position.x,car.global_position.z)
+    var near: Array = stops.map(func(s: Dictionary) -> float: return from.distance_to(s["center"]))
+    check(in_play() and hauls.hud()=="ГРУЗ 100 %%  ·  Посёлок Северный  %d м" % roundi(near.min()) and boxes()==9,"nine boxes and the cargo line (%s)" % hauls.hud())
+    check(hauls.target()==stops[near.find(near.min())]["center"],"the target is the nearest stop")
+    var first: Dictionary = stops[0]
+    listen()
+    await stand(first,0.0)
+    var still := 0 # frames without a move; the drop onto the road takes a moment
+    for i in 600:
+        await ticks(1)
+        if boxes()!=9:
+            break
+        still = still+1 if car.linear_velocity.length()<hauls.STOP_SPEED else 0
+    check(absf(still/120.0-2.0)<0.1,"2 s of standing deliver the first gifts (%.2f)" % (still/120.0))
+    await ticks(2)
+    check(boxes()==6 and hauls.piles.size()==1 and heard=="Подарки доставлены: 1 из 3","six boxes are left (%d, %s)" % [boxes(),said])
+    var pile := piles_seen()[0] as MeshInstance3D
+    var box := pile.global_transform*pile.get_aabb()
+    var middle := box.get_center()
+    check(pile.get_meta("box_sizes").size()==3 and Vector2(middle.x,middle.z).distance_to(first["pile"])<0.05 and absf(box.position.y-game.course.sample(middle.x,middle.z))<0.02,"three boxes stand on the ground at the house (%s)" % box)
+    # A box like the pile that was there when the phone settings were applied.
+    var twin := pile.duplicate() as MeshInstance3D
+    twin.visibility_range_end = 0.0
+    pile.get_parent().add_child(twin)
+    MobileQuality.limit_far_props(pile.get_parent(),[pile])
+    check(twin.visibility_range_end>0.0 and pile.visibility_range_end==twin.visibility_range_end,"the pile is drawn as far as other small things on a phone (%.1f m, %.1f m)" % [pile.visibility_range_end,twin.visibility_range_end])
+    twin.free()
+    var next: Variant = hauls.target()
+    check(next!=null and next!=first["center"],"the target moves on")
+    await seconds(5.0)
+    check(boxes()==6 and hauls.piles.size()==1 and heard_of("доставлены").size()==1 and hauls.target()==next,"standing there longer changes nothing")
+    await stand(first,3.0)
+    check(boxes()==6 and hauls.piles.size()==1 and heard_of("доставлены").size()==1,"and neither does a second visit")
+    await stand(stops[1],3.0)
+    check(boxes()==3 and hauls.piles.size()==2 and hauls.target()==stops[2]["center"] and heard=="Подарки доставлены: 2 из 3","the second house (%s)" % [said])
+    check(game.logbook.record("haul/gifts")==0.0,"no record before the last house")
+    await stand(stops[2],3.0)
+    check(boxes()==0 and hauls.piles.size()==3 and game.logbook.record("haul/gifts")==3.0,"the third house: the flatbed is empty, 3 stars (%.0f)" % game.logbook.record("haul/gifts"))
+    check(heard=="Все подарки доставлены  ·  груз 100 %  ·  звёзд: 3 из 3" and not hauls.improved,"the result (%s)" % [said])
+    check(hauls.hud()=="" and hauls.target()==null and heard_of("3 из 3").size()==1,"the run is over")
+    listen()
+    await stand(first,3.0)
+    game._recover()
+    await seconds(3.0)
+    check(hauls.piles.size()==3 and heard_of("одарки").is_empty() and heard_of("пострадал").is_empty(),"after it nothing more happens, the gifts stay at the houses (%s)" % [said])
+
+func _gift_flight() -> void:
+    await load_gifts()
+    check(boxes()==9 and hauls.piles.is_empty() and piles_seen().is_empty() and hauls.hud().begins_with("ГРУЗ 100 %"),"a new run starts from nine boxes and without piles")
+    await seconds(3.0)
+    hauls.gift_care.integrity = 95.0
+    listen()
+    # A stop from the air does not count.
+    game._teleport(ground(Routes.GIFT_STOPS[0]["center"],0.72),0.0)
+    hauls.gift_care.skip(Care.SETTLE)
+    await ticks(60)
+    game.flight.start()
+    await seconds(5.0)
+    check(game.flight.active and boxes()==9 and in_play(),"hovering over a stop delivers nothing")
+    game._teleport(ground(FIELD,0.68),0.0)
+    hauls.gift_care.skip(Care.SETTLE)
+    await seconds(1.0)
+    # Two flights with real landings, one message.
+    for lap in 2:
+        check(game.flight.can_start(),"flight %d can start" % (lap+1))
+        await press("toggle_flight")
+        await seconds(3.5)
+        check(game.flight.active and game.flight.altitude()>2.0,"flight %d" % (lap+1))
+        await press("toggle_flight")
+        for i in 40:
+            if not game.flight.active:
+                break
+            await seconds(0.5)
+        check(not game.flight.active,"landing %d" % (lap+1))
+        await seconds(2.0)
+    check(hauls.gift_care.integrity==95.0,"flights, landings and the touchdown cost nothing (%.1f)" % hauls.gift_care.integrity)
+    check(heard_of(FLOWN).size()==1,"one word about the flight (%s)" % [said])
+    game.logbook._cfg.set_value("records","haul/gifts",2.0)
+    listen()
+    await at_stops()
+    check(heard=="Все подарки доставлены  ·  груз 95 %  ·  звёзд: 1 из 3" and game.logbook.record("haul/gifts")==2.0,"one star after a flight, the record stays (%s)" % [said])
+    game.logbook._cfg.set_value("records","haul/gifts",3.0)
+    # The warning belongs to its run.
+    await load_gifts()
+    await seconds(3.0)
+    await at_stops()
+    check(heard.ends_with("звёзд: 3 из 3") and heard_of(FLOWN).is_empty(),"the next run may have three stars again (%s)" % [said])
+
+func _gift_swap() -> void:
+    await load_gifts()
+    await seconds(3.0)
+    await stand(Routes.GIFT_STOPS[0],3.0)
+    check(hauls.piles.size()==1,"one stop before the swap")
+    await quiet()
+    game.notices.hold(1.0)
+    listen()
+    hauls.rescued() # its message still waits when the run is over
+    game._set_eight_variant(-1)
+    await ticks(2)
+    check(hauls.hud()=="" and hauls.target()==null and not game.haul_label.visible and hauls.piles.is_empty() and piles_seen().is_empty(),"another vehicle ends the run, no pile stays")
+    await seconds(3.0)
+    check(heard_of("одарки").is_empty() and heard_of("пострадал").is_empty(),"without a word (%s)" % [said])
+    await load_gifts()
+    check(boxes()==9 and hauls.hud().begins_with("ГРУЗ 100 %"),"back on the flatbed: nine whole boxes")
+    game._set_eight_variant(0)
+    await seconds(3.0)
+    check(hauls.hud()=="" and heard_of("Подарки").is_empty(),"a call that still waits goes with the run (%s)" % [said])
+    await load_gifts()
+    game._new_run()
+    await seconds(3.0)
+    check(hauls.hud()=="" and hauls.target()==null and heard_of("Подарки").is_empty(),"a timed run ends it too (%s)" % [said])
+    game._open_world()
+
+func _gift_recovery() -> void:
+    await load_gifts()
+    await seconds(3.0)
+    hauls.gift_care.integrity = 90.0
+    listen()
+    await press("reset_car")
+    await seconds(4.0)
+    check(hauls.gift_care.integrity==75.0,"R costs 15, the teleport and the drop nothing (%.1f)" % hauls.gift_care.integrity)
+    check(said==(["Возврат к ближайшему безопасному месту","Груз пострадал: −15 %"] as Array[String]) and boxes()==9,"and both messages are seen (%s)" % [said])
+    # Real jolts: the body gets kicks upwards.
+    for i in 6:
+        car.linear_velocity.y += 1.5
+        await ticks(12)
+    check(hauls.gift_care.integrity<75.0,"jolts take integrity away (%.1f)" % hauls.gift_care.integrity)
+    await seconds(1.0)
+    hauls.gift_care.integrity = 75.0
+    listen()
+    await at_stops()
+    check(heard=="Все подарки доставлены  ·  груз 75 %  ·  звёзд: 2 из 3","75 %% are two stars (%s)" % [said])
+    # N leaves the flatbed: the run is over, there is nothing to pay for.
+    await load_gifts()
+    await seconds(3.0)
+    listen()
+    await press("new_run")
+    await seconds(4.0)
+    check(car.eight_by_eight_variant==-1 and hauls.hud()=="" and said==(["Куда поедем?  ·  K открыть карту"] as Array[String]),"N ends the run without a word about the cargo (%s)" % [said])
+
+## The flatbed tows too: both hauls run, the line and the target belong to the trailer.
+func _gifts_and_boat(route: Dictionary) -> void:
+    rig.detach()
+    rig.park_home(boat)
+    await load_gifts()
+    await seconds(3.0)
+    for id in ["boat","gifts"]:
+        game.logbook._cfg.set_value("records","haul/"+id,0.0)
+    await couple(boat,FIELD,YAW)
+    check(rig.attached==boat and hauls.hud().contains("Каменный брод") and hauls.target()==route["center"],"line and target of the boat (%s)" % hauls.hud())
+    await seconds(3.0)
+    hauls.care(BOAT).integrity = 90.0
+    hauls.gift_care.integrity = 90.0
+    listen()
+    hauls.rescued()
+    await seconds(6.0)
+    check(hauls.care(BOAT).integrity==75.0 and hauls.gift_care.integrity==75.0 and heard_of("пострадал").size()==1,"a recovery costs both cargoes 15, one message (%s)" % [said])
+    # N with both: the gifts end silently, but the boat has paid and that is said.
+    rig.detach()
+    await ticks(5)
+    game._recover()
+    await seconds(6.0)
+    await couple(boat,FIELD,YAW)
+    await quiet()
+    listen()
+    await press("new_run")
+    await seconds(6.0)
+    check(hauls.care(BOAT).integrity==60.0 and heard_of("пострадал").size()==1 and car.eight_by_eight_variant==-1,"N with both: the penalty of the boat is still heard (%.1f, %s)" % [hauls.care(BOAT).integrity,said])
+    await load_gifts()
+    await seconds(3.0)
+    await couple(boat,FIELD,YAW)
+    var stop: Dictionary = Routes.GIFT_STOPS[0]
+    # The flatbed stands on the stop with the boat behind it.
+    var way := Vector2(sin(stop["yaw"]),cos(stop["yaw"]))
+    await couple(boat,stop["center"]-way*(rig.LENGTHS[BOAT]+rig.hitch_offset().z),stop["yaw"])
+    hauls.gift_care.skip(Care.SETTLE)
+    await seconds(3.0)
+    check(rig.attached==boat and boxes()==6 and hauls.target()==route["center"],"a stop with the trailer counts (%d boxes)" % boxes())
+    await couple(boat,route["center"],route["yaw"])
+    await seconds(2.0)
+    check(game.logbook.record("haul/boat")>=1.0 and hauls.hud().contains("Посёлок Северный") and hauls.target()!=route["center"] and hauls.target()!=stop["center"],"the boat is delivered, then the line is for the gifts (%s)" % hauls.hud())
+    rig.detach()
+    hauls.gift_care.integrity = 100.0
+    await stand(Routes.GIFT_STOPS[1],3.0)
+    await stand(Routes.GIFT_STOPS[2],3.0)
+    check(game.logbook.record("haul/gifts")==3.0,"both hauls are delivered (%.0f)" % game.logbook.record("haul/gifts"))
+    game._set_eight_variant(-1)
+    Input.action_release("Brakes")
+    game.logbook._cfg.set_value("records","haul/boat",3.0)
+
 func _journal() -> void:
     var section: Dictionary = hauls.section()
-    check(section["title"]=="РЕЙСЫ" and section["of"]==15 and section["rows"]==[["Мотоцикл → Станция Тихая",3],["Кросскарт → Белый карьер",3],["Лодка → Каменный брод",3],["Спорткар → Дрифт-полигон",3]] and section["stars"]==12,"the section of the logbook (%s)" % [section])
+    check(section["title"]=="РЕЙСЫ" and section["of"]==15 and section["rows"]==[["Мотоцикл → Станция Тихая",3],["Кросскарт → Белый карьер",3],["Лодка → Каменный брод",3],["Спорткар → Дрифт-полигон",3],["Подарки → Посёлок Северный",3]] and section["stars"]==15,"the section of the logbook (%s)" % [section])
     game.logbook._cfg.set_value("records","haul/boat",16.0)
-    check(hauls.total_stars()==12,"a haul never has more than three stars")
+    check(hauls.total_stars()==15,"a haul never has more than three stars")
     game.logbook._cfg.set_value("records","haul/boat",3.0)
     game._show_map(true,1)
     check(game.journal.sections.map(func(part: Dictionary) -> String: return part["title"])==["ИСПЫТАНИЯ","РЕЙСЫ"],"the page shows both sections")

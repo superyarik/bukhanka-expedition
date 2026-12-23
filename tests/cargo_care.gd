@@ -91,12 +91,12 @@ func _jolts() -> void:
     check(care.integrity>=85.0 and care.integrity<=98.0,"0.2 s of a horizontal 20 m/s² take from 2 to 15 (%.2f)" % care.integrity)
 
     fresh()
-    saw(2.0,1.0,Vector3.UP)
+    saw(2.0,1.9,Vector3.UP)
     var gentle: float = care.integrity
-    check(gentle==100.0,"2 s of a vertical 1 m/s² saw take nothing (%.2f)" % gentle)
+    check(gentle==100.0,"2 s of a vertical 1.9 m/s² saw take nothing (%.2f)" % gentle)
     fresh()
     saw(2.0,6.0,Vector3.UP)
-    check(care.integrity<gentle,"a vertical 6 m/s² saw takes more (%.2f)" % care.integrity)
+    check(care.integrity>=25.0 and care.integrity<=52.0,"a vertical 6 m/s² saw takes from 48 to 75 (%.2f)" % care.integrity)
 
     fresh()
     hold(1.0,Vector3(0,0,10))
@@ -111,7 +111,7 @@ func _jolts() -> void:
         speed += (-9.8 if i<roundi(0.3/DT) else 20.0)*DT
         care.step(DT,Vector3(0,speed,0),Vector3.UP)
     hold(1.0,Vector3(0,speed,0))
-    check(care.integrity>40.0 and care.integrity<95.0,"0.3 s of free fall and the landing take from 5 to 60 (%.2f)" % care.integrity)
+    check(care.integrity>=56.0 and care.integrity<=72.0,"0.3 s of free fall and the landing take from 28 to 44 (%.2f)" % care.integrity)
 
 func _teleports() -> void:
     fresh()

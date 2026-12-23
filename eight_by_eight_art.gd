@@ -228,6 +228,7 @@ static func add_lenses(skin: Node3D, variant: int) -> Array:
     return pairs
 
 const GIFT_PALETTE := {"red":Color("#d8281f"),"green":Color("#1f8a3c"),"blue":Color("#2860c8"),"gold":Color("#e6b422"),"white":Color("#f2f2ec")}
+const GIFT_COUNT := 9 # boxes in the full pile
 ## Wrapping colour for a box of each colour, so the ribbon always contrasts.
 const GIFT_RIBBON := {"red":"gold","green":"red","blue":"white","gold":"red","white":"red"}
 
@@ -244,7 +245,8 @@ static func _gift_part(tool: SurfaceTool, size: Vector3, xform: Transform3D) -> 
 
 ## Decoration only (no collision): New Year gifts piled on the flatbed deck. `FlatbedDeck` spans
 ## x -1.05..1.05, z -0.45..2.17 with its top at y=1.119 in skin coordinates.
-static func gifts() -> Node3D:
+## The first `count` boxes of the pile, standing on `base_y`; the first three are one row on the floor.
+static func gifts(count := GIFT_COUNT, base_y := 1.119) -> Node3D:
     var root := MeshInstance3D.new()
     root.name = "NewYearGifts"
     var tools := {}
@@ -252,7 +254,6 @@ static func gifts() -> Node3D:
         var tool := SurfaceTool.new()
         tool.begin(Mesh.PRIMITIVE_TRIANGLES)
         tools[colour] = tool
-    var deck_top := 1.119
     # [colour, centre x, centre z, size, layer base y offset]
     var layout := [
         ["red",-0.65,0.80,Vector3(0.55,0.32,0.50),0.0],
@@ -266,12 +267,12 @@ static func gifts() -> Node3D:
         ["green",-0.32,0.80,Vector3(0.28,0.25,0.28),0.60]]
     var sizes: Array[Vector3] = []
     var index := 0
-    for g: Array in layout:
+    for g: Array in layout.slice(0,count):
         var size: Vector3 = g[3]
         sizes.append(size)
         var colour: String = g[0]
         var ribbon: String = GIFT_RIBBON[colour]
-        var at := Vector3(g[1],deck_top+g[4]+size.y*0.5,g[2])
+        var at := Vector3(g[1],base_y+g[4]+size.y*0.5,g[2])
         var turn := Basis(Vector3.UP,(index%3-1)*0.12)
         var box := Transform3D(turn,at)
         var body: SurfaceTool = tools[colour]
@@ -288,8 +289,19 @@ static func gifts() -> Node3D:
     var mesh := ArrayMesh.new()
     for colour: String in GIFT_PALETTE:
         var tool: SurfaceTool = tools[colour]
+        var surface := mesh.get_surface_count()
         tool.commit(mesh)
-        mesh.surface_set_material(mesh.get_surface_count()-1,_gift_material(colour))
+        if mesh.get_surface_count()>surface: # a small pile may not have every colour
+            mesh.surface_set_material(surface,_gift_material(colour))
     root.mesh = mesh
     root.set_meta("box_sizes",sizes)
     return root
+
+## Leaves `count` boxes on the flatbed `skin`; with 0 the pile is hidden.
+static func set_gift_count(skin: Node3D, count: int) -> void:
+    var pile := skin.find_child("NewYearGifts",true,false) as MeshInstance3D
+    pile.visible = count>0
+    var fresh := gifts(count) as MeshInstance3D
+    pile.mesh = fresh.mesh
+    pile.set_meta("box_sizes",fresh.get_meta("box_sizes"))
+    fresh.free()

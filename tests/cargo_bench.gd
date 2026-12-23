@@ -1,6 +1,7 @@
 extends SceneTree
-## Calibration bench of the cargo integrity: real drives over the smooth start and over the diagonal bumps
-## with the boat trailer and on the flatbed 8×8, and standing still. Run with --fixed-fps 120.
+## Regression bench of the cargo integrity: real drives over the smooth start and over the diagonal bumps with the
+## boat trailer and on the flatbed 8×8, and standing still. The constants come from the real routes, see
+## cargo_care.gd. Run with --fixed-fps 120.
 const Care = preload("res://cargo_care.gd")
 const DT := 1.0/120.0
 const BOAT := 2
@@ -130,11 +131,12 @@ func _probe() -> void:
     check(parked==0.0,"E: 30 s of standing take nothing (%.2f)" % parked)
 
     var loss := await drive("A boat, smooth",boat,SMOOTH.y,true)
-    check(loss<=3.0,"A: full throttle with the boat on the smooth road takes at most 3 (%.2f)" % loss)
+    check(loss==0.0,"A: full throttle with the boat on the smooth road takes nothing (%.2f)" % loss)
 
     boat = await couple(BUMPS.x)
     loss = await drive("B boat, bumps",boat,BUMPS.y,false)
-    check(loss>=15.0,"B: full throttle with the boat over the bumps takes at least 15 (%.2f)" % loss)
+    # 11.1…22.7 over 21 tiny changes of steering (2026-12-23): the limit leaves room for a changed scene.
+    check(loss>=9.0,"B: full throttle with the boat over the bumps takes at least 9 (%.2f)" % loss)
 
     place(SMOOTH.x)
     move_trailer(boat,bay) # uncoupled, it would stand in the way of the 8×8
@@ -143,13 +145,13 @@ func _probe() -> void:
     place(SMOOTH.x)
     await ticks(120)
     loss = await drive("C flatbed 8×8, smooth",car,SMOOTH.y,true)
-    check(loss<=3.0,"C: full throttle on the flatbed 8×8 on the smooth road takes at most 3 (%.2f)" % loss)
+    check(loss==0.0,"C: full throttle on the flatbed 8×8 on the smooth road takes nothing (%.2f)" % loss)
 
     place(BUMPS.x)
     await ticks(120)
     loss = await drive("D flatbed 8×8, bumps",car,BUMPS.y,false,EIGHT_SPEED)
-    # 10.6…17.4 over 21 tiny changes of steering (2026-12-22): the limit leaves room for a changed scene.
-    check(loss>=8.0,"D: the flatbed 8×8 over the bumps takes at least 8 (%.2f)" % loss)
+    # 4.9…8.3 over the same changes.
+    check(loss>=4.0,"D: the flatbed 8×8 over the bumps takes at least 4 (%.2f)" % loss)
 
     print("CARGO BENCH failures=",failures)
     quit(int(failures!=0))
