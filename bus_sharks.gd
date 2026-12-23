@@ -275,6 +275,7 @@ func step(dt: float, car: Node3D) -> void:
                     shark.walk_yaw = shark.global_rotation.y
                 if shark.clock>=TRIP:
                     shark.enter(State.STANDING)
+                    shark.hop_clock = HOP_TIME*HOPS # it may have got in between two hops
                     shark.rotation = Vector3(0.0,shark.walk_yaw,0.0)
                     _stand(shark)
                 else:

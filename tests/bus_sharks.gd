@@ -359,6 +359,25 @@ func _alighting() -> void:
     check(rider.visible and rider.scale.x<0.4,"then it shrinks")
     run(0.15+DT*2.0)
     check(not rider.visible and rider.state==Sharks.State.FREE and pool.visible_count()==2+in_state(Sharks.State.WAITING).size(),"after 2.7 s it is gone")
+    # One that sees the van only when it is already there gets in between two hops.
+    pool.clear_riders()
+    pool.hide_queue()
+    van.position = FAR
+    pool.show_queue(queue(1),spots(),STOP.yaw)
+    run(0.5)
+    park_van()
+    run(Sharks.HOP_TIME*0.5)
+    pool.board(0,0)
+    run(Sharks.TRIP+DT*2.0)
+    pool.alight(0,exits(0))
+    run(Sharks.TRIP+DT*2.0)
+    rider = in_state(Sharks.State.STANDING)[0]
+    var top := -INF
+    for i in roundi(2.0/DT):
+        pool.step(DT,van)
+        top = maxf(top,rider.global_position.y-exits(0).y-Sharks.LIFT)
+    check(rider.state==Sharks.State.STANDING and top<=Sharks.SWAY+0.001,"it does not hang in the air at the sign (%.3f m over its place)" % top)
+    pool.clear_riders()
 
 ## A full bus and a full queue: three out, three in, one stays. The seats are given again at once.
 func _exchange() -> void:

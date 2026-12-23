@@ -310,6 +310,20 @@ func _whole_lap() -> void:
     check(not bus.improved,"the game takes the mark of a new record")
     await seconds(1.0)
     check(idle(),"standing at the last stop does not start a new lap")
+    await _served_stop("where the lap ended")
+
+## The van stands where a lap was over: no call to a new one and no queue before it has left by more than 11 m.
+func _served_stop(label: String) -> void:
+    place("proseka",0.0,9.0)
+    await ticks(4)
+    check(idle() and bus.hud()=="" and not game.hint.text.contains("АВТОБУС"),label+": no invitation 9 m away (%s)" % game.hint.text)
+    check(waiting()==0,label+": and no new queue")
+    place("proseka",0.0,12.0)
+    await ticks(4)
+    check(waiting()>0 and game.hint.text=="АВТОБУС 1  ·  правым бортом к остановке",label+": 12 m away the queue is there and the hint calls (%s)" % game.hint.text)
+
+func waiting() -> int:
+    return bus.sharks.sharks.filter(func(shark: Node3D) -> bool: return shark.state==bus.Sharks.State.WAITING).size()
 
 func quiet_words(words: String, label: String) -> void:
     await seconds(game.notices.MESSAGE_TIME+0.1)
@@ -379,6 +393,8 @@ func _rearm() -> void:
     await ticks(4)
     check(bus.locked() and game.hint.text.contains("конечная"),"after 13 m the start is the end of the lap")
     await exchange()
+    await ticks(2)
+    check(idle() and waiting()==0,"when the door shuts no new queue pops up in front of the player")
     # The place of the recovery may be the start itself, when the lap has just begun.
     await lap()
     place("proseka",0.0,14.0)

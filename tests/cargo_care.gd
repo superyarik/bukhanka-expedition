@@ -179,11 +179,12 @@ func _stars() -> void:
 func _profiles() -> void:
     fresh()
     check([care.a0,care.gain,care.a0_flat,care.gain_flat]==[Care.A0,Care.GAIN,Care.A0_FLAT,Care.GAIN_FLAT],"a new object has the profile of the cargo")
-    # Integrity after the same moves with the constants, before there were fields.
-    for sample: Array in [[Vector3.UP,6.0,30.461],[Vector3.RIGHT,20.0,20.575]]:
+    # What the constants give, computed here and not read from the calibration.
+    for sample: Array in [[Vector3.UP,Care.A0+3.0,Care.A0,Care.GAIN],[Vector3.RIGHT,Care.A0_FLAT+5.0,Care.A0_FLAT,Care.GAIN_FLAT]]:
         fresh()
-        saw(2.0,sample[1],sample[0])
-        check(absf(care.integrity-sample[2])<0.001,"2 s of a %.0f m/s² saw along %s leave %.3f as before (%.3f)" % [sample[1],sample[0],sample[2],care.integrity])
+        push(1.0,sample[0]*sample[1],0.0)
+        var due: float = sample[3]*_above(sample[1],sample[2],1.0)
+        check(due>10.0 and absf(100.0-care.integrity-due)<0.01,"1 s of %.0f m/s² along %s takes %.3f, as the constants say (%.3f)" % [sample[1],sample[0],due,100.0-care.integrity])
     var bus: GDScript = load("res://shark_bus.gd") if ResourceLoader.exists("res://shark_bus.gd") else null
     check(bus!=null,"the bus has a profile of its own")
     if bus==null:
@@ -194,3 +195,10 @@ func _profiles() -> void:
             care.set(field,bus.COMFORT[field])
         push(1.0,Vector3(0,0,-sample[0]))
         check((care.integrity==100.0)==sample[1],"passengers: 1 s of braking at %.0f m/s² %s (%.2f)" % [sample[0],"takes nothing" if sample[1] else "costs comfort",care.integrity])
+
+## The integral of the smoothed acceleration above `limit`, m/s, frame by frame.
+func _above(accel: float, limit: float, seconds: float) -> float:
+    var sum := 0.0
+    for i in roundi(seconds/DT):
+        sum += maxf(0.0,accel*(1.0-exp(-(i+1)*DT/Care.TAU))-limit)*DT
+    return sum

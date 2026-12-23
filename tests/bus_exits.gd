@@ -10,6 +10,7 @@ func _probe() -> void:
     car.freeze = true
     await _table()
     await _rescue()
+    await _rescue_at_the_start()
     await _hinge()
     await _taxi_key()
     await _taxi_mode()
@@ -89,13 +90,16 @@ func _restore() -> void:
 
 ## Puts the boat behind the van and couples it.
 func couple() -> void:
+    behind()
+    game.trailer_rig._connect_hitch(game.trailer_rig.trailers[BOAT])
+
+func behind() -> void:
     var rig: Node3D = game.trailer_rig
     var boat: RigidBody3D = rig.trailers[BOAT]
     var yaw := car.global_rotation.y-PI
     var back: Vector3 = -Vector3(sin(yaw),0.0,cos(yaw))*(rig.LENGTHS[BOAT]+rig.hitch_offset().z)
     boat.global_transform = Transform3D(Basis(Vector3.UP,yaw),car.global_position+back)
     PhysicsServer3D.body_set_state(boat.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,boat.global_transform)
-    rig._connect_hitch(boat)
 
 ## The price of a recovery, on wheels.
 func _rescue() -> void:
@@ -133,6 +137,46 @@ func _rescue() -> void:
     await seconds(6.0)
     check(heard_of("Круг завершён").size()==1 and heard_of("комфорт 100 %").size()==1 and heard_of("тряхнуло").is_empty(),"without a price (%s)" % [said])
 
+## `last_safe` is up to 2.5 s old: just after the start it is on the approach, farther than 11 m from the stop. A van
+## that comes to the start from there has not driven the lap.
+func _rescue_at_the_start() -> void:
+    var stop: Dictionary = Routes.STOPS.proseka
+    for before: int in [14,30]:
+        await lap()
+        game.last_safe = _along(stop,-before)
+        game.last_safe_yaw = stop.yaw
+        await press("reset_car")
+        var label := "R to %d m before the start" % before
+        for left in range(before,-1,-2):
+            place("proseka",0.0,-left)
+            await ticks(2)
+        await seconds(0.3)
+        check(bus.active() and not bus.locked() and bus.run.next==1 and bus.run.skipped==0,label+": the start stays served")
+        place("proseka",0.0,10.0)
+        await ticks(2)
+        place("proseka")
+        await ticks(3)
+        check(bus.active() and not bus.locked(),label+": 10 m on and back too")
+        place("proseka",0.0,12.0)
+        await ticks(2)
+        place("proseka")
+        await ticks(3)
+        check(bus.locked() and game.hint.text.contains("конечная"),label+": 12 m on lets it go")
+        await exchange()
+    await lap()
+    game._teleport(_along(stop,14.0),stop.yaw)
+    await ticks(3)
+    check(bus.active() and bus._served==bus._start,"a jump of 14 m does not let the start go")
+    place("proseka",0.0,26.0)
+    await ticks(3)
+    check(bus.active() and bus._served<0,"12 m of the way do")
+    bus.leave()
+    await ticks(3)
+
+func _along(stop: Dictionary, ahead: float) -> Vector3:
+    var at: Vector2 = stop.park-Vector2(sin(stop.yaw),cos(stop.yaw))*ahead
+    return Vector3(at.x,game.course.sample(at.x,at.y)+0.5,at.y)
+
 func quiet_with_door(open: bool) -> void:
     if open:
         listen()
@@ -160,6 +204,7 @@ func _taxi_key() -> void:
     check(idle() and not game.taxi.enabled,"T leaves the lap and does not switch the taxi on")
     await quiet_words("Маршрут снят  ·  акулы пересели на другой автобус","T")
     check(idle(),"at the same stop no lap starts again")
+    await _served_stop("where the lap was left")
     if game.touch_ui:
         await press("touch_menu")
         check(game.taxi_button_label.text=="ТАКСИ","after the lap the button is the taxi again (%s)" % game.taxi_button_label.text)
@@ -239,13 +284,23 @@ func _refusals() -> void:
         await ticks(4)
         check(game.garage.candidate(car.global_position)>=0 or game.mountain_fleet.candidate(car.global_position)>=0,"the van stands at "+one[0])
         check(game.hint.text.begins_with("МАРШРУТ 1  →  "),"%s: the hint stays with the lap (%s)" % [one[0],game.hint.text])
-        listen()
+        await quiet() # the place may have just been found
         await press("garage_swap")
         check(heard=="Сначала закончи круг или сойди с маршрута","U at %s (%s)" % [one[0],heard])
         check(game.garage.active_id==trim and car.eight_by_eight_variant<0 and bus.active(),"the same van, the lap goes on")
     listen()
     await press("trailer_hitch")
     check(heard=="С пассажирами прицеп не цепляют" and game.trailer_rig.attached==null and bus.active(),"P (%s)" % heard)
+    if game.touch_ui:
+        place("lug")
+        behind()
+        await ticks(2)
+        var offer: String = game.trailer_rig.status(true)
+        check(bus.active() and offer.contains("Лодка") and not game.trailer_button.visible,"«СЦЕПКА» is hidden during a lap (%s)" % offer)
+        bus.leave()
+        await ticks(2)
+        check(game.trailer_button.visible,"and is back after it")
+        await _restore()
     bus.leave()
 
 func _trailer() -> void:
@@ -253,7 +308,8 @@ func _trailer() -> void:
     await ticks(3)
     couple()
     await ticks(3)
-    check(game.trailer_rig.attached!=null and game.hint.text=="АВТОБУС  ·  с прицепом на маршрут нельзя","with a trailer the hint says no (%s)" % game.hint.text)
+    var rig: Node3D = game.trailer_rig
+    check(rig.attached!=null and game.hint.text.contains("Лодка") and game.hint.text==rig.status(game.touch_ui),"passing by with a trailer: the hint is about the trailer (%s)" % game.hint.text)
     await _restore()
     place("proseka",PI)
     await ticks(3)
@@ -262,7 +318,23 @@ func _trailer() -> void:
     # The same place, turned with the trailer: only the rule of the trailer is left.
     place("proseka")
     await seconds(0.3)
-    check(game.trailer_rig.attached!=null and idle() and await pedals_work(),"with a trailer no lap starts at the stop")
+    check(rig.attached!=null and idle() and await pedals_work(),"with a trailer no lap starts at the stop")
+    await ticks(2)
+    check(game.hint.text=="АВТОБУС  ·  с прицепом на маршрут нельзя","standing there the hint says no (%s)" % game.hint.text)
+    var boat: RigidBody3D = rig.attached
+    var straight := boat.global_basis
+    boat.global_basis = car.global_basis
+    var gear: int = car.current_gear
+    car.current_gear = -1
+    game._process(0.0)
+    check(rig.reverse_blocked() and game.hint.text.begins_with("Большой угол сцепки"),"but the warning about a folded trailer comes first (%s)" % game.hint.text)
+    car.current_gear = gear
+    boat.global_basis = straight
+    car.freeze = false
+    car.linear_velocity = Vector3(0.0,0.0,1.5)
+    game._process(0.0)
+    check(game.hint.text==rig.status(game.touch_ui) and game.hint.text.contains("Остановись"),"rolling past, the trailer again (%s)" % game.hint.text)
+    car.freeze = true
     await _restore()
 
 func _eight() -> void:

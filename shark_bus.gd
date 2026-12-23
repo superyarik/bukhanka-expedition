@@ -17,7 +17,9 @@ extends Node3D
 ## repeat). Every lap has queues of its own.
 ##
 ## A stop is served once per standing: `_served` is let go only when the van is more than REARM away. That is also what
-## keeps the start of a lap from being its end at once.
+## keeps the start of a lap from being its end at once. Before the second stop of a lap a teleport takes hold of the
+## start again, wherever it leads: a recovery may put the van on the approach to it. Then the van has to drive REARM
+## away from it. Without a lap a served stop calls nobody and shows no queue.
 const Routes := preload("res://bus_routes.gd")
 const Run := preload("res://bus_run.gd")
 const StopArt := preload("res://bus_stop_art.gd")
@@ -42,6 +44,7 @@ const UNKNOWN := -2
 
 var route := 1
 var improved := false
+var phone := MobileQuality.wanted() # a test sets it before the signs are built
 var seed := 0:
     set(value):
         seed = value
@@ -68,6 +71,7 @@ var _towing := false
 var _laps := 0 # since `seed` was set
 var _start := 0 # the stop where the lap began
 var _served := -1 # the stop that was served and not left yet
+var _closest := 0.0 # m to the start since a teleport took hold of it again, else 0
 var _queue := UNKNOWN # the stop whose queue is shown, -1 for none
 var _landed := false # a teleport since the last step
 var _idle := 0.0 # s since the last stop
@@ -106,12 +110,13 @@ func step(dt: float, available: bool, towing: bool) -> void:
         if _frames<BUILD_FRAME:
             return
         _build_stops()
-    if _served>=0 and _distance(_served)>REARM:
-        _served = -1
-    # A recovery just after the start may bring the van back to it: that is not the end of the lap.
-    if _landed and run.active and run.next==1 and _distance(_start)<=REARM:
-        _served = _start
+    if _landed and run.active and run.next==1:
+        _hold(_start,_distance(_start))
     _landed = false
+    if _served>=0:
+        _closest = minf(_closest,_distance(_served))
+        if _distance(_served)>_closest+REARM:
+            _served = -1
     if active() and (not available or towing):
         _drop()
     _show_queue()
@@ -166,8 +171,10 @@ func hud() -> String:
     var near := _nearest()
     if not run.active and _distance(near)>=HINT_REACH:
         return ""
+    if not run.active and near==_served:
+        return ""
     if not run.active and _towing:
-        return "АВТОБУС  ·  с прицепом на маршрут нельзя"
+        return "АВТОБУС  ·  с прицепом на маршрут нельзя" if _stands(near) else ""
     if _stands(near) and near!=_served:
         if run.active and _behind(near):
             return "МАРШРУТ %d  ·  эта остановка уже позади" % route
@@ -197,7 +204,7 @@ func _build_stops() -> void:
         _signs.add_child(stop)
     for stop in _stops:
         _waits.append(_on_ground(Routes.sign_point(stop)))
-    if MobileQuality.wanted():
+    if phone:
         MobileQuality.limit_far_props(_signs,[])
 
 func _fresh_queues() -> void:
@@ -213,6 +220,11 @@ func _behind(stop: int) -> bool:
 
 func _distance(stop: int) -> float:
     return Vector2(_car.global_position.x,_car.global_position.z).distance_to(_stops[stop].park)
+
+## `closest` is how near the van has been since then.
+func _hold(stop: int, closest := 0.0) -> void:
+    _served = stop
+    _closest = closest
 
 func _nearest() -> int:
     var near := 0
@@ -237,7 +249,7 @@ func _right_side(stop: int) -> bool:
 ## Only the nearest stop has sharks in the scene, the other queues are numbers.
 func _show_queue() -> void:
     var near := _nearest() if _available else -1
-    if near>=0 and _distance(near)>QUEUE_REACH:
+    if near>=0 and (_distance(near)>QUEUE_REACH or (near==_served and not run.active)):
         near = -1
     if near==_queue:
         return
@@ -261,7 +273,7 @@ func _serve(stop: int) -> void:
     var plan := run.start(stop) if starting else run.arrive(stop)
     if plan.is_empty():
         return
-    _served = stop
+    _hold(stop)
     _at = stop
     _idle = 0.0
     if starting:
@@ -338,7 +350,7 @@ func _drop() -> void:
     _notices.withdraw(_call)
     # The van may stand at a stop: a new lap starts there only after it has left.
     var near := _nearest()
-    _served = near if _distance(near)<=REARM else -1
+    _hold(near if _distance(near)<=REARM else -1)
     _fresh_queues()
 
 func _step_comfort(dt: float) -> void:

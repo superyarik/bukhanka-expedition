@@ -1,6 +1,8 @@
 extends SceneTree
 ## Phone rendering profile: lighter settings apply only on mobile and keep the game playable.
 const MobileQuality = preload("res://mobile_quality.gd")
+const SharkBus = preload("res://shark_bus.gd")
+const BusRoutes = preload("res://bus_routes.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -14,6 +16,9 @@ func ticks(n: int) -> void:
     for i in n:
         await physics_frame
 
+func ranged(of: Node) -> Array:
+    return of.find_children("*","GeometryInstance3D",true,false).filter(func(g: GeometryInstance3D) -> bool: return g.visibility_range_end>0.0)
+
 func _run() -> void:
     var game: Node3D = load("res://lab.tscn").instantiate()
     root.add_child(game)
@@ -25,6 +30,9 @@ func _run() -> void:
     var sun: DirectionalLight3D = game.find_children("*","DirectionalLight3D",true,false)[0]
     check(sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS and is_equal_approx(sun.directional_shadow_max_distance,55.0),
         "desktop keeps the 4-split 55 m sun shadow")
+
+    var signs: Node = game.bus.get_node("BusStops")
+    check(signs.get_child_count()==BusRoutes.STOPS.size() and ranged(signs).is_empty(),"desktop: the bus signs are drawn at any distance")
 
     var changed := MobileQuality.apply(game)
     check(is_equal_approx(viewport.scaling_3d_scale,MobileQuality.SCALE_3D) and viewport.scaling_3d_mode==Viewport.SCALING_3D_MODE_BILINEAR,
@@ -41,6 +49,21 @@ func _run() -> void:
     check(game.lamps.beams.size()>0 and game.lamps.beams.all(func(b: SpotLight3D) -> bool: return not b.shadow_enabled and b.spot_range<=70.0),
         "headlights cast no shadow and reach 70 m on phones")
     check(changed>1000,"far props limited: %d" % changed)
+
+    # The bus builds its signs after `apply`: a second bus with the phone profile, in the same world.
+    var bus: Node3D = SharkBus.new()
+    bus.phone = true
+    game.add_child(bus)
+    bus.setup(game.course,game.car,game.body_art,game.taxi.hinge,game.logbook,game.notices,false)
+    for i in bus.BUILD_FRAME:
+        bus.step(1.0/120.0,false,false)
+    signs = bus.get_node("BusStops")
+    var parts := signs.find_children("*","GeometryInstance3D",true,false)
+    var reach: Array = parts.map(func(g: GeometryInstance3D) -> float: return g.visibility_range_end)
+    check(signs.get_child_count()==BusRoutes.STOPS.size() and ranged(signs).size()==parts.size() and reach.max()<=150.0,
+        "phone: all %d parts of the bus signs fade out, at %.0f…%.0f m" % [parts.size(),reach.min(),reach.max()])
+    bus.queue_free()
+    await ticks(1)
 
     var car_ranged := 0
     for g: GeometryInstance3D in game.car.find_children("*","GeometryInstance3D",true,false):

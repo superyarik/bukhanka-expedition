@@ -1490,7 +1490,8 @@ func _process(dt: float) -> void:
     var tow_status := trailer_rig.status(touch_ui) if can_tow else ""
     var hint_font := HINT_FONT
     var long_hint := bus_hint if hint.text==bus_hint else ""
-    if bus_hint.is_empty() and not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
+    var folded := car.current_gear<0 and trailer_rig.reverse_blocked()
+    if (bus_hint.is_empty() or folded) and not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
         var bay_hint := trials.bay_hint()
         hint.text = tow_status if bay_hint.is_empty() else bay_hint
         long_hint = bay_hint
@@ -1503,7 +1504,7 @@ func _process(dt: float) -> void:
     if not trial_hint.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0 and tow_status.is_empty():
         hint.text = trial_hint
     if is_instance_valid(trailer_button):
-        trailer_button.visible = can_tow and not full_map and not tow_status.is_empty()
+        trailer_button.visible = can_tow and not full_map and not tow_status.is_empty() and not bus.active()
         trailer_label.text = "ОТЦЕПИТЬ" if trailer_rig.attached != null else "СЦЕПКА"
     haul_label.text = hauls.hud()
     if haul_label.text.is_empty():
