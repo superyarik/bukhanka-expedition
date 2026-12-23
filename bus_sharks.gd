@@ -33,6 +33,11 @@ extends Node3D
 ## visible_count() -> int            sharks that are shown, seated ones too.
 ## triangles() -> int                of the body mesh of one shark.
 ##
+## Two rules for the owner:
+## - call finish() before a teleport of the van: a shark on its way would be stretched between the old spot and the
+##   new place of the van;
+## - call clear_riders() before the pool is freed: the seated are children of `body` and would stay there.
+##
 ## One stop at a time: 3 seated, 3 that have got out and a queue of 4 are the whole pool. A shark that finds no
 ## free one in the pool is not shown.
 const Routes := preload("res://bus_routes.gd")
@@ -62,14 +67,15 @@ const TURN := 7.0 # 1/s
 const DOORSTEP := Vector3(1.48,0.08,0.23)
 const DOORWAY := Vector3(0.90,0.77,0.24)
 const INSIDE := Vector3(0.47,0.95,0.30)
-const OVER_BACK := Vector3(0.48,1.47,-1.05) # to the front seat only: over its back, not through it
+# To the front seat only: over its back (its top is at 1.343) and under the ceiling (1.507). A shark of the size of
+# that seat is 23 cm high with the fin, the gap is 16 cm: the fin clears the ceiling, the belly brushes the seat.
+const OVER_BACK := Vector3(0.48,1.33,-1.05)
 const WALK_HOP := 0.13
 const WALK_ROLL := 0.09
 const RIDE_SWAY := 0.013
 const LEAN := 0.10 # rad for 1 rad/s
 const LEAN_MAX := 0.18
 const BUMP_TIME := 0.25
-const BUMP_HEIGHT := 0.06
 # The way out ends on the road side of the sign, off the queue and the bench.
 const EXIT_SIDE := 0.8 # m from the line of the queue to the road
 const EXIT_FORWARD := 0.9 # m between two spots, from the sign forward along the road
@@ -85,9 +91,12 @@ class Shark extends Node3D:
     var spot := Vector3.ZERO # the centre of the shark where it stands
     var rest := 0.0 # yaw towards the road
     var alert := false
+    var hop_clock := HOP_TIME*HOPS # s since the first hop began; no hops from here on
     var clock := 0.0 # s in this state; negative is a delay
     var walk_from := Vector3.ZERO # the outer end of the walk
     var walk_yaw := 0.0
+    var walk_roll := 0.0 # at the start of the way in
+    var walk_seat := Vector3.ZERO # the inner end of the walk, in the frame of the body
     var lean := 0.0 # in a turn, on the seat
 
     func enter(next: State, delay := 0.0) -> void:
@@ -165,6 +174,7 @@ func show_queue(queue: Array, spots: Array, yaw: float) -> void:
         shark.spot = spots[i]+Vector3.UP*LIFT
         shark.rest = yaw # the nose of the model is -X: with this yaw it looks at the road
         shark.alert = false
+        shark.hop_clock = HOP_TIME*HOPS
         shark.ribbon.material_override = _ribbon_materials[shark.record.color]
         shark.scale = Vector3.ONE*shark.record.size
         shark.rotation = Vector3(0.0,shark.rest,0.0)
@@ -182,6 +192,8 @@ func board(place: int, seat: int, delay := 0.0) -> bool:
     if shark==null or seat<0 or seat>=Routes.SEATS.size() or _find(State.SEATED,"seat",seat)!=null or _find(State.BOARDING,"seat",seat)!=null:
         return false
     shark.seat = seat
+    shark.walk_seat = Routes.SEATS[seat]
+    shark.lean = 0.0
     shark.enter(State.BOARDING,delay)
     _start_boarding(shark)
     return true
@@ -258,6 +270,7 @@ func step(dt: float, car: Node3D) -> void:
                     _ride(shark,dt,car)
                     continue
                 if shark.get_parent()!=self:
+                    shark.walk_seat = shark.position # with the sway: no jump at the start
                     shark.reparent(self,true)
                     shark.walk_yaw = shark.global_rotation.y
                 if shark.clock>=TRIP:
@@ -295,23 +308,24 @@ func _sit(shark: Shark) -> void:
 func _start_boarding(shark: Shark) -> void:
     shark.walk_from = shark.position
     shark.walk_yaw = shark.rotation.y
+    shark.walk_roll = shark.rotation.z
 
 ## Swaying on the spot, and the two hops of the one that has seen the bus.
 func _stand(shark: Shark) -> void:
     var wave := _time+shark.phase
     shark.position = shark.spot+Vector3.UP*SWAY*sin(wave*2.9)
     shark.rotation.z = ROLL*sin(wave*2.0)
-    if shark.alert and shark.clock<HOP_TIME*HOPS:
-        shark.position.y += HOP_HEIGHT*absf(sin(PI*maxf(shark.clock,0.0)/HOP_TIME))
+    if shark.hop_clock<HOP_TIME*HOPS:
+        shark.position.y += HOP_HEIGHT*absf(sin(PI*maxf(shark.hop_clock,0.0)/HOP_TIME))
 
 ## Nearer than ALERT the shark turns to the bus and hops; farther than CALM it looks at the road again.
 func _look_out(shark: Shark, dt: float, car: Node3D) -> void:
     var way := car.global_position-shark.spot
     var distance := Vector2(way.x,way.z).length()
+    shark.hop_clock += dt
     if not shark.alert and distance<ALERT:
         shark.alert = true
-        if shark.state==State.WAITING:
-            shark.clock = -shark.place*0.1 # one after another
+        shark.hop_clock = -shark.place*0.1 # one after another
     elif shark.alert and distance>CALM:
         shark.alert = false
     var goal := _facing(way) if shark.alert and distance>1.0 else shark.rest
@@ -323,31 +337,39 @@ static func _facing(way: Vector3) -> float:
 static func _seat_size(shark: Shark) -> float:
     return minf(shark.record.size,Routes.SEAT_SIZES[shark.seat])
 
+static func _seat_turn(shark: Shark) -> Basis:
+    return Basis(Vector3.BACK,shark.lean)*Basis.from_euler(Routes.SEAT_TURNS[shark.seat])
+
 ## `t` is 0 at the spot and 1 at the seat. The van may still settle on its springs, so the points follow it.
 func _walk(shark: Shark, t: float, dt: float) -> void:
     var points: Array[Vector3] = [shark.walk_from,_body.to_global(DOORSTEP),_body.to_global(DOORWAY),
         _body.to_global(INSIDE)]
-    if Routes.SEATS[shark.seat].z<OVER_BACK.z:
+    var front := Routes.SEATS[shark.seat].z<OVER_BACK.z
+    if front:
         points.append(_body.to_global(OVER_BACK))
-    points.append(_body.to_global(Routes.SEATS[shark.seat]))
+    points.append(_body.to_global(shark.walk_seat))
     var along := t*(points.size()-1)
     var leg := mini(floori(along),points.size()-2)
+    var last := points.size()-2.0 # where the last leg begins
     var hop := WALK_HOP*sin(t*PI)*pow(sin(t*PI*7.0),2.0)
+    if front: # no hops under the ceiling: they fade out on the leg to INSIDE
+        hop *= 1.0-smoothstep(last-2.0,last-1.0,along)
     var way := points[leg+1]-points[leg]
     if shark.state==State.ALIGHTING:
         way = -way
     shark.walk_yaw = lerp_angle(shark.walk_yaw,_facing(way),1.0-exp(-20.0*dt))
-    var upright := Basis(Vector3.UP,shark.walk_yaw)*Basis(Vector3.BACK,WALK_ROLL*sin(t*TAU*3.0)*sin(t*PI))
-    var sitting := _body.global_basis.orthonormalized()*Basis.from_euler(Routes.SEAT_TURNS[shark.seat])
-    var settled := smoothstep(points.size()-2.0,points.size()-1.0,along) # over the last leg
-    var pose := upright.slerp(sitting,settled)
-    var size := lerpf(shark.record.size,_seat_size(shark),settled)
+    var roll := WALK_ROLL*sin(t*TAU*3.0)*sin(t*PI)
+    if shark.state==State.BOARDING:
+        roll += shark.walk_roll*(1.0-smoothstep(0.0,1.0,along))
+    var upright := Basis(Vector3.UP,shark.walk_yaw)*Basis(Vector3.BACK,roll)
+    var sitting := _body.global_basis.orthonormalized()*_seat_turn(shark)
+    var pose := upright.slerp(sitting,smoothstep(last,last+1.0,along))
+    var size := lerpf(shark.record.size,_seat_size(shark),smoothstep(last-1.0,last,along)) # before the ceiling
     shark.global_transform = Transform3D(pose.scaled(Vector3.ONE*size),points[leg].lerp(points[leg+1],along-leg)+Vector3.UP*hop)
 
 func _ride(shark: Shark, dt: float, car: Node3D) -> void:
-    var up := RIDE_SWAY*sin((_time+shark.phase)*3.4)+BUMP_HEIGHT*sin(PI*_bump/BUMP_TIME)
+    var up := RIDE_SWAY*sin((_time+shark.phase)*3.4)+Routes.SEAT_BUMPS[shark.seat]*sin(PI*_bump/BUMP_TIME)
     var turn := (car as RigidBody3D).angular_velocity.y if car is RigidBody3D else 0.0
     # To the outer side of the turn, about the length of the van: a nod would push the front one into its seat.
     shark.lean = lerpf(shark.lean,clampf(-turn*LEAN,-LEAN_MAX,LEAN_MAX),minf(1.0,dt*7.0))
-    var pose := Basis(Vector3.BACK,shark.lean)*Basis.from_euler(Routes.SEAT_TURNS[shark.seat])
-    shark.transform = Transform3D(pose.scaled(Vector3.ONE*_seat_size(shark)),Routes.SEATS[shark.seat]+Vector3.UP*up)
+    shark.transform = Transform3D(_seat_turn(shark).scaled(Vector3.ONE*_seat_size(shark)),Routes.SEATS[shark.seat]+Vector3.UP*up)

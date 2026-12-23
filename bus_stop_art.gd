@@ -36,7 +36,7 @@ const PAINT_LIFT := 0.05
 const PAINT_STEPS := 10
 const GROUND_REACH := 3.0 # m above and under course.sample()
 
-static var _materials := {} # Color -> StandardMaterial3D
+static var _materials := {} # Color, or "furniture" -> StandardMaterial3D
 static var _shapes := {} # name -> Mesh
 
 static func make(stop: Dictionary, numbers: Array, ground: Callable) -> Node3D:
@@ -101,10 +101,13 @@ static func _material(color: Color) -> StandardMaterial3D:
 
 ## For meshes that carry their colours in the vertices.
 static func _furniture() -> StandardMaterial3D:
-    var material := _material(Color.WHITE)
-    material.vertex_color_use_as_albedo = true
-    material.vertex_color_is_srgb = true
-    return material
+    if not _materials.has("furniture"):
+        var material := StandardMaterial3D.new()
+        material.roughness = 0.86
+        material.vertex_color_use_as_albedo = true
+        material.vertex_color_is_srgb = true
+        _materials["furniture"] = material
+    return _materials["furniture"]
 
 static func _strip() -> Mesh:
     if not _shapes.has("strip"):

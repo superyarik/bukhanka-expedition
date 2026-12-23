@@ -21,6 +21,8 @@ const SEATS: Array[Vector3] = [
 const SEAT_TURNS: Array[Vector3] = [Vector3(0.0,-PI*0.5,0.0),Vector3(0.0,-PI*0.5,0.0),Vector3(0.0,-PI*0.5,-PI*0.4)]
 ## The largest scale of a shark on the seat. Between the front seat and the dashboard there is room for 0.55.
 const SEAT_SIZES: Array[float] = [1.0,1.0,0.55]
+## How high a bump throws the shark, in metres. In front the ceiling is 2.7 cm above the head.
+const SEAT_BUMPS: Array[float] = [0.06,0.06,0.012]
 const PALETTE: Array[Color] = [
     Color("#f2c94c"),Color("#eb5757"),Color("#6fcf97"),Color("#56ccf2"),
     Color("#bb6bd9"),Color("#f2994a"),Color("#f4f1de"),Color("#2d9cdb")

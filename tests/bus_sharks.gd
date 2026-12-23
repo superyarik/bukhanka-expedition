@@ -5,6 +5,7 @@ const Routes = preload("res://bus_routes.gd")
 const PATH := "res://bus_sharks.gd"
 const DT := 1.0/120.0
 const STOP := {"name":"Тест","park":Vector2(3.0,-4.0),"yaw":0.7,"color":1}
+const CEILING := 1.507 # the ceiling panel of bukhanka_body.glb, in the frame of the body
 const FAR := Vector3(0.0,0.0,300.0)
 var failures := 0
 var Sharks: GDScript
@@ -56,6 +57,15 @@ func on_seat(seat: int) -> Node3D:
             return shark
     return null
 
+## The highest point of a shark, ribbon and fins included, in the frame of the body.
+func top_of(shark: Node3D) -> float:
+    var top := -INF
+    for piece: MeshInstance3D in [shark.coat,shark.ribbon]:
+        var pose := body.global_transform.affine_inverse()*piece.global_transform
+        for corner: Vector3 in piece.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+            top = maxf(top,(pose*corner).y)
+    return top
+
 func flat(a: Vector3, b: Vector3) -> float:
     return Vector2(a.x-b.x,a.z-b.z).length()
 
@@ -78,6 +88,8 @@ func _probe() -> void:
     _queue()
     _alert()
     _boarding()
+    _start_of_a_walk()
+    _moved_van()
     _riding()
     _alighting()
     _exchange()
@@ -195,10 +207,15 @@ func _boarding() -> void:
         door = minf(door,body.to_local(last).distance_to(Vector3(0.90,0.77,0.24)))
     check(shark.get_parent()==pool and pool.moving(),"it is still on the way after 1.05 s")
     check(jump<0.2 and door<0.15,"it goes through the door without jumps (%.2f m a frame, %.2f m)" % [jump,door])
-    run(0.05+DT)
+    var step := 0.0
+    for i in roundi(0.05/DT)+1:
+        pool.step(DT,van)
+        step = maxf(step,shark.global_position.distance_to(last))
+        last = shark.global_position
+    check(step<0.03,"and comes to its seat without a jump (%.3f m a frame)" % step)
     check(on_seat(0)==shark and not pool.moving(),"after 1.1 s it sits at its seat, a child of the body")
     check(shark.basis.get_rotation_quaternion().angle_to(Quaternion(Vector3.UP,-PI*0.5))<0.03,"it sits as the taxi passenger does")
-    check(shark.position.distance_to(last)>=0.0 and is_equal_approx(shark.scale.x,0.60),"it keeps its size")
+    check(is_equal_approx(shark.scale.x,0.60),"it keeps its size")
     check(not pool.board(0,1) and not pool.board(1,0) and not pool.board(1,3) and not pool.board(7,1),"no way for a shark that has left, to a taken seat or an unknown one")
     fresh()
     for i in 3:
@@ -215,10 +232,11 @@ func _boarding() -> void:
     var nose := -on_seat(2).basis.x.normalized()
     check(nose.y>0.7 and nose.z<-0.25,"the front one sits upright and looks forward")
     pool.clear_riders()
-    pool.show_queue(queue(1),spots(),STOP.yaw)
+    pool.show_queue([{"to":1,"size":0.70,"color":2}],spots(),STOP.yaw) # the largest one
     pool.board(0,2)
     var front: Node3D = in_state(Sharks.State.BOARDING)[0]
     var over := 0.0
+    var top := 0.0
     var snap := 0.0 # the largest turn in one frame
     var before := front.global_basis.get_rotation_quaternion()
     for i in roundi(1.1/DT)+1:
@@ -230,13 +248,68 @@ func _boarding() -> void:
         var at := body.to_local(front.global_position)
         if absf(at.z+1.05)<0.08:
             over = maxf(over,at.y)
-    check(over>1.4,"the way to the front seat goes over its back (%.2f m)" % over)
+        if at.x<0.8: # inside
+            top = maxf(top,top_of(front))
+    check(over>1.3,"the way to the front seat goes over its back (%.2f m)" % over)
+    check(top>1.45 and top<CEILING,"and all of the shark stays under the ceiling (%.3f m)" % top)
     check(on_seat(2)==front and snap<0.25,"it ends in the pose of the seat without a snap (%.2f rad a frame)" % snap)
+    pool.alight(2,exits(0))
+    top = 0.0
+    while pool.moving():
+        pool.step(DT,van)
+        if body.to_local(front.global_position).x<0.8:
+            top = maxf(top,top_of(front))
+    check(top>1.45 and top<CEILING,"it stays under the ceiling on the way out too (%.3f m)" % top)
     fresh()
     for i in 3:
         pool.board(i,i)
     pool.finish()
     check(pool.seated()[2]=={"to":3,"size":0.70,"color":4},"the list of the seated names the sharks")
+
+## A walk begins where the shark is, in the middle of a hop too, with a delay and without.
+func _start_of_a_walk() -> void:
+    var worst := 0.0
+    for tick in range(0,90,6):
+        for delay: float in [0.0,0.3]:
+            fresh(1)
+            for i in tick:
+                pool.step(DT,van)
+            var shark: Node3D = in_state(Sharks.State.WAITING)[0]
+            var last := shark.global_position
+            pool.board(0,0,delay)
+            for i in roundi(delay/DT)+2:
+                pool.step(DT,van)
+                worst = maxf(worst,shark.global_position.distance_to(last))
+                last = shark.global_position
+    check(worst<0.03,"a walk starts without a jump, even from a hop (%.3f m a frame)" % worst)
+
+## The van is not still: the walk is in the frame of its body.
+func _moved_van() -> void:
+    fresh(1)
+    var shark: Node3D = in_state(Sharks.State.WAITING)[0]
+    pool.board(0,0)
+    run(0.6)
+    var before := body.to_local(shark.global_position)
+    van.position += Vector3(3.0,0.5,-2.0)
+    pool.step(DT,van)
+    var after := body.to_local(shark.global_position)
+    check(before.x<1.48 and after.distance_to(before)<0.1,"a shark on its way goes with the van (%.3f m)" % after.distance_to(before))
+    run(0.6)
+    check(on_seat(0)==shark,"and comes to its seat")
+    fresh(3)
+    _fill()
+    pool.show_queue(queue(3),spots(),STOP.yaw)
+    pool.alight(0,exits(0))
+    pool.board(0,0,0.45)
+    run(0.7)
+    pool.finish()
+    van.global_transform = Transform3D(Basis(Vector3.UP,-1.0),Vector3(-250,12,310))
+    pool.step(DT,van)
+    var riders := range(3).all(func(seat: int) -> bool: return on_seat(seat)!=null and on_seat(seat).global_position.distance_to(van.global_position)<2.0)
+    check(riders and not pool.moving() and pool.visible_count()==5,"finish() and a teleport: the riders are in the van, the queue stays")
+    fresh()
+    _fill()
+    park_van()
 
 func _riding() -> void:
     var rider := on_seat(1)
@@ -258,6 +331,17 @@ func _riding() -> void:
     check(top>0.045 and top<0.075,"a bump throws them up by 6 cm (%.3f)" % top)
     pool.step(DT,van)
     check(absf(rider.position.y-Routes.SEATS[1].y)<0.014,"and it ends after 0.25 s")
+    var front := on_seat(2)
+    var head := 0.0
+    var bumped := 0.0
+    for i in 600: # at every phase of the sway
+        if i%31==0:
+            pool.bump()
+        pool.step(DT,van)
+        head = maxf(head,top_of(front))
+        bumped = maxf(bumped,front.position.y-Routes.SEATS[2].y)
+    check(bumped>0.018 and head<CEILING,"in front a bump is lower: the head stays under the ceiling (%.3f m)" % head)
+    run(0.3) # the last bump ends
 
 func _alighting() -> void:
     park_van()
