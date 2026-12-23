@@ -4,6 +4,7 @@ extends RefCounted
 ## `yaw` is that of a scene node, as in SharkTaxi.STOPS: the nose looks to (-sin yaw, -cos yaw), the right side
 ## to (cos yaw, -sin yaw). The sign stands CURB to the right of `park`.
 ## ROUTES: number, title, van and the ids of the stops in driving order; after the last one comes the first.
+## `map_color` is that of its line on the map: chosen against the roads there, not the paint of the van.
 ## A route may have `ease`: a factor on both gains of the comfort profile, for a road that is broken itself.
 ## VAN_ROUTE: GarageFleet.active_id -> the number of the route.
 ## A stop and the next three on a route differ in colour, so a ribbon names one stop: rides are up to 3 stops.
@@ -110,10 +111,10 @@ const LEGS_4: Array = [{"link":[4,1,6]},{"ring":[3.4,-16.0]}]
 const RING_STEP := 2.0 # degrees
 const COURSE_STEP := 4.0 # m
 const ROUTES: Array = [
-    {"number":1,"title":"Западное кольцо","van":"Олива","stops":LOOP_1,"legs":LEGS_1},
-    {"number":2,"title":"Кольцевая","van":"Серая","stops":LOOP_2,"legs":LEGS_2,"ease":0.4},
-    {"number":3,"title":"Горное кольцо","van":"Экспедиция","stops":LOOP_3,"legs":LEGS_3},
-    {"number":4,"title":"Через брод","van":"Mint","stops":LOOP_4,"legs":LEGS_4}
+    {"number":1,"title":"Западное кольцо","van":"Олива","stops":LOOP_1,"legs":LEGS_1,"map_color":Color(0.74,0.85,0.30)},
+    {"number":2,"title":"Кольцевая","van":"Серая","stops":LOOP_2,"legs":LEGS_2,"map_color":Color(0.66,0.80,0.96),"ease":0.4},
+    {"number":3,"title":"Горное кольцо","van":"Экспедиция","stops":LOOP_3,"legs":LEGS_3,"map_color":Color(0.96,0.63,0.48)},
+    {"number":4,"title":"Через брод","van":"Mint","stops":LOOP_4,"legs":LEGS_4,"map_color":Color(0.69,0.86,0.76)}
 ]
 const VAN_ROUTE := [1,2,3,4]
 

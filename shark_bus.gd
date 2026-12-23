@@ -18,7 +18,7 @@ extends Node3D
 ##                    any line of a trailer comes before that.
 ## target() -> Variant  `park` of the next stop, or null.
 ## map_state() -> Dictionary  for both maps, {} while `available` is false, a trailer changes nothing: "line" (closed), "stops" (their `park`),
-##                    "color" (of the van), "next" (target()) and "done": how many points of the line are behind. During a lap the
+##                    "color" (of the route), "next" (target()) and "done": how many points of the line are behind. During a lap the
 ##                    line begins at the start, and the last point behind is at the last served stop. The same object until something of it changes.
 ## pages() -> Array   the four routes and their records as they are in the logbook, for bus_page.gd.
 ## Fields: route (set_route changes it); improved (a new record, the game reads and clears it); seed (a test sets it
@@ -34,7 +34,6 @@ const StopArt := preload("res://bus_stop_art.gd")
 const Sharks := preload("res://bus_sharks.gd")
 const Plate := preload("res://bus_plate.gd")
 const Care := preload("res://cargo_care.gd")
-const Fleet := preload("res://garage_fleet.gd")
 const MobileQuality := preload("res://mobile_quality.gd")
 const COMFORT := {"a0":6.0,"gain":3.0,"a0_flat":4.0,"gain_flat":4.0} # for cargo_care.gd; calibrated, see bus_routes.gd
 # The rule of standing at a stop and the door are those of SharkTaxi.
@@ -258,7 +257,7 @@ func _map_now() -> Dictionary:
             done = points.size()
             points.append_array(Routes.part(_line,served,from).slice(1))
     return {"line":points,"stops":PackedVector2Array(_stops.map(func(stop: Dictionary) -> Vector2: return stop.park)),
-        "done":done,"next":target(),"color":Fleet.STRIPE[Routes.VAN_ROUTE.find(route)].lightened(0.25)}
+        "done":done,"next":target(),"color":Routes.route(route).map_color}
 
 ## The stops of the route, its line and how strictly it is judged.
 func _load_route() -> void:

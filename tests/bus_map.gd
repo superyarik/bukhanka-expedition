@@ -11,6 +11,7 @@ func _probe() -> void:
     await seconds(0.5)
     car.freeze = true
     maps = [game.free_map,game.expanded_map]
+    _colours_apart()
     if not bus.has_method("map_state"):
         check(false,"the bus has a state for the maps")
         quit(1)
@@ -27,7 +28,23 @@ func _probe() -> void:
     quit(int(failures!=0))
 
 func colour() -> Color:
-    return game.garage.STRIPE[game.garage.active_id].lightened(0.25)
+    return Routes.route(Routes.VAN_ROUTE[game.garage.active_id]).map_color
+
+func apart(a: Color, b: Color) -> float:
+    return Vector3(a.r,a.g,a.b).distance_to(Vector3(b.r,b.g,b.b))
+
+## A line in a colour near that of the roads is taken for a road: the lightened stripe of the olive van was 0.21 away.
+func _colours_apart() -> void:
+    for one: Dictionary in Routes.ROUTES:
+        var own: Color = one.get("map_color",FreeMap.ROAD)
+        check(own.a==1.0 and apart(own,FreeMap.ROAD)>=0.35,"route %d: its colour is far from the roads (%.2f)" % [one.number,apart(own,FreeMap.ROAD)])
+        var lit := own.lightened(FreeMap.BUS_LIT)
+        check(apart(lit,FreeMap.ROAD)>=0.35 and lit.get_luminance()>own.get_luminance()+0.05,"route %d: so is the brighter one of a lap (%.2f)" % [one.number,apart(lit,FreeMap.ROAD)])
+        check(apart(own,FreeMap.PAPER)>=0.6,"route %d: and it is far from the paper (%.2f)" % [one.number,apart(own,FreeMap.PAPER)])
+        for other: Dictionary in Routes.ROUTES:
+            if other.number>one.number:
+                check(apart(own,other.get("map_color",FreeMap.ROAD))>=0.2,"the routes %d and %d differ (%.2f)" % [one.number,other.number,apart(own,other.get("map_color",FreeMap.ROAD))])
+    check(FreeMap.BUS_WIDTH>=FreeMap.ROAD_WIDTH,"on the large map the line is not thinner than a road")
 
 func parks(number: int) -> PackedVector2Array:
     return PackedVector2Array(Array(Routes.route(number).stops).map(func(id: String) -> Vector2: return Routes.STOPS[id].park))
@@ -48,7 +65,7 @@ func _own_route(label: String) -> void:
     var keys := state.keys()
     keys.sort()
     check(keys==["color","done","line","next","stops"],"%s: the state has its five fields (%s)" % [label,keys])
-    check(state.line==line and state.stops==parks(number) and state.color==colour() and state.done==0 and state.next==null,"%s: the line and the stops of the route %d in the colour of the van" % [label,number])
+    check(state.line==line and state.stops==parks(number) and state.color==colour() and state.done==0 and state.next==null,"%s: the line and the stops of the route %d in its colour" % [label,number])
     for map: Control in maps:
         check(map.bus_ahead==projected(map,line) and map.bus_done.is_empty() and map.bus_stops==projected(map,parks(number)) and map.bus_ahead_color==colour() and map.bus_target==null,"%s: the %s map has all of it, nothing travelled, no diamond" % [label,"large" if map.large else "small"])
         var room := Rect2(Vector2.ZERO,map.size)

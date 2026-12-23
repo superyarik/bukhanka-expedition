@@ -1,10 +1,13 @@
 extends Control
 ## Fixed overview: +Z is up (the usual starting direction) and -X is right.
 ## Apply the same handed projection to positions, roads, destinations and heading.
+const PAPER := Color("#263b34")
+const ROAD := Color("#92866d")
+const ROAD_WIDTH := 2.6 # px on the large map
+const BUS_WIDTH := 3.0 # the same
 const BUS_STOP := Color("#f2c94c")
 const BUS_LIT := 0.4 # how much lighter the line is during a lap
 const BUS_DONE := 0.35 # alpha of the travelled part
-const BUS_CASING := Color("#172520",0.8) # under the line: olive would not stand out from the roads
 var bounds: Rect2
 var paths: Array = []
 var places: Array = []
@@ -86,7 +89,7 @@ func _draw() -> void:
     if bounds.size.x <= 0.1:
         return
     var bounds_rect := Rect2(Vector2(4,4),size-Vector2(8,8))
-    draw_rect(bounds_rect,Color("#263b34"))
+    draw_rect(bounds_rect,PAPER)
     if large:
         for i in range(1,8):
             var x := size.x * i / 8.0
@@ -98,18 +101,16 @@ func _draw() -> void:
         for p: Vector2 in path:
             projected.append(_at(p))
         if projected.size()>1:
-            draw_polyline(projected,Color("#92866d"),2.6 if large else 1.0,true)
+            draw_polyline(projected,ROAD,ROAD_WIDTH if large else 1.0,true)
     var trial := PackedVector2Array()
     for p: Vector2 in section_points:
         trial.append(_at(p))
     if trial.size()>1:
         draw_polyline(trial,Color("#e2b77f"),3.4 if large else 2.0,true)
-    # The travelled part has no casing.
-    var line_width:=2.2 if large else 1.0
+    var line_width:=BUS_WIDTH if large else 1.0
     if bus_done.size()>1:
         draw_polyline(bus_done,bus_done_color,line_width,true)
     if bus_ahead.size()>1:
-        draw_polyline(bus_ahead,BUS_CASING,line_width+(2.0 if large else 1.0),true)
         draw_polyline(bus_ahead,bus_ahead_color,line_width,true)
     for item: Dictionary in places:
         var pos := _at(Vector2(item["x"],item["z"]))
