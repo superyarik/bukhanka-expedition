@@ -17,6 +17,7 @@ func _initialize() -> void:
     _behind()
     _skips()
     _skip_to_the_end()
+    _back_at_the_start()
     _cancel()
     _result()
     _stars()
@@ -182,6 +183,18 @@ func _skip_to_the_end() -> void:
     run.prepare(6,2)
     check(not run.start(1).is_empty() and run.carried==0 and run.skipped==0 and run.next==1,"and starts from zero with them")
 
+## The start ends the lap only after another stop.
+func _back_at_the_start() -> void:
+    var run := staged([[1,2],[2],[3],[4],[5],[0]])
+    run.start(0)
+    var seats: Array = run.seats.duplicate()
+    for i in 3:
+        check(run.leaving(0)==0 and run.arrive(0).is_empty(),"the start again before any other stop: an empty plan")
+    check(run.active and run.next==1 and run.skipped==0 and run.carried==0 and run.seats==seats and run.result(100.0).is_empty(),"and nothing changes")
+    check(run.arrive(3).skipped==2,"the lap goes on")
+    var plan: Dictionary = run.arrive(0)
+    check(plan.final and plan.skipped==2 and run.skipped==4 and not run.active,"after one other stop the start ends the lap, the skips count")
+
 func _cancel() -> void:
     var run := fresh()
     run.start(2)
@@ -209,9 +222,16 @@ func _result() -> void:
     check(finished(1).result(100.0)=={"stars":2,"comfort":90,"carried":1,"skipped":1,"counted":true},"a skip costs 10 % and the third star")
     check(finished(1).result(79.5)=={"stars":1,"comfort":69,"carried":1,"skipped":1,"counted":true},"the cost of a skip counts for the stars")
     check(finished(3).result(20.0)=={"stars":1,"comfort":0,"carried":1,"skipped":3,"counted":true},"the comfort stops at 0")
+    # The shortest route: `fork`, `southbank` and back, past `northbank`.
+    var run := staged([[1,1],[],[]])
+    run.start(0)
+    run.arrive(1)
+    run.arrive(0)
+    check(run.result(100.0)=={"stars":1,"comfort":90,"carried":2,"skipped":1,"counted":true},"on three stops a skip costs the second star too")
     check(finished(0,false).result(100.0)=={"stars":0,"comfort":100,"carried":0,"skipped":0,"counted":false},"a lap without passengers does not count")
 
 func _stars() -> void:
-    for sample: Array in [[100.0,0,5,3],[90.0,0,1,3],[89.6,0,5,2],[95.0,1,5,2],[70.0,1,5,2],[69.9,0,5,1],[95.0,2,5,1],[0.0,0,1,1],[100.0,0,0,0]]:
-        var got: int = Run.stars(sample[0],sample[1],sample[2])
-        check(got==sample[3],"%.1f %%, skipped %d, carried %d give %d stars (%d)" % (sample+[got]))
+    for sample: Array in [[100.0,0,5,6,3],[90.0,0,1,6,3],[89.6,0,5,6,2],[95.0,1,5,6,2],[70.0,1,5,6,2],[69.9,0,5,6,1],[95.0,2,5,6,1],[0.0,0,1,6,1],[100.0,0,0,6,0],
+            [95.0,1,5,9,2],[95.0,1,5,5,2],[95.0,1,5,4,1],[95.0,1,5,3,1],[95.0,0,5,3,3],[70.0,0,5,3,2]]:
+        var got: int = Run.stars(sample[0],sample[1],sample[2],sample[3])
+        check(got==sample[4],"%.1f %%, skipped %d, carried %d, %d stops give %d stars (%d)" % (sample+[got]))

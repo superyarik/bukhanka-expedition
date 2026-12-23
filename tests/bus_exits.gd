@@ -11,6 +11,7 @@ func _probe() -> void:
     await _rescue_at_the_start()
     await _hinge()
     await _taxi_key()
+    await _own_words()
     await _taxi_mode()
     await _refusals()
     await _trailer()
@@ -121,15 +122,16 @@ func _rescue() -> void:
     check(heard_of("Круг завершён").size()==1 and heard_of("комфорт 100 %").size()==1 and heard_of("тряхнуло").is_empty(),"without a price (%s)" % [said])
 
 ## `last_safe` is up to 2.5 s old: just after the start it is on the approach, farther than 11 m from the stop. A van
-## that comes to the start from there has not driven the lap.
+## that comes to the start from there has not driven the lap, and more metres do not change that: only another stop does.
 func _rescue_at_the_start() -> void:
     var stop: Dictionary = Routes.STOPS.proseka
     for before: int in [14,30]:
         await lap()
         game.last_safe = _along(stop,-before)
         game.last_safe_yaw = stop.yaw
-        await press("reset_car")
-        var label := "R to %d m before the start" % before
+        await press("new_run" if before==30 else "reset_car")
+        place("proseka",0.0,-before) # N leads to the start of the game
+        var label := "%s, then %d m before the start" % ["N" if before==30 else "R",before]
         for left in range(before,-1,-2):
             place("proseka",0.0,-left)
             await ticks(2)
@@ -140,21 +142,16 @@ func _rescue_at_the_start() -> void:
         place("proseka")
         await ticks(3)
         check(bus.active() and not bus.locked(),label+": 10 m on and back too")
-        place("proseka",0.0,12.0)
+        place("proseka",0.0,30.0)
         await ticks(2)
         place("proseka")
+        await seconds(0.3)
+        check(bus.active() and not bus.locked() and bus.run.next==1 and bus.run.skipped==0,label+": and 30 m")
+        await serve("khutor")
+        place("proseka")
         await ticks(3)
-        check(bus.locked() and game.hint.text.contains("конечная"),label+": 12 m on lets it go")
+        check(bus.locked() and game.hint.text.contains("конечная"),label+": after another stop the start ends the lap")
         await exchange()
-    await lap()
-    game._teleport(_along(stop,14.0),stop.yaw)
-    await ticks(3)
-    check(bus.active() and bus._served==bus._start,"a jump of 14 m does not let the start go")
-    place("proseka",0.0,26.0)
-    await ticks(3)
-    check(bus.active() and bus._served<0,"12 m of the way do")
-    bus.leave()
-    await ticks(3)
 
 func _along(stop: Dictionary, ahead: float) -> Vector3:
     var at: Vector2 = stop.park-Vector2(sin(stop.yaw),cos(stop.yaw))*ahead
@@ -231,6 +228,55 @@ func _taxi_key() -> void:
     check(bus.active(),"12 m away and back a new lap starts")
     await exchange()
     bus.leave()
+
+## What the bus still had to say goes with the lap, but for the message about the end itself.
+func _own_words() -> void:
+    var farewell := "Маршрут снят  ·  акулы пересели на другой автобус"
+    # The taxi comes at once: its line must stay.
+    await lap()
+    await quiet()
+    place("khutor")
+    await ticks(3)
+    await exchange()
+    await ticks(2)
+    check(heard.begins_with("Западный хутор"),"the message of a stop is out (%s)" % heard)
+    await press("toggle_taxi")
+    await press("toggle_taxi")
+    await seconds(6.0)
+    check(game.taxi.enabled and heard=="Такси: выбери голубую остановку на карте" and heard_of("Маршрут снят").is_empty(),"T and T again: the taxi has the last word (%s)" % [said])
+    await press("toggle_taxi")
+    # Messages of a stop that still wait when the lap ends.
+    for one: Array in [["T",func() -> void: await press("toggle_taxi"),[farewell]],
+            ["240 s",func() -> void: bus._idle = 239.99,["Маршрут снят: долго без остановок"]],
+            ["a trailer",func() -> void: couple(),[]]]:
+        await lap()
+        await quiet()
+        game.notices.hold(30.0)
+        place("square") # past `khutor`
+        await ticks(3)
+        await exchange()
+        await ticks(2)
+        check(bus.active() and not game.notices.is_empty(),one[0]+": messages wait")
+        await (one[1] as Callable).call()
+        await ticks(4)
+        game.notices._hold = 0.0
+        await seconds(9.0)
+        # A found place and a haul have messages of their own.
+        var own := said.filter(func(text: String) -> bool: return not text.begins_with("Найдено") and not text.begins_with("Рейс"))
+        check(idle() and own==Array(one[2],TYPE_STRING,"",null),one[0]+": the lap takes them along (%s)" % [said])
+        await _restore()
+        game._notify("") # the next message may be the same
+    # The result is not taken back, whatever comes next.
+    await lap()
+    for id: String in ["khutor","square","opushka","pond","kordon"]:
+        await serve(id)
+    await quiet()
+    game.notices.hold(5.0)
+    await serve("proseka")
+    await press("toggle_taxi")
+    await seconds(8.0)
+    check(game.taxi.enabled and heard_of("Круг завершён").size()==1,"the result of a lap is shown with the taxi on too (%s)" % [said])
+    await press("toggle_taxi")
 
 func _taxi_mode() -> void:
     place("lug")
@@ -324,7 +370,7 @@ func _eight() -> void:
     place("lug")
     game._set_eight_variant(0)
     place("proseka")
-    await seconds(0.3)
+    await seconds(0.5) # the last queue shrinks
     check(car.eight_by_eight_variant==0 and idle() and bus.hud()=="" and bus.sharks.visible_count()==0,"the 8x8 has no laps, no hint and no sharks")
     place("lug")
     game._set_eight_variant(-1)

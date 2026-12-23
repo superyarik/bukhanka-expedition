@@ -24,10 +24,12 @@ extends Node3D
 ## Fields: route (set_route changes it); improved (a new record, the game reads and clears it); seed (a test sets it
 ## before a lap: the queues repeat). Every lap has queues of its own.
 ##
-## A stop is served once per standing: `_served` is let go only when the van is more than REARM away. That is also what
-## keeps the start of a lap from being its end at once. Before the second stop of a lap a teleport takes hold of the
-## start again, wherever it leads: a recovery may put the van on the approach to it. Then the van has to drive REARM
-## away from it. Without a lap a served stop calls nobody and shows no queue.
+## A stop is served once per standing: `_served` is let go only when the van is more than REARM away. The start of a lap
+## is held until another stop is served, however far the van goes: before that it is not the end, see bus_run.gd.
+## Without a lap a served stop calls nobody and shows no queue.
+##
+## `_said` are the texts of the bus that may still wait in the queue. They leave with the lap; only a result stays. The
+## message about the end of a lap waits too, and goes when the taxi or anything else has taken over with its own line.
 const Routes := preload("res://bus_routes.gd")
 const Run := preload("res://bus_run.gd")
 const StopArt := preload("res://bus_stop_art.gd")
@@ -85,15 +87,13 @@ var _towing := false
 var _laps := 0 # since `seed` was set
 var _start := 0 # the stop where the lap began
 var _served := -1 # the stop that was served and not left yet
-var _closest := 0.0 # m to the start since a teleport took hold of it again, else 0
 var _queue := UNKNOWN # the stop whose queue is shown, -1 for none
-var _landed := false # a teleport since the last step
 var _idle := 0.0 # s since the last stop
 var _door := -1.0 # s since it began to open, negative while it is shut
 var _shut_from := 0.0 # s of `_door`
 var _at := 0 # the stop of the exchange
 var _words := "" # about it, for when the door is shut
-var _call := "" # the message of the start
+var _said: Array[String] = []
 var _history: Array[float] = [] # comfort of the last JOLT_TIME
 
 func setup(course: Node3D, car: RigidBody3D, body: Node3D, hinge: Node3D, book, notices, touch: bool) -> void:
@@ -125,7 +125,7 @@ func set_route(number: int) -> void:
     _load_route()
     if _frames>=BUILD_FRAME:
         _find_waits()
-    _hold(-1)
+    _served = -1
     _fresh_queues()
 
 func step(dt: float, available: bool, towing: bool) -> void:
@@ -140,15 +140,11 @@ func _step_lap(dt: float, available: bool, towing: bool) -> void:
         if _frames<BUILD_FRAME:
             return
         _build_stops()
-    if _landed and run.active and run.next==1:
-        _hold(_start,_distance(_start))
-    _landed = false
-    if _served>=0:
-        _closest = minf(_closest,_distance(_served))
-        if _distance(_served)>_closest+REARM:
-            _served = -1
-    if active() and (not available or towing):
+    if _served>=0 and not (run.active and run.next==1) and _distance(_served)>REARM:
+        _served = -1
+    if not available or towing:
         _drop()
+        _take_back()
     _show_queue()
     if locked():
         _step_door(dt)
@@ -160,7 +156,7 @@ func _step_lap(dt: float, available: bool, towing: bool) -> void:
         _idle += dt
         if _idle>=TIMEOUT:
             _drop()
-            _notices.push("Маршрут снят: долго без остановок")
+            _say("Маршрут снят: долго без остановок")
     if run.active:
         _step_comfort(dt)
     sharks.step(dt,_car)
@@ -175,7 +171,7 @@ func leave() -> void:
     if not active():
         return
     _drop()
-    _notices.push("Маршрут снят  ·  акулы пересели на другой автобус")
+    _say("Маршрут снят  ·  акулы пересели на другой автобус")
 
 func rescued() -> void:
     if not active():
@@ -184,14 +180,13 @@ func rescued() -> void:
     _finish_exchange()
     if run.active:
         care.penalize(Care.RESCUE)
-        _notices.push("Акул тряхнуло: комфорт −%d %%" % roundi(Care.RESCUE))
+        _say("Акул тряхнуло: комфорт −%d %%" % roundi(Care.RESCUE))
 
 func teleported() -> void:
     _finish_exchange()
     sharks.finish()
     care.skip(Care.SETTLE)
     _history.clear()
-    _landed = true
 
 func hud() -> String:
     if locked():
@@ -311,11 +306,6 @@ func _behind(stop: int) -> bool:
 func _distance(stop: int) -> float:
     return Vector2(_car.global_position.x,_car.global_position.z).distance_to(_stops[stop].park)
 
-## `closest` is how near the van has been since then.
-func _hold(stop: int, closest := 0.0) -> void:
-    _served = stop
-    _closest = closest
-
 func _nearest() -> int:
     var near := 0
     for i in _stops.size():
@@ -363,17 +353,16 @@ func _serve(stop: int) -> void:
     var plan := run.start(stop) if starting else run.arrive(stop)
     if plan.is_empty():
         return
-    _hold(stop)
+    _served = stop
     _at = stop
     _idle = 0.0
     if starting:
         _start = stop
         care.reset()
         _history.clear()
-        _call = "Маршрут %d «%s»  ·  вези акул по кругу  ·  %s" % [route,Routes.route(route).title,"сойти: ☰ → СОЙТИ" if _touch else "T — сойти"]
-        _notices.push(_call)
+        _say("Маршрут %d «%s»  ·  вези акул по кругу  ·  %s" % [route,Routes.route(route).title,"сойти: ☰ → СОЙТИ" if _touch else "T — сойти"])
     elif plan.skipped>0:
-        _notices.push(_skipped_words(plan.skipped,_stops[(_start+expected)%_stops.size()].name))
+        _say(_skipped_words(plan.skipped,_stops[(_start+expected)%_stops.size()].name))
     if not plan.out.is_empty():
         _book.add("bus_sharks",plan.out.size())
         _book.flush()
@@ -412,12 +401,13 @@ func _exchange_over() -> void:
         _door = -1.0
         _hinge.rotation.y = 0.0
     if not _words.is_empty():
-        _notices.push(_words)
+        _say(_words)
         _words = ""
     if not run.active:
         _complete()
 
 func _complete() -> void:
+    _said.clear() # the result and what led to it are shown, whatever comes next
     var result := run.result(care.integrity)
     if not result.counted:
         _notices.push("Круг без пассажиров не в зачёт")
@@ -430,18 +420,27 @@ func _complete() -> void:
         _notices.push(_result_words(result,better))
     _fresh_queues()
 
-## Ends the lap without a result. After the last stop there is nothing to take away: the result stays.
+## Ends the lap, if one runs, without a result. After the last stop there is nothing to take away: the result stays.
 func _drop() -> void:
     _words = ""
     _finish_exchange()
     if not run.active:
         return
     sharks.clear_riders()
-    _notices.withdraw(_call)
+    _take_back()
     # The van may stand at a stop: a new lap starts there only after it has left.
     var near := _nearest()
-    _hold(near if _distance(near)<=REARM else -1)
+    _served = near if _distance(near)<=REARM else -1
     _fresh_queues()
+
+func _say(text: String) -> void:
+    _said.append(text)
+    _notices.push(text)
+
+func _take_back() -> void:
+    for text in _said:
+        _notices.withdraw(text)
+    _said.clear()
 
 func _step_comfort(dt: float) -> void:
     if locked():

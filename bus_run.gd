@@ -8,20 +8,21 @@ extends RefCounted
 ##                           are not fresh or there is no such stop.
 ## arrive(stop) -> plan      {"skipped": stops missed on the way, "out": seats that get out, in seat order,
 ##                           "in": sharks that get in, "left": how many found no seat, "final": the lap is over}.
-##                           {} and no change if the stop is behind or no lap runs.
+##                           {} and no change if the stop is behind, no lap runs, or it is the start again
+##                           before any other stop was served: that is not a lap.
 ##                           The sharks of "in" take the free seats in order, after the "out" ones have left.
 ## leaving(stop) -> int      how many would get out there now.
 ## cancel()                  ends the lap without a result.
 ## result(comfort)           after the final plan: {"stars", "comfort", "carried", "skipped", "counted"}, else {}.
 ##                           `comfort` is 0…100 before the price of the skips; the result has it after, whole %.
-## stars(comfort, skipped, carried)  `comfort` after the price of the skips, not rounded.
+## stars(comfort, skipped, carried, stops)  `comfort` after the price of the skips, not rounded; `stops` of the route.
 ## Fields: active, next (a position), seats (a shark or null each), queues (by stop: the sharks that wait),
 ## carried (got out during the lap), skipped.
 ##
-## The start stop is also the end, so from position 1 on arrive(at) means "skipped the rest, the lap is over".
-## The owner must not call it for a van that has not left the start yet.
+## The start stop is also the end: once another stop is served, arrive(at) means "skipped the rest, the lap is over".
 const Routes := preload("res://bus_routes.gd")
 const SKIP_COST := 10.0 # % of comfort for a stop
+const SKIP_STOPS := 5 # a route needs that many stops to forgive one skip for two stars: a third of a lap is too much
 const QUEUE_SHARES: Array[float] = [3.0,4.0,2.0] # queues of 1, 2 and 3 sharks
 const MAX_RIDE := 3 # stops
 const SIZE_MIN := 0.60
@@ -99,14 +100,15 @@ func result(comfort: float) -> Dictionary:
     if not _finished:
         return {}
     var left := maxf(0.0,comfort-SKIP_COST*skipped)
-    return {"stars":stars(left,skipped,carried),"comfort":floori(left),"carried":carried,"skipped":skipped,"counted":carried>0}
+    return {"stars":stars(left,skipped,carried,queues.size()),"comfort":floori(left),"carried":carried,"skipped":skipped,"counted":carried>0}
 
-static func stars(comfort: float, skipped_stops: int, carried_sharks: int) -> int:
+static func stars(comfort: float, skipped_stops: int, carried_sharks: int, stops: int) -> int:
     if carried_sharks<=0:
         return 0
     if comfort>=90.0 and skipped_stops==0:
         return 3
-    return 2 if comfort>=70.0 and skipped_stops<=1 else 1
+    var forgiven := 1 if stops>=SKIP_STOPS else 0
+    return 2 if comfort>=70.0 and skipped_stops<=forgiven else 1
 
 func _empty_seats() -> void:
     seats.resize(Routes.SEATS.size())
@@ -121,7 +123,9 @@ func _ahead(stop: int) -> int:
     if not active or stop<0 or stop>=queues.size():
         return 0
     var position := _position(stop)
-    return position if position>=next else 0
+    if position<next or (position==queues.size() and next==1): # behind, or back at the start without a lap
+        return 0
+    return position
 
 ## The queues are made before the start is known. A ride past the end of the lap is drawn again among those
 ## that fit, so all of them stay equally likely.

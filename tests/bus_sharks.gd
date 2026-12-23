@@ -43,8 +43,8 @@ func park_van() -> void:
     van.global_transform = Transform3D(Basis(Vector3.UP,STOP.yaw)*Basis(Vector3.RIGHT,0.05),ground(STOP.park)+Vector3.UP*0.41)
 
 func fresh(count := 3) -> void:
-    pool.clear_riders()
     pool.hide_queue()
+    pool.clear_riders()
     park_van()
     pool.show_queue(queue(count),spots(),STOP.yaw)
 
@@ -164,7 +164,12 @@ func _queue() -> void:
         apart = apart or absf(there[0].rotation.z-there[1].rotation.z)>0.03
     check(absf(high-low-0.12)<0.005 and absf(roll-0.07)<0.005 and apart,"they sway by 6 cm and 0.07 rad, each in its own phase")
     pool.hide_queue()
-    check(pool.visible_count()==0 and in_state(Sharks.State.WAITING).is_empty(),"the queue goes away at once")
+    pool.step(DT,van)
+    check(pool.visible_count()==3 and in_state(Sharks.State.WAITING).is_empty() and there[2].scale.x>0.6,"nobody waits any more, but they are still seen")
+    run(Sharks.SHRINK*0.7)
+    check(pool.visible_count()==3 and there[2].scale.x<0.3,"they shrink")
+    run(Sharks.SHRINK*0.3+DT*2.0)
+    check(pool.visible_count()==0 and in_state(Sharks.State.FREE).size()==10,"and are back in the pool")
     pool.show_queue(queue(4),spots(),STOP.yaw)
     pool.show_queue(queue(2),spots(),STOP.yaw)
     check(pool.visible_count()==2,"a new queue replaces the old one")
@@ -444,4 +449,5 @@ func _clearing() -> void:
     pool.clear_riders()
     check(not pool.moving() and pool.visible_count()==1,"a shark on the way is taken off too")
     pool.hide_queue()
+    pool.finish() # as before a teleport
     check(pool.visible_count()==0 and pool.get_child_count()==10,"all ten are back in the pool")

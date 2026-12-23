@@ -430,7 +430,7 @@ func _behind() -> void:
     check(not bus.locked() and game.hint.text=="АВТОБУС  ·  Поверни правый борт к остановке","the left side during a lap (%s)" % game.hint.text)
     bus.leave()
 
-## The start is also the end of the lap: it counts only after the van has been more than 11 m away.
+## The start is also the end of the lap, but only after another stop: whoever rolls back to it has not driven a lap.
 func _rearm() -> void:
     await lap()
     await seconds(1.0)
@@ -455,11 +455,46 @@ func _rearm() -> void:
     check(gone>13.0 and gone<14.0 and bus.active() and not bus.locked(),"the van drives off (%.1f m)" % gone)
     car.freeze = true
     place("proseka")
+    await seconds(0.3)
+    check(bus.active() and not bus.locked(),"13 m away and back: still not the end")
+    bus.leave()
+    # Three times, as a player would who looks for a cheap star.
+    var book: RefCounted = game.logbook
+    var laps: float = book.count("bus_laps")
+    var sharks: float = book.count("bus_sharks")
+    for record: String in ["bus/1/stars","bus/1/comfort"]:
+        book._cfg.set_value("records",record,0.0)
+    await lap()
+    await quiet()
+    for i in 3:
+        place("proseka",0.0,13.0)
+        await ticks(4)
+        place("proseka",PI)
+        await ticks(4)
+        check(game.hint.text.begins_with("МАРШРУТ 1  →  Западный хутор"),"round %d: with the left side nothing asks to turn there (%s)" % [i+1,game.hint.text])
+        place("proseka")
+        await seconds(1.0)
+        check(bus.active() and not bus.locked() and bus.run.next==1 and bus.status().contains("КОМФОРТ 100 %"),"round %d: the lap goes on, nothing is skipped (%s)" % [i+1,bus.status()])
+        check(game.hint.text.begins_with("МАРШРУТ 1  →  Западный хутор") and await pedals_work(),"round %d: the hint leads to the next stop, the pedals are free (%s)" % [i+1,game.hint.text])
+    await seconds(3.0)
+    check(said.is_empty(),"without a word (%s)" % [said])
+    check(book.count("bus_laps")==laps and book.count("bus_sharks")==sharks and book.record("bus/1/stars")==0.0 and book.record("bus/1/comfort")==0.0,"no lap, no sharks and no record in the logbook")
+    bus.run.queues[1].append({"to":2,"size":0.65}) # one that nobody takes along
+    await serve("khutor")
+    var carried: float = book.count("bus_sharks")
+    place("proseka")
     await ticks(4)
-    check(bus.locked() and game.hint.text.contains("конечная"),"after 13 m the start is the end of the lap")
+    check(bus.locked() and game.hint.text.contains("конечная"),"after one other stop the start is the end of the lap")
+    var left: Array = bus.sharks.sharks.filter(func(shark: Node3D) -> bool: return shark.state==bus.Sharks.State.STANDING and shark.place>=0)
+    check(waiting()==0 and left.size()==1 and left[0].visible,"the one that was left there does not vanish at once")
+    await seconds(0.5)
+    check(left.size()==1 and not left[0].visible,"it shrinks")
     await exchange()
     await ticks(2)
     check(idle() and waiting()==0,"when the door shuts no new queue pops up in front of the player")
+    await seconds(8.0)
+    check("Пропущено остановок: 4  ·  комфорт −40 %" in said and heard_of("Круг завершён: маршрут 1  ·  комфорт 60 %").size()==1,"the four skipped stops count (%s)" % [said])
+    check(book.count("bus_laps")==laps+1.0 and book.count("bus_sharks")>=carried and book.record("bus/1/stars")==1.0,"and the lap is in the logbook")
     # The place of the recovery may be the start itself, when the lap has just begun.
     await lap()
     place("proseka",0.0,14.0)

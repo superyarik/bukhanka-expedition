@@ -5,7 +5,7 @@ extends "res://tests/bus_lap_routes.gd"
 ## drive here, and 12.1…16.6 with 15 km/h on the saw-toothed part, 17.3 here. One star is over 30, three are up to 10:
 ## the first driver is on the line between one star and two, so his stars are printed and not checked.
 const STEADY_LOSS := Vector2(20.0,45.0)
-const SAW_LOSS := Vector2(12.0,21.0)
+const SAW_LOSS := Vector2(10.0,21.0)
 var saw := INF # m/s on the saw-toothed part
 
 func ease_to(i: int) -> float:

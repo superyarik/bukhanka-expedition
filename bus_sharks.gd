@@ -11,7 +11,7 @@ extends Node3D
 ## setup(body: Node3D) -> void       `body` is the ArtBody of the van: seated sharks are its children.
 ## show_queue(sharks: Array, spots: Array, yaw: float) -> void
 ##                                   shark i waits at spots[i]; `yaw` is that of the stop. Replaces the old queue.
-## hide_queue() -> void              those who wait vanish at once; the ones on their way go on.
+## hide_queue() -> void              those who wait shrink and go back to the pool; the ones on their way go on.
 ## board(place: int, seat: int, delay := 0.0) -> bool
 ##                                   from the queue to the seat, starting in `delay` seconds and taking TRIP.
 ##                                   False, and no change, if nobody waits there or the seat is taken. A seat is
@@ -24,7 +24,7 @@ extends Node3D
 ## moving() -> bool                  somebody is on the way in or out, or will start after a delay.
 ##                                   The one that stands at the sign after getting out does not count.
 ## finish() -> void                  everything ends now: those on the way in sit, those on the way out and those
-##                                   that stand at the sign are back in the pool. The queue stays.
+##                                   that stand at the sign or shrink are back in the pool. The queue stays.
 ## seated() -> Dictionary            seat -> shark, in the order of the seats; without those on their way.
 ## clear_riders() -> void            the same as finish(), but the seated are gone too. The queue stays.
 ## bump() -> void                    the seated are thrown up once.
@@ -164,7 +164,9 @@ static func exit_point(stop: Dictionary, index: int) -> Vector2:
     return Routes.queue_point(stop,0)-Routes.side(stop)*EXIT_SIDE-Vector2(sin(stop.yaw),cos(stop.yaw))*EXIT_FORWARD*(index+1)
 
 func show_queue(queue: Array, spots: Array, yaw: float) -> void:
-    hide_queue()
+    for shark in sharks:
+        if shark.state==State.WAITING:
+            _release(shark)
     for i in queue.size():
         var shark := _find(State.FREE)
         if shark==null:
@@ -185,7 +187,7 @@ func show_queue(queue: Array, spots: Array, yaw: float) -> void:
 func hide_queue() -> void:
     for shark in sharks:
         if shark.state==State.WAITING:
-            _release(shark)
+            shark.enter(State.STANDING,SHRINK-STAND) # only the end of it: the shrinking
 
 func board(place: int, seat: int, delay := 0.0) -> bool:
     var shark := _find(State.WAITING,"place",place)
