@@ -22,6 +22,7 @@ const CabinPlush = preload("res://cabin_plush.gd")
 const VanGrime = preload("res://van_grime.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
+const FullScreen = preload("res://full_screen.gd")
 const Logbook = preload("res://logbook.gd")
 const LogbookPage = preload("res://logbook_page.gd")
 const SiteTrials = preload("res://site_trials.gd")
@@ -145,6 +146,7 @@ const TILT_BUTTON := Rect2(23,312,100,32)
 ## ☰ sits just below the top button row (627..943 x 16..69), left of the minimap (864..943 x 86..222): 8+ px from both.
 ## The top row keeps its old places; nothing else lives at x 796..860, y 72..130.
 const MENU_BUTTON := Rect2(802,78,52,46)
+const SCREEN_BUTTON := Rect2(573,273,100,29)
 const TOUCH_FILL_REST := 0.34
 const TOUCH_FILL_PRESSED := 0.8
 const TOUCH_LABEL_REST := 0.5
@@ -162,6 +164,9 @@ var touch_menu_open := false
 ## Menu buttons whose only extra rule is that the menu is open.
 var touch_menu_plain: Array[TouchScreenButton] = []
 var menu_label: Label
+## The game may take the whole screen: a computer or a browser that allows it.
+var can_fullscreen := false
+var screen_button_label: Label
 var camera_help: Label
 var run = Run.new()
 var practice := false
@@ -244,6 +249,8 @@ func _add_symbols() -> void:
 func _ready() -> void:
     _add_symbols()
     touch_ui = MobileQuality.handheld() or "--touch" in OS.get_cmdline_user_args()
+    can_fullscreen = FullScreen.available()
+    FullScreen.keep_landscape()
     _setup_actions()
     if touch_ui:
         tilt.load_setting()
@@ -251,6 +258,12 @@ func _ready() -> void:
     course = Course.new()
     add_child(course)
     logbook.load_from(_logbook_path(),course.exploration_places().map(func(site: Dictionary) -> String: return site["id"]))
+    if OS.has_feature("web"):
+        # The browser keeps the game's files for playing offline. A newer build on the site waits
+        # until every tab is closed, unless the game takes it: the page then reloads with the new files.
+        JavaScriptBridge.pwa_update_available.connect(_take_web_update)
+        if JavaScriptBridge.pwa_needs_update():
+            _take_web_update()
     var world_env := WorldEnvironment.new()
     world_env.environment = Environment.new()
     world_env.environment.background_mode = Environment.BG_SKY
@@ -389,7 +402,8 @@ func _setup_actions() -> void:
         "toggle_transmission": [KEY_G], "gear_up": [KEY_X], "gear_down": [KEY_Z],
         "zoom_in": [KEY_EQUAL, KEY_KP_ADD], "zoom_out": [KEY_MINUS, KEY_KP_SUBTRACT],
         "toggle_flight": [KEY_H], "flight_cut_engines": [KEY_Y], "flight_up": [KEY_SPACE], "flight_down": [KEY_SHIFT],
-        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P], "toggle_tilt": [], "touch_menu": [], "cycle_assist": [KEY_I]
+        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P], "toggle_tilt": [], "touch_menu": [], "cycle_assist": [KEY_I],
+        "toggle_fullscreen": [KEY_ENTER, KEY_KP_ENTER, KEY_F11]
     }
     for i in STAGES.size():
         bindings["stage_" + str(i)] = [KEY_1+i]
@@ -1444,12 +1458,16 @@ func _process(dt: float) -> void:
         camera_help.text += "   ·   J — зима   ·   L — ночь"
         if not eight_ground:
             camera_help.text += "   ·   Q — свет · O — ПТФ"
+        if can_fullscreen and not bus.active(): # with the bus hint the line is already as wide as the screen
+            camera_help.text += " · Enter — экран"
     elif is_instance_valid(winter_button_label):
         winter_button_label.text = "МЕТЕЛЬ" if winter.enabled else "ЗИМА"
         night_button_label.text = "ДЕНЬ" if day_night.enabled else "НОЧЬ"
         light_button_label.text = "СВЕТ ✓" if lamps.headlights_on else "СВЕТ"
         fog_button_label.text = "ПТФ ✓" if lamps.fog_on else "ПТФ"
         tilt_button_label.text = "НАКЛОН ✓" if tilt.enabled else "НАКЛОН"
+        if is_instance_valid(screen_button_label):
+            screen_button_label.text = "ЭКРАН ✓" if FullScreen.on(get_window()) else "ЭКРАН"
         assist_button_label.text = DrivingAssist.NAMES[assist.level].to_upper()
         var panel_open := full_map or (is_instance_valid(finish_panel) and finish_panel.visible)
         light_button.visible = touch_menu_open and not panel_open
@@ -1625,6 +1643,14 @@ func _change_zoom(multiplier: float) -> void:
         orbit_distance = ORBIT_DEFAULT_DISTANCE * zoom_factor
 
 func _unhandled_input(event: InputEvent) -> void:
+    # Here and not in `_process`: a browser gives the screen only inside the handler of a key or a touch.
+    if event.is_action_pressed("toggle_fullscreen"):
+        if can_fullscreen:
+            FullScreen.toggle(get_window())
+        elif is_instance_valid(screen_button_label):
+            _notify(FullScreen.HOME_SCREEN_HINT)
+        get_viewport().set_input_as_handled()
+        return
     if event.is_action_pressed("camera_center"):
         camera_mode = 0
         _cancel_orbit_pointer()
@@ -1997,6 +2023,12 @@ func _make_ui() -> void:
         night_button_label = night_button.get_child(1) as Label
         _reserve(night_button,night_rect.grow(4.0))
         touch_menu_plain.append(night_button)
+        # An iPhone's browser cannot give the screen: there the button tells how to get it, until the game is on the home screen.
+        if not FullScreen.given() and (can_fullscreen or OS.has_feature("web")):
+            var screen_button := _touch(canvas,"toggle_fullscreen","ЭКРАН",SCREEN_BUTTON.position,SCREEN_BUTTON.size)
+            screen_button_label = screen_button.get_child(1) as Label
+            _reserve(screen_button,SCREEN_BUTTON.grow(4.0))
+            touch_menu_plain.append(screen_button)
         var light_rect := Rect2(23,364,91,32)
         light_button = _touch(canvas,"toggle_lights","СВЕТ",light_rect.position,light_rect.size)
         light_button_label = light_button.get_child(1) as Label
@@ -2329,6 +2361,10 @@ func _label(words: String, at: Vector2, fontsize: int) -> Label:
     l.add_theme_constant_override("shadow_offset_x",1)
     l.add_theme_constant_override("shadow_offset_y",2)
     return l
+
+func _take_web_update() -> void:
+    logbook.flush()
+    JavaScriptBridge.pwa_update()
 
 func _reserve(button: TouchScreenButton, rect: Rect2) -> void:
     camera_reserved.append(rect)
