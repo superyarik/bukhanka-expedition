@@ -10,18 +10,23 @@ extends RefCounted
 ## side(stop), sign_point(stop), queue_point(stop, index) -> x and z in the world.
 ##
 ## The comfort of the passengers (COMFORT in shark_bus.gd) was calibrated on whole laps of route 1, 2026-12-23: real
-## pedals, every stop served, one line for all manners. The accelerations were recorded and other profiles were
-## replayed over them. The loss of a lap, in brackets over small changes of speed, bends and look-ahead:
-##   calm, up to 30 km/h, easing off at the crest:  3.3 % (3.1…4.0)
-##   ordinary, up to 45 km/h, firm braking:         28 % (21…28)
-##   full throttle and the brake to the floor:      29 % (26…30)
-##   30 s of standing:                              0
-## The design began with a0 = 3.0: there the calm lap lost 10 % (6…18), and three stars were a matter of luck. It wanted
-## 35 % of the roughest manner. That takes a0 = 4.5, where the ordinary one loses 36 % instead of 30 at most. The two
-## fast manners are so close because most of the loss comes from places where the van is hardly faster at full
-## throttle: the crest at (-98, 10), the ring road round (-265, -155) and the way out of the pond. A van that takes the
-## crest at 34 km/h leaves the ground and loses 6 % there.
-## On the dirt the whole brake gives 3…4 m/s²: braking alone costs 1…2 %, a start at full throttle up to 1.7 %.
+## pedals, every stop served, one line along the road for all manners. The accelerations of five drives of each manner
+## (small changes of speed, bends and look-ahead) were recorded, and profiles that differ in all four numbers were
+## replayed over them. The goals: three stars for the calm manner, two for the ordinary one, one for the rough one.
+## The loss of a lap in %, least…greatest of the five drives:
+##   a0 / gain / a0_flat / gain_flat   calm        ordinary    rough
+##   6.0 / 3 / 4.0 / 4, chosen          3.1…4.9    23.0…28.3   32.5…40.7
+##   6.0 / 3 / 3.5 / 2                  2.9…4.9    21.7…26.7   32.9…40.3   but braking at 4 m/s² has to be free
+##   7.0 / 2 / 4.0 / 5                  3.8…4.5    23.3…27.7   31.8…38.6
+##   5.5 / 6 / 5.5 / 12                 1.3…6.3    28.8…41.7   42.5…54.6
+##   5.5 / 6 / 4.5 / 9                  4.3…9.2    39.6…49.9   54.3…69.0
+##   5.0 / 6 / 4.5 / 4                  2.2…8.4    32.8…44.0   46.0…59.8
+##   3.0 / 6 / 4.5 / 4, the design     10.9…33.6   86.5…95.2   all of it
+## Calm: up to 30 km/h, half the throttle to pull away, 16 km/h over the trough. Ordinary: up to 45 km/h, firm braking.
+## Rough: full throttle, the brake to the floor. 30 s of standing and the lock at a stop take nothing.
+## Where it is lost: the trough of the road at (-48, -243), the crest at (-98, 10), the ring road round (-265, -155), and
+## pulling away on asphalt, where the clutch bites with 6 m/s² under any pedal that moves the van. A driver who floors it
+## from every stop but is calm otherwise loses 5.4…7.4; one who does not slow down for the trough loses 7.0…9.5.
 const CURB := 6.0 # m from `park` to the sign
 const QUEUE_STEP := 0.9 # m between the sharks of a queue
 ## Centres of the sharks in the frame of the body, in the order the seats fill.

@@ -5,24 +5,26 @@ extends "res://tests/bus.gd"
 ## Standing at a stop, the lock of the pedals included, takes no comfort.
 ## tests/bus_bench.gd drives the other manners with the same driver over the same line.
 
-## A manner: the top speed, m/s; the speed over the crest; the braking and the push to the side in a bend that it
-## plans with, m/s²; the least press on the brake pedal.
-const CALM := {"top":30.0/3.6,"crest":6.5,"brake":1.5,"side":1.5,"pedal":0.0}
-## The line, corner by corner. The branch to the west begins behind the fence and the hut at the origin, so the line
-## turns off before them, past the bench of the stop. It keeps clear of the firs and the birch that stand on that branch
-## at x = -36, -61 and -68: they have no collision. On the way back it cuts the corner at (-49, -247), where the road
-## itself hangs over a trough on a side slope of 35 %.
-const ROAD: Array[Vector2] = [Vector2(-1,-28),Vector2(0,-15.5),Vector2(0,-6.5),Vector2(-14,-6.5),Vector2(-24,-3),Vector2(-30,2),Vector2(-38,4.6),Vector2(-52,3),Vector2(-61,2),Vector2(-70,2.2),Vector2(-86,7),Vector2(-143,17),Vector2(-235,48),Vector2(-340,68),Vector2(-352,63),Vector2(-379,4),Vector2(-395,-27),Vector2(-389,-45),Vector2(-389,-91),Vector2(-323,-91),Vector2(-307,-86)]
-const CREST := Vector2(-98,9.5) # a careful driver eases off before it: from 9 m/s on the van leaves the ground
+## A manner: the top speed, m/s; the braking and the push to the side in a bend that it plans with, m/s²; the least
+## press on the brake pedal; the deepest press on the throttle up to PULL; the speed over the trough, m/s.
+const CALM := {"top":30.0/3.6,"brake":1.5,"side":1.5,"pedal":0.0,"gas":0.5,"trough":4.5}
+## The line, corner by corner. It keeps within half the width of the road (2.85 m) but for two places. At the origin
+## the branch to the west lies under the fence and the hut, so the line turns off before them, past the bench of the
+## stop, and joins the road at x = -27. At (-400, -45) a house of the northern village stands on the road; the line
+## passes it on the inside, up to 7 m off. It also gives way to the firs and the birch on the branch at x = -36, -61
+## and -68, which have no collision. At TROUGH the road falls away to the west by a third, so it keeps to the east side.
+const ROAD: Array[Vector2] = [Vector2(-1,-28),Vector2(0,-15.5),Vector2(0,-6.5),Vector2(-14,-6.5),Vector2(-24,-3),Vector2(-30,2),Vector2(-38,4.6),Vector2(-52,3),Vector2(-61,2),Vector2(-70,2.2),Vector2(-86,7),Vector2(-143,17),Vector2(-235,48),Vector2(-352.5,70.5),Vector2(-379,4),Vector2(-395,-27),Vector2(-389,-45),Vector2(-389,-91),Vector2(-323,-91),Vector2(-307,-86)]
 const RING := Vector2(212.0,254.5) # degrees, from and to
-const BACK: Array[Vector2] = [Vector2(-80,-291),Vector2(-55,-252.5),Vector2(-43,-249.5),Vector2(-41,-238),Vector2(-41,-225),Vector2(-36.5,-205),Vector2(-23,-159),Vector2(0,-29),Vector2(0,8)]
+const BACK: Array[Vector2] = [Vector2(-81,-292),Vector2(-55.7,-258.2),Vector2(-46.5,-248.2),Vector2(-44.2,-240.1),Vector2(-40.9,-228.6),Vector2(-36.3,-203.8),Vector2(-23,-159),Vector2(0,-29),Vector2(0,8)]
+const TROUGH := Vector2(-48,-243) # only the calm driver slows down for it
 const CORNER := 12.0 # m of the line that a bend takes on each side of its corner
 const LOOK := Vector2(4.0,0.6) # m, and s of travel: the driver looks this far along the line
 const PEDAL := 8.0 # m/s² for the whole brake; on the dirt the wheels give no more than 4
+const PULL := 3.0 # m/s, the van has pulled away
 const TIME := 400.0 # s for a lap
-const COMFORT := 93.0 # %, 3 more than three stars need; measured: 96.0…96.9 with the speed ±1 m/s and the look ±2 m
-const ASIDE := 3.5 # m off the line, farthest; measured: 2.6
-const UPRIGHT := 0.85 # least up.y; measured: 0.93
+const COMFORT := 93.0 # %, 2 under the least measured: 95.1…96.9 with the speed ±1 m/s and the look ±2 m
+const ASIDE := 3.5 # m off the line, farthest; measured: 2.5
+const UPRIGHT := 0.85 # least up.y; measured: 0.91
 var line := PackedVector2Array() # points 1 m apart
 var limits := PackedFloat32Array() # m/s at each of them
 var stop_at: Array[int] = [] # the points of the stops in the order of the lap
@@ -80,8 +82,8 @@ func plan() -> void:
         var c := line[mini(i+3,line.size()-1)]
         var bend := absf((line[i]-a).angle_to(c-line[i]))/maxf(a.distance_to(c)*0.5,0.1)
         limits[i] = minf(manner.top,sqrt(manner.side/maxf(bend,0.0001)))
-        if line[i].distance_to(CREST)<6.0:
-            limits[i] = minf(limits[i],manner.crest)
+        if line[i].distance_to(TROUGH)<14.0:
+            limits[i] = minf(limits[i],manner.trough)
     for i in range(line.size()-2,-1,-1):
         limits[i] = minf(limits[i],sqrt(limits[i+1]*limits[i+1]+2.0*manner.brake))
 
@@ -114,7 +116,7 @@ func drive(goal: int) -> void:
         gas = 0.0
         Input.action_press("Brakes",clampf((manner.brake+(speed-wanted)*4.0)/PEDAL,manner.pedal,1.0))
     else:
-        gas = move_toward(gas,clampf((wanted-speed)*0.6+0.1,0.0,1.0),4.0/120.0)
+        gas = move_toward(gas,clampf((wanted-speed)*0.6+0.1,0.0,manner.gas if speed<PULL else 1.0),4.0/120.0)
         Input.action_press("Throttle",maxf(gas,0.05))
 
 func watch(from: Vector2) -> void:
@@ -171,9 +173,10 @@ func set_off(how: Dictionary) -> void:
 ## Drives the whole lap. Returns the comfort it leaves.
 func whole_lap(how: Dictionary) -> float:
     await set_off(how)
+    var before := failures # of an earlier lap
     for k in stop_at.size():
         await serve_stop(k)
-        if failures>0:
+        if failures>before:
             break
     release()
     check(not bus.active(),"the lap is over at its first stop")

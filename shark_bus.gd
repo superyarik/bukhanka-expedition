@@ -26,7 +26,7 @@ const StopArt := preload("res://bus_stop_art.gd")
 const Sharks := preload("res://bus_sharks.gd")
 const Care := preload("res://cargo_care.gd")
 const MobileQuality := preload("res://mobile_quality.gd")
-const COMFORT := {"a0":5.0,"gain":6.0,"a0_flat":4.5,"gain_flat":4.0} # for cargo_care.gd; calibrated, see bus_routes.gd
+const COMFORT := {"a0":6.0,"gain":3.0,"a0_flat":4.0,"gain_flat":4.0} # for cargo_care.gd; calibrated, see bus_routes.gd
 # The rule of standing at a stop and the door are those of SharkTaxi.
 const NEAR := 4.65 # m from `park`
 const STOP_SPEED := 0.67
