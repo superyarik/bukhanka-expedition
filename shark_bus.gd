@@ -94,9 +94,7 @@ func setup(course: Node3D, car: RigidBody3D, body: Node3D, hinge: Node3D, book, 
     _book = book
     _notices = notices
     _touch = touch
-    for field: String in COMFORT:
-        care.set(field,COMFORT[field])
-    _list_stops()
+    _load_route()
     _plate = Plate.make(route)
     body.add_child(_plate)
     _signs.name = "BusStops"
@@ -112,7 +110,7 @@ func set_route(number: int) -> void:
         return
     route = number
     Plate.set_number(_plate,route)
-    _list_stops()
+    _load_route()
     if _frames>=BUILD_FRAME:
         _find_waits()
     _hold(-1)
@@ -215,10 +213,16 @@ func status() -> String:
 func target() -> Variant:
     return _stops[_next()].park if run.active else null
 
-func _list_stops() -> void:
+## The stops of the route and how strictly it is judged.
+func _load_route() -> void:
+    var record := Routes.route(route)
     _stops.clear()
-    for id: String in Routes.route(route).stops:
+    for id: String in record.stops:
         _stops.append(Routes.STOPS[id])
+    for field: String in COMFORT:
+        care.set(field,COMFORT[field])
+    care.gain *= record.get("ease",1.0)
+    care.gain_flat *= record.get("ease",1.0)
 
 func _find_waits() -> void:
     _waits.clear()

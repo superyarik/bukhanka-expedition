@@ -23,8 +23,8 @@ const LOOK := Vector2(4.0,0.6) # m, and s of travel: the driver looks this far a
 const PEDAL := 8.0 # m/s² for the whole brake; on the dirt the wheels give no more than 4
 const PULL := 3.0 # m/s, the van has pulled away
 const COMFORT := 93.0 # %, 2 under the least measured: 95.1…96.9 with the speed ±1 m/s and the look ±2 m
-const ASIDE := 3.5 # m off the line, farthest; measured: 2.5
 var time := 400.0 # s for a lap
+var stray := 3.5 # m off the line, farthest; measured: 2.5
 var upright := 0.85 # least up.y; measured: 0.91
 var first := SEED # of the lap: at every stop of it somebody gets in or out
 var loop := LOOP # the stops in driving order; the line begins less than 100 m before the first one
@@ -206,7 +206,7 @@ func whole_lap(how: Dictionary) -> float:
             break
     release()
     check(not bus.active(),"the lap is over at its first stop")
-    check(leap<0.5 and least>upright and wide<ASIDE,"no recovery, upright, on the line (%.2f m, %.2f, %.1f m)" % [leap,least,wide])
+    check(leap<0.5 and least>upright and wide<stray,"no recovery, upright, on the line (%.2f m, %.2f, %.1f m)" % [leap,least,wide])
     return bus.care.integrity
 
 func _probe() -> void:

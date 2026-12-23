@@ -499,9 +499,9 @@ func width(label: Label, text: String, size: int) -> float:
 func _words_fit() -> void:
     var longest := "МАРШРУТ 3  →  Поворот на полигон  ·  1240 м"
     var size: int = game.HINT_FONT
-    while size>10 and width(game.hint,longest,size)>game.HINT_WIDTH:
+    while size>10 and width(game.hint,longest,size)>game.BUS_HINT_WIDTH:
         size -= 1
-    check(width(game.hint,longest,size)<=game.HINT_WIDTH,"the longest hint fits at size %d (%.0f of %.0f px)" % [size,width(game.hint,longest,size),game.HINT_WIDTH])
+    check(width(game.hint,longest,size)<=game.BUS_HINT_WIDTH,"the longest hint fits at size %d (%.0f of %.0f px)" % [size,width(game.hint,longest,size),game.BUS_HINT_WIDTH])
     var stars := "Круг завершён: маршрут 1  ·  комфорт 100 %  ·  перевезено: 12  ·  звёзд: 3 из 3"
     var room: float = game.MENU_BUTTON.position.x-8.0-game.message.position.x
     check(width(game.message,stars+"…",16)<=room,"the stars of the result stay left of the menu button (%.0f of %.0f px)" % [width(game.message,stars+"…",16),room])
@@ -521,6 +521,7 @@ func take(trim: int) -> void:
 
 ## Each van serves the stops of its own route only, and sharks wait nowhere else.
 func _other_routes() -> void:
+    check(eased(1.0),"route 1 is judged by the common profile (%s)" % [gains()])
     for trim: int in [1,2,3,0]:
         await take(trim)
         var number: int = Routes.VAN_ROUTE[trim]
@@ -553,9 +554,20 @@ func _other_routes() -> void:
     await ticks(3)
     await exchange()
     check(bus.active() and bus.run.next==1 and bus.target()==Routes.STOPS.lug.park,"and starts a lap of the route 2")
+    check(eased(0.4),"which forgives its broken road: 0.4 of the gains, the same thresholds (%s)" % [gains()])
+    bus.care.integrity = 100.0
+    bus.rescued()
+    check(bus.care.integrity==85.0,"but a recovery costs 15 there too (%.1f)" % bus.care.integrity)
     place("proseka")
     await seconds(0.3)
     check(not bus.locked() and game.hint.text.begins_with("МАРШРУТ 2  →  Луг"),"during a lap a stop of another route says nothing (%s)" % game.hint.text)
+    bus.leave()
+    await take(0)
+    place("lug")
+    await ticks(3)
+    place("proseka")
+    await ticks(3)
+    check(bus.active() and bus.route==1 and eased(1.0),"after a swap back to the route 1 the common profile is back (%s)" % [gains()])
     bus.leave()
     await take(2)
     place("opushka")
@@ -563,7 +575,20 @@ func _other_routes() -> void:
     var words := "ОСТАНОВКА  ·  здесь маршруты 1 и 2, твой — 3"
     check(idle() and game.hint.text==words,"two routes at one stop (%s)" % game.hint.text)
     var size: int = game.hint.get_theme_font_size("font_size")
-    check(size>=10 and width(game.hint,words,size)<=game.HINT_WIDTH,"the hint fits at size %d (%.0f px)" % [size,width(game.hint,words,size)])
+    var right: float = game.hint.position.x+width(game.hint,words,size)
+    check(size>=10 and right<=game.hint.get_parent().size.x-game.hint.position.x,"the hint stays inside its panel at size %d (%.0f of %.0f px)" % [size,right,game.hint.get_parent().size.x])
+
+func gains() -> Array:
+    return [bus.care.a0,bus.care.gain,bus.care.a0_flat,bus.care.gain_flat]
+
+## The profile of the lap: the gains of COMFORT by `factor`, its thresholds as they are.
+func eased(factor: float) -> bool:
+    var c: Dictionary = bus.COMFORT
+    var wanted := [c.a0,c.gain*factor,c.a0_flat,c.gain_flat*factor]
+    for i in 4:
+        if not is_equal_approx(gains()[i],wanted[i]):
+            return false
+    return true
 
 ## A lap of the shortest route: its number and title in the messages, its own records.
 func _route_four() -> void:

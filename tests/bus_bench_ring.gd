@@ -1,0 +1,35 @@
+extends "res://tests/bus_lap_routes.gd"
+## Whole laps of route 2 by drivers who do not watch the road, judged with the `ease` of that route: the ring road is
+## broken, but driving over it without a care still costs stars.
+## Losses, five drives each with the speed ±1 m/s and the look ±2 m, 2026-12-23: 28.2…38.3 at 30 km/h, 33.8 for the
+## drive here, and 12.1…16.6 with 15 km/h on the saw-toothed part, 17.3 here. One star is over 30, three are up to 10.
+const STEADY_LOSS := Vector2(30.1,38.0)
+const SAW_LOSS := Vector2(12.0,21.0)
+var saw := INF # m/s on the saw-toothed part
+
+func ease_to(i: int) -> float:
+    return saw if line[i].x<0.0 and line[i].y>305.0 and line[i].y<512.0 else INF
+
+func _probe() -> void:
+    if not start_game():
+        return
+    await seconds(0.5)
+    await take(1)
+    number = 2
+    loop.assign(Routes.route(2).stops)
+    time = 700.0
+    # They lean and wander more than the one who watches the road.
+    upright = 0.70
+    stray = 5.5
+    await bench("30 km/h whatever the road",INF,STEADY_LOSS,1.0)
+    await bench("the same, but 15 km/h on the saw-toothed part",15.0/3.6,SAW_LOSS,2.0)
+    print("BUS BENCH RING failures=",failures)
+    quit(int(failures!=0))
+
+func bench(label: String, on_saw: float, guard: Vector2, stars: float) -> void:
+    saw = on_saw
+    game.logbook._cfg.set_value("records","bus/2/stars",0.0)
+    var loss := 100.0-await whole_lap(CALM)
+    var got: float = game.logbook.record("bus/2/stars")
+    print("BENCH %s: loss %.1f %%, %.0f m in %.1f s" % [label,loss,driven,frames/120.0])
+    check(loss>=guard.x and loss<=guard.y and got==stars,"%s: %.1f…%.1f %% (%.1f), %.0f stars" % [label,guard.x,guard.y,loss,got])

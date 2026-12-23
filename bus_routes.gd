@@ -4,6 +4,7 @@ extends RefCounted
 ## `yaw` is that of a scene node, as in SharkTaxi.STOPS: the nose looks to (-sin yaw, -cos yaw), the right side
 ## to (cos yaw, -sin yaw). The sign stands CURB to the right of `park`.
 ## ROUTES: number, title, van and the ids of the stops in driving order; after the last one comes the first.
+## A route may have `ease`: a factor on both gains of the comfort profile, for a road that is broken itself.
 ## VAN_ROUTE: GarageFleet.active_id -> the number of the route.
 ## A stop and the next three on a route differ in colour, so a ribbon names one stop: rides are up to 3 stops.
 ## route(number) -> the record or {}; routes_of(stop_id) -> the numbers of its routes;
@@ -28,14 +29,20 @@ extends RefCounted
 ## pulling away on asphalt, where the clutch bites with 6 m/s² under any pedal that moves the van. A driver who floors it
 ## from every stop but is calm otherwise loses 5.4…7.4; one who does not slow down for the trough loses 7.0…9.5.
 ##
-## The other routes with the same numbers, whole laps up to 30 km/h, 2026-12-23. Loss in %:
-##   route                                              2          3          4
-##   a driver who slows down for every ridge and pit    1.0…2.7    0.1…0.2    0.0…0.1   five drives each
-##   30 km/h whatever the road                          84.6       15.0       4.7       one drive each
-## Route 2 is hard. Its worst part, 46 of the 85, is the ring road from (-200, 512) to (-335, 305). A driver who slows down
-## to 15 km/h there and nowhere else loses 40; one who also does it at nine more places loses 9.6, and 5.9 with
-## 12 km/h on that part. Those places: (177, -245), (274, -145), (296, -110), (309, -86), (320, -60), (331, -33),
-## (359, 120), (-359, 179), (-355, 71). On route 3 the rough part is the branch from (102, 428) to (164, 494).
+## The other routes, whole laps, 2026-12-23. The loss in % with the common profile and, on route 2, with its `ease`:
+##   the driver                                         2, common   2, ease 0.4   3          4
+##   slows down for every ridge and pit, five drives    1.0…2.7     0.4…1.1       0.1…0.2    0.0…0.1
+##   15 km/h on the saw-toothed part, else 30           39.7        16.6
+##   20 km/h whatever the road                          33.8        13.5
+##   25 km/h                                            57.2        22.9
+##   30 km/h                                            84.6        33.8          15.0       4.7
+## Route 2 has an `ease` because its ring road is saw-toothed by a defect of the terrain: with the common profile a
+## steady 20 km/h ends with one star. With 0.4 it is two stars, 30 km/h is one, a driver who watches the road has three.
+## The thresholds, the price of a recovery, of a skipped stop and of lying on the side stay as they are. The worst part,
+## 46 of the 85, is from (-200, 512) to (-335, 305). The other bad places: (177, -245), (274, -145), (296, -110),
+## (309, -86), (320, -60), (331, -33), (359, 120), (-359, 179), (-355, 71).
+## Route 3 stays on the common profile: a steady 30 km/h is worth two stars, a driver who slows down has three. Its rough
+## part is the branch from (102, 428) to (164, 494).
 ## The mud pit at 20 km/h, the way round it and the ford in 4L at 10 km/h take nothing.
 const CURB := 6.0 # m from `park` to the sign
 const QUEUE_STEP := 0.9 # m between the sharks of a queue
@@ -91,7 +98,7 @@ const LOOP_3: Array[String] = ["bor","station","pass","hangar","yardturn","mill"
 const LOOP_4: Array[String] = ["southbank","northbank","fork"]
 const ROUTES: Array = [
     {"number":1,"title":"Западное кольцо","van":"Олива","stops":LOOP_1},
-    {"number":2,"title":"Кольцевая","van":"Серая","stops":LOOP_2},
+    {"number":2,"title":"Кольцевая","van":"Серая","stops":LOOP_2,"ease":0.4},
     {"number":3,"title":"Горное кольцо","van":"Экспедиция","stops":LOOP_3},
     {"number":4,"title":"Через брод","van":"Mint","stops":LOOP_4}
 ]

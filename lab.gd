@@ -151,6 +151,7 @@ const TOUCH_LABEL_REST := 0.5
 const TILT_NO_SENSOR := "Датчик наклона недоступен"
 const HINT_FONT := 15
 const HINT_WIDTH := 361.0 # of the hint line, up to the speed panel
+const BUS_HINT_WIDTH := 321.0 # the same for the bus: inside the panel of the hint
 var camera_mouse_button := 0
 var camera_reserved: Array[Rect2] = []
 ## Parallel to camera_reserved: the button that owns each rect (null = always reserved). A swipe may start under a hidden button.
@@ -1499,7 +1500,8 @@ func _process(dt: float) -> void:
         hint.text = tow_status if bay_hint.is_empty() else bay_hint
         long_hint = bay_hint
     # The long hints of the bay and of the bus get a smaller font.
-    while not long_hint.is_empty() and hint_font>10 and hint.get_theme_font("font").get_string_size(long_hint,HORIZONTAL_ALIGNMENT_LEFT,-1,hint_font).x>HINT_WIDTH:
+    var hint_room := BUS_HINT_WIDTH if long_hint==bus_hint else HINT_WIDTH
+    while not long_hint.is_empty() and hint_font>10 and hint.get_theme_font("font").get_string_size(long_hint,HORIZONTAL_ALIGNMENT_LEFT,-1,hint_font).x>hint_room:
         hint_font -= 1
     if hint.get_theme_font_size("font_size")!=hint_font:
         hint.add_theme_font_size_override("font_size",hint_font)

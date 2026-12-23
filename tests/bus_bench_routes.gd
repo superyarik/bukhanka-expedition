@@ -40,7 +40,7 @@ func passage(corners: PackedVector2Array, top: float) -> float:
         await ticks(1)
         watch(at)
     release()
-    check(here().distance_to(line[-1])<=2.0 and leap<0.5 and least>upright and wide<ASIDE,"the van comes through (%.2f, %.1f m off the line)" % [least,wide])
+    check(here().distance_to(line[-1])<=2.0 and leap<0.5 and least>upright and wide<stray,"the van comes through (%.2f, %.1f m off the line)" % [least,wide])
     check(riders()>0 and bus.active(),"%d aboard" % riders())
     return 100.0-bus.care.integrity
 

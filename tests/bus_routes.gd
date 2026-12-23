@@ -46,6 +46,8 @@ func _routes() -> void:
         check(route.stops.size()>=3 and route.stops.size()==COUNTS.get(route.number,-1),"route %d has %d stops" % [route.number,route.stops.size()])
         check(once.size()==route.stops.size(),"route %d calls at a stop once" % route.number)
         check(route.title!="" and route.van!="","route %d has a title and a van" % route.number)
+        var ease_by: float = route.get("ease",1.0)
+        check(ease_by>0.0 and ease_by<=1.0,"route %d: the ease is absent or within (0, 1] (%.2f)" % [route.number,ease_by])
         check(Routes.route(route.number)==route,"route(%d) finds it" % route.number)
     numbers.sort()
     check(numbers==[1,2,3,4],"the numbers are 1…4, each once (%s)" % [numbers])

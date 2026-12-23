@@ -1,15 +1,15 @@
 extends "res://tests/bus_lap.gd"
 ## Whole laps of the routes 2, 3 and 4 as the player has them: the van of the route is taken in the garage and driven
 ## in 4H over the drawn roads by the driver of tests/bus_lap.gd. He is the calm one, up to 30 km/h, and he watches the
-## road: he slows down for its ridges and pits. Each lap has to be worth three stars with the comfort of route 1.
+## road: he slows down for its ridges and pits. Each lap has to be worth three stars.
 ## Without slowing down the same laps lose far more, see the header of bus_routes.gd.
 const WATCHFUL := {"top":30.0/3.6,"brake":1.5,"side":1.5,"pedal":0.0,"gas":0.5,"bump":1.2} # bump: m/s² up or down
 const BUMP_REACH := 2.0 # m of the road on each side of a bump
 const BUMP_LEAST := 2.5 # m/s
 const TRACK := 0.74 # m from the axis of the van to a wheel
 ## The least comfort, 2 % under the least of five drives with the speed ±1 m/s and the look ±2 m, 2026-12-23:
-## 97.3…99.0 on route 2, 99.8…99.9 on route 3, 99.9…100.0 on route 4.
-const LEAST := {2:95.0,3:97.0,4:97.0}
+## 98.9…99.6 on route 2 (with its `ease`), 99.8…99.9 on route 3, 99.9…100.0 on route 4.
+const LEAST := {2:96.5,3:97.0,4:97.0}
 ## On route 2 the ring leans to the side at (322, 339): up.y is 0.83 there.
 const LEANS := {2:0.78,3:0.85,4:0.85}
 var number := 2
