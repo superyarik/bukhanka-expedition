@@ -189,7 +189,7 @@ done
 
 Игра доставляется через GitHub Releases: ZIP проекта для запускателей и подписанный APK для Android. Документация сама по себе новой сборки не требует.
 
-1. **Версия.** Выбери новый `vX.Y.Z`. Обнови `application/config/version` в `project.godot`, `version/name` и строго возрастающий `version/code` в `export_presets.cfg`. Последняя сборка — 0.38.0 / code 57.
+1. **Версия.** Выбери новый `vX.Y.Z`. Обнови `application/config/version` в `project.godot`, `version/name` и строго возрастающий `version/code` в `export_presets.cfg`. Последняя сборка — 0.38.0 / code 57 на GitHub и code 58 в Google Play (код 57 там сгорел при первой загрузке, до смены ключа подписи на наш). Следующий код — 59: в Play код нельзя использовать повторно, даже если загруженный файл потом удалён.
 2. **ZIP.** `git archive --format=zip -o Bukhanka-Expedition-X.Y.Z-Godot.zip HEAD ':!.github' ':!launchers'`. `project.godot` при этом лежит в корне. Распакуй готовый ZIP в пустую папку, повтори импорт, старт `--quit-after 10` (так проверяет запускатель) и ключевые тесты. Запиши SHA-256.
 3. **APK.** Экспортируй из того же снимка, в отдельной копии, где в пресете `package/signed=false`. Шаблоны экспорта Godot 4.8 и настройки редактора (`export/android/android_sdk_path`, `export/android/java_sdk_path`) держи в отдельном `HOME`, чтобы не трогать установку пользователя:
    ```bash
