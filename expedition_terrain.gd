@@ -4,6 +4,8 @@ const TowYard = preload("res://trailer_yard.gd")
 const DriftLayout = preload("res://drift_layout.gd")
 const HangarLayout = preload("res://mountain_hangar_layout.gd")
 const HangarSite = preload("res://mountain_hangar.gd")
+const TempleLayout = preload("res://lost_temple_layout.gd")
+const LostTemple = preload("res://lost_temple.gd")
 const DriftPad = preload("res://drift_pad.gd")
 const Layout = preload("res://exploration_layout.gd")
 const Destinations = preload("res://exploration_destinations.gd")
@@ -53,6 +55,8 @@ const CHUNKS := [-28,24,72,114,145,176,211,247,274,310,350,380,417]
 
 var _prop: Dictionary = {}
 var _entries: Dictionary = {}
+## Where every tree trunk and stone stands; headless runs cannot read it back from the MultiMeshes.
+var scatter_spots := PackedVector2Array()
 var _ground_mat: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
 
@@ -161,7 +165,7 @@ static func _sample_inner(x: float,z: float) -> float:
 static func grass_coverage(x: float,z: float) -> float:
     # Same shoulder, water edge, road and seam blend as the rendered palette.
     var point := Vector2(x,z)
-    if DriftLayout.PAD.has_point(point) or HangarLayout.footprint(point) or TowYardLayout.on_apron(point) or StartRampLayout.footprint(point): return 0.0
+    if DriftLayout.PAD.has_point(point) or HangarLayout.footprint(point) or TowYardLayout.on_apron(point) or StartRampLayout.footprint(point) or TempleLayout.footprint(point): return 0.0
     if Layout.feature_mask(point)>0.0 and (point.distance_to(Layout.QUARRY)<95.0 or absf(z-Layout.FORD.y)<19.0 and absf(x-Layout.FORD.x)<80.0):
         return 0.0
     var path_mask := smoothstep(4.0,10.0,Layout.route_distance(point))
@@ -258,6 +262,10 @@ func _ready() -> void:
     var tow_yard := TowYard.new()
     add_child(tow_yard)
     tow_yard.build(self)
+    var temple := LostTemple.new()
+    temple.name = "LostTemple"
+    add_child(temple)
+    temple.build(self)
     _flush()
 
 
@@ -598,6 +606,7 @@ func put_solid_gable(at: Vector3,dims: Vector3,tint: Color,yaw: float) -> void:
 func _put(kind: String,p: Vector3,s: Vector3,c: Color,yaw: float=0.0,roll: float=0.0) -> void:
     var sector: int = floori((p.z+28.0)/36.0)
     var key: String = "%s_%d" % [kind,sector]
+    if kind=="trunk" or kind=="stone": scatter_spots.append(Vector2(p.x,p.z))
     if not _entries.has(key): _entries[key]=[kind,[]]
     var rot := Basis(Vector3.UP, yaw)*Basis(Vector3.RIGHT, roll)
     _entries[key][1].append([Transform3D(rot.scaled_local(s),p),c])
@@ -775,7 +784,7 @@ func _open_scenery() -> void:
         var p:=Vector3(x,sample(x,z),z)
         # Do not reroll trees/rocks elsewhere on the map when adding a site.
         # Suppress placement only, preserving the old random draw sequence.
-        var park := TowYardLayout.footprint(Vector2(x,z))
+        var park := TowYardLayout.footprint(Vector2(x,z)) or TempleLayout.keep_clear(Vector2(x,z))
         var clump: float=sin(x*0.019+z*0.017)+cos(x*0.035-z*0.018)
         if clump>0.14:
             var h: float=_rng.randf_range(3.2,8.6)
@@ -805,7 +814,7 @@ func _open_scenery() -> void:
             if open_area: continue
             var t := Vector3(p.x,sample(p.x,p.y),p.y)
             var h: float=_rng.randf_range(3.3,7.8)
-            var park := TowYardLayout.footprint(p)
+            var park := TowYardLayout.footprint(p) or TempleLayout.keep_clear(p)
             if i%5==0: _birch(t,h,park)
             else: _fir(t,h,park)
     for i: int in range(44):

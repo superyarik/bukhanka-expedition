@@ -20,6 +20,7 @@ const WinterWeather = preload("res://winter_weather.gd")
 const GrassTracks = preload("res://grass_tracks.gd")
 const CabinPlush = preload("res://cabin_plush.gd")
 const VanGrime = preload("res://van_grime.gd")
+const TempleLayout = preload("res://lost_temple_layout.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const FullScreen = preload("res://full_screen.gd")
@@ -358,6 +359,7 @@ func _ready() -> void:
     grime.name="VanGrime"
     add_child(grime)
     grime.setup(car,body_art,taxi.door_art)
+    course.get_node("LostTemple").watch(car)
     garage=GarageFleet.new()
     garage.name="GarageFleet"
     add_child(garage)
@@ -1829,7 +1831,13 @@ func _camera(dt: float) -> void:
             chase.look_at(focus)
         return
     var towing := trailer_rig.attached != null
-    var desired := pos - forward * ((10.4 if camera_mode == 1 else 7.45)*zoom_visual + (4.7 if towing else 0.0)) + Vector3.UP * ((7.5 if camera_mode == 1 else 3.7)*lerpf(1.0,zoom_visual,0.78)+(1.1 if towing else 0.0))
+    var back := (10.4 if camera_mode == 1 else 7.45)*zoom_visual + (4.7 if towing else 0.0)
+    var up := (7.5 if camera_mode == 1 else 3.7)*lerpf(1.0,zoom_visual,0.78)+(1.1 if towing else 0.0)
+    if TempleLayout.indoors(Vector2(pos.x,pos.z)) and pos.y < TempleLayout.FLOOR_TOP+TempleLayout.TUNNEL_HEIGHT:
+        # Under the stone vault the camera stays below the ceiling and close behind.
+        back = minf(back,6.2 + (3.6 if towing else 0.0))
+        up = minf(up,3.3)
+    var desired := pos - forward * back + Vector3.UP * up
     var target := pos + forward * (-0.9 if towing else 2.4) + Vector3.UP * 0.63
     var smoothing := 6.5
     if camera_mode == 2:

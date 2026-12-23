@@ -3,6 +3,7 @@ extends RefCounted
 const Drift = preload("res://drift_layout.gd")
 const TowYard = preload("res://trailer_layout.gd")
 const Hangar = preload("res://mountain_hangar_layout.gd")
+const Temple = preload("res://lost_temple_layout.gd")
 const TOWN := Vector2(-375,-91)
 const TRACK := Vector2(148,52)
 const FORD := Vector2(468,65)
@@ -23,7 +24,9 @@ const PLACES := [
  {"id":"garage_north","name":"Гараж Северный","map_name":"Гараж Северный","x":-369.0,"z":-116.5,"radius":13.0,"color":Color("#cce2cb"),"hint":"Остановись у выбранной машины и нажми U"},
  {"id":"garage_station","name":"Гараж Тихая","map_name":"Гараж Тихая","x":284.0,"z":618.5,"radius":13.0,"color":Color("#cce2cb"),"hint":"Серая, Экспедиция и Mint"},
  TowYard.POI,
- Hangar.POI
+ Hangar.POI,
+ Temple.TEMPLE_POI,
+ Temple.DIG_POI
 ]
 const LINKS := [
  [Vector2(7,7),Vector2(46,8),Vector2(91,21),Vector2(123,34),Vector2(136,52),Vector2(148,53),Vector2(173,61),Vector2(218,66),Vector2(263,80),Vector2(356,79)],
@@ -51,6 +54,8 @@ static func paths() -> Array[PackedVector2Array]:
     for line: Array in LINKS:
         out.append(PackedVector2Array(line))
     out.append(PackedVector2Array(TowYard.BRANCH))
+    out.append(PackedVector2Array(Temple.BRANCH))
+    out.append(PackedVector2Array(Temple.LOOP))
     return out
 
 static func route_distance(p: Vector2, include_tow_yard := true) -> float:
@@ -65,7 +70,8 @@ static func route_distance(p: Vector2, include_tow_yard := true) -> float:
             var d := b-a
             var t := clampf((p-a).dot(d)/d.length_squared(),0.0,1.0)
             dist = minf(dist,p.distance_to(a+d*t))
-    return minf(dist,TowYard.branch_distance(p)) if include_tow_yard else dist
+    # The tow yard and the temple came after the trees were scattered: the scatter asks without them.
+    return minf(dist,minf(TowYard.branch_distance(p),Temple.branch_distance(p))) if include_tow_yard else dist
 
 static func flood_axis(x: float) -> float:
     return FORD.y + 2.1*sin((x-FORD.x)*0.041)
@@ -107,7 +113,7 @@ static func shape_height(p: Vector2, height: float) -> float:
     if q.x<77.0 and q.y<91.0:
         var w := 1.0-maxf(smoothstep(38.0,77.0,q.x),smoothstep(48.0,91.0,q.y))
         height=lerpf(height,18.55,w)
-    return TowYard.height(p,Hangar.shape_height(p,height))
+    return Temple.shape_height(p,TowYard.height(p,Hangar.shape_height(p,height)))
 
 static func is_town_asphalt(p: Vector2) -> bool:
     var q := (p-TOWN).abs()
@@ -148,6 +154,7 @@ static func terrain_tint(p: Vector2, tint: Color) -> Color:
     if q.x<45.0 and q.y<53.0:
         var yard := 1.0-maxf(smoothstep(30.0,45.0,q.x),smoothstep(39.0,53.0,q.y))
         tint=tint.lerp(Color("#b5a080"),yard*0.68)
+    tint=Temple.tint(p,tint)
     var road := route_distance(p)
     var ink := Color("#a38c67")
     if is_town_asphalt(p): ink=Color("#545655")

@@ -97,7 +97,7 @@ func _game() -> void:
     var book := Logbook.new()
     book.places["ford"] = true
     var rows: Array = Page.place_rows(book,sites+[{"name":"Без записи"}])
-    check(rows.size()==13 and rows.map(func(row: Array) -> String: return row[0])==sites.map(func(site: Dictionary) -> String: return site["name"]),"13 places in the order of the world, only those with an id")
+    check(rows.size()==15 and rows.map(func(row: Array) -> String: return row[0])==sites.map(func(site: Dictionary) -> String: return site["name"]),"15 places in the order of the world, only those with an id")
     var found := rows.filter(func(row: Array) -> bool: return row[1])
     check(found.size()==1 and found[0][0]=="Каменный брод","only the ford is found")
 
@@ -164,7 +164,7 @@ func _game() -> void:
     game.discovery_cooldown = 0.0
     game._teleport(Vector3(240.0,game.course.sample(240.0,-198.0)+0.7,-198.0),PI)
     await ticks(40)
-    check(game.logbook.places.has("mud_wash") and game.message.visible and game.message.text.begins_with("Найдено 1 / 13: Грязевая яма и автомойка  ·  "),"the message starts with the count (%s)" % game.message.text)
+    check(game.logbook.places.has("mud_wash") and game.message.visible and game.message.text.begins_with("Найдено 1 / 15: Грязевая яма и автомойка  ·  "),"the message starts with the count (%s)" % game.message.text)
     var words: Rect2 = game.message.get_global_rect()
     if game.touch_ui:
         check(words.end.x<=794.0 and game.message.text_overrun_behavior==TextServer.OVERRUN_TRIM_ELLIPSIS,"the message ends left of the menu button (%.0f)" % words.end.x)

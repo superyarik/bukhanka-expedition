@@ -62,19 +62,19 @@ func _probe() -> void:
     check(game.logbook.path=="user://logbook-test.cfg","a test has its own logbook file (%s)" % game.logbook.path)
     await ticks(40)
     check(is_same(game.found_places,game.logbook.places),"the map and the logbook share one set of places")
-    check(game.found_places.is_empty() and game.map_discovery.text=="Места  0 / 13","a new player has no places")
+    check(game.found_places.is_empty() and game.map_discovery.text=="Места  0 / 15","a new player has no places")
 
     teleport(468.0,65.0)
     await ticks(40)
     check(game.logbook.places.has("ford"),"the ford is entered in the logbook")
-    check(game.message.text=="Найдено 1 / 13: Каменный брод  ·  Держись вех и включи пониженную","the message counts the places (%s)" % game.message.text)
+    check(game.message.text=="Найдено 1 / 15: Каменный брод  ·  Держись вех и включи пониженную","the message counts the places (%s)" % game.message.text)
     check(saved().places.has("ford"),"the ford is on disk at once")
 
     game.free()
     await ticks(2)
     start_game()
     check(game.found_places.has("ford"),"the ford survives a restart")
-    check(game.map_discovery.text=="Места  1 / 13","the map label shows the loaded places (%s)" % game.map_discovery.text)
+    check(game.map_discovery.text=="Места  1 / 15","the map label shows the loaded places (%s)" % game.map_discovery.text)
     check(is_same(game.free_map.discovered,game.logbook.places) and is_same(game.expanded_map.discovered,game.logbook.places),"both maps show the loaded places")
     await ticks(100)
 
@@ -181,11 +181,11 @@ func _probe() -> void:
     for site: Dictionary in game.course.exploration_places():
         if site["id"]!="cardboard":
             game.logbook.mark_place(site["id"])
-    check(game.found_places.size()==12,"twelve places are known")
+    check(game.found_places.size()==14,"fourteen places are known")
     teleport(218.0,-69.0)
     await ticks(40)
-    check(game.message.text=="Все 13 мест найдены!","the last place is celebrated (%s)" % game.message.text)
-    check(game.map_discovery.text=="Места  13 / 13" and saved().places.size()==13,"all places are on the map and on disk")
+    check(game.message.text=="Все 15 мест найдены!","the last place is celebrated (%s)" % game.message.text)
+    check(game.map_discovery.text=="Места  15 / 15" and saved().places.size()==15,"all places are on the map and on disk")
 
     # The warnings of the logbook printed here are expected.
     game.logbook.path = "user://no-such-dir/logbook.cfg"
