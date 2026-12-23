@@ -11,6 +11,8 @@ var installed := {}
 var paint_passes: Array[StandardMaterial3D] = []
 var dripping := false
 var last_grime := -1.0
+var skin: Node3D
+var skin_rest := Transform3D.IDENTITY
 
 func setup(car: Vehicle, body: Node3D, door: Node3D) -> void:
     van = car
@@ -19,6 +21,15 @@ func setup(car: Vehicle, body: Node3D, door: Node3D) -> void:
     _install_tree(door,Paint)
     for wheel: Wheel in car.wheel_array:
         _install_tree(wheel,Tires)
+    follow(body)
+
+## The mud pattern is drawn in the frame of this body skin. In flight the skin banks and pitches
+## while the physics body stays level, so the pattern must turn with the skin, not with the body.
+## Call it on the ground, when the skin is in its rest pose.
+func follow(body: Node3D) -> void:
+    skin = body
+    if is_instance_valid(skin) and is_instance_valid(van):
+        skin_rest = van.global_transform.affine_inverse()*skin.global_transform
     sync()
 
 func add_gear(root: Node3D) -> void:
@@ -78,4 +89,7 @@ func sync() -> void:
         coat.set_shader_parameter("grime",level)
         last_grime=level
     if level>0.0 and is_instance_valid(van):
-        coat.set_shader_parameter("van_from_world",van.get_global_transform_interpolated().affine_inverse())
+        var frame := van.get_global_transform_interpolated()
+        if is_instance_valid(skin):
+            frame = skin.get_global_transform_interpolated()*skin_rest.affine_inverse()
+        coat.set_shader_parameter("van_from_world",frame.affine_inverse())
