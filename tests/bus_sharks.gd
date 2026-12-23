@@ -208,17 +208,30 @@ func _boarding() -> void:
     run(0.05+DT)
     check(not pool.moving() and pool.seated().keys()==[0,1,2],"and are done after 2.0 s")
     check(on_seat(0)!=null and on_seat(1)!=null and on_seat(2)!=null,"each is at its own seat")
+    for i in 3:
+        var turn: Quaternion = on_seat(i).basis.get_rotation_quaternion()
+        check(turn.angle_to(Quaternion.from_euler(Routes.SEAT_TURNS[i]))<0.02,"seat %d: the shark has the turn of the seat" % i)
+        check(is_equal_approx(on_seat(i).scale.x,minf(0.60+0.05*i,Routes.SEAT_SIZES[i])),"seat %d: and its size" % i)
+    var nose := -on_seat(2).basis.x.normalized()
+    check(nose.y>0.7 and nose.z<-0.25,"the front one sits upright and looks forward")
     pool.clear_riders()
     pool.show_queue(queue(1),spots(),STOP.yaw)
     pool.board(0,2)
     var front: Node3D = in_state(Sharks.State.BOARDING)[0]
     var over := 0.0
-    for i in roundi(1.05/DT):
+    var snap := 0.0 # the largest turn in one frame
+    var before := front.global_basis.get_rotation_quaternion()
+    for i in roundi(1.1/DT)+1:
         pool.step(DT,van)
+        var now := front.global_basis.get_rotation_quaternion()
+        if body.to_local(front.global_position).z<-1.05: # the last leg and the first frame on the seat
+            snap = maxf(snap,now.angle_to(before))
+        before = now
         var at := body.to_local(front.global_position)
         if absf(at.z+1.05)<0.08:
             over = maxf(over,at.y)
     check(over>1.4,"the way to the front seat goes over its back (%.2f m)" % over)
+    check(on_seat(2)==front and snap<0.25,"it ends in the pose of the seat without a snap (%.2f rad a frame)" % snap)
     fresh()
     for i in 3:
         pool.board(i,i)
@@ -311,7 +324,7 @@ func _finish() -> void:
         pool.finish()
         var ok: bool = not pool.moving() and pool.seated().keys()==[0,1,2] and pool.visible_count()==5
         for i in 3:
-            ok = ok and on_seat(i)!=null and on_seat(i).transform.is_equal_approx(Transform3D(Basis(Vector3.UP,-PI*0.5).scaled(Vector3.ONE*on_seat(i).record.size),on_seat(i).position))
+            ok = ok and on_seat(i)!=null and on_seat(i).transform.is_equal_approx(Transform3D(Basis.from_euler(Routes.SEAT_TURNS[i]).scaled(Vector3.ONE*minf(on_seat(i).record.size,Routes.SEAT_SIZES[i])),on_seat(i).position))
         for shark: Node3D in in_state(Sharks.State.WAITING):
             ok = ok and shark.get_parent()==pool
         for shark: Node3D in in_state(Sharks.State.FREE):

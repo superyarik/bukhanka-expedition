@@ -65,7 +65,6 @@ const INSIDE := Vector3(0.47,0.95,0.30)
 const OVER_BACK := Vector3(0.48,1.47,-1.05) # to the front seat only: over its back, not through it
 const WALK_HOP := 0.13
 const WALK_ROLL := 0.09
-const SEAT_ROTATION := Vector3(0.0,-PI*0.5,0.0)
 const RIDE_SWAY := 0.013
 const LEAN := 0.10 # rad for 1 rad/s
 const LEAN_MAX := 0.18
@@ -89,6 +88,7 @@ class Shark extends Node3D:
     var clock := 0.0 # s in this state; negative is a delay
     var walk_from := Vector3.ZERO # the outer end of the walk
     var walk_yaw := 0.0
+    var lean := 0.0 # in a turn, on the seat
 
     func enter(next: State, delay := 0.0) -> void:
         state = next
@@ -286,9 +286,8 @@ func _release(shark: Shark) -> void:
 func _sit(shark: Shark) -> void:
     if shark.get_parent()!=_body:
         shark.reparent(_body,false)
-    shark.position = Routes.SEATS[shark.seat]
-    shark.rotation = SEAT_ROTATION
-    shark.scale = Vector3.ONE*shark.record.size
+    shark.transform = Transform3D(Basis.from_euler(Routes.SEAT_TURNS[shark.seat]).scaled(Vector3.ONE*_seat_size(shark)),Routes.SEATS[shark.seat])
+    shark.lean = 0.0
     shark.place = -1
     shark.alert = false
     shark.enter(State.SEATED)
@@ -321,6 +320,9 @@ func _look_out(shark: Shark, dt: float, car: Node3D) -> void:
 static func _facing(way: Vector3) -> float:
     return atan2(way.z,-way.x)
 
+static func _seat_size(shark: Shark) -> float:
+    return minf(shark.record.size,Routes.SEAT_SIZES[shark.seat])
+
 ## `t` is 0 at the spot and 1 at the seat. The van may still settle on its springs, so the points follow it.
 func _walk(shark: Shark, t: float, dt: float) -> void:
     var points: Array[Vector3] = [shark.walk_from,_body.to_global(DOORSTEP),_body.to_global(DOORWAY),
@@ -336,12 +338,16 @@ func _walk(shark: Shark, t: float, dt: float) -> void:
         way = -way
     shark.walk_yaw = lerp_angle(shark.walk_yaw,_facing(way),1.0-exp(-20.0*dt))
     var upright := Basis(Vector3.UP,shark.walk_yaw)*Basis(Vector3.BACK,WALK_ROLL*sin(t*TAU*3.0)*sin(t*PI))
-    var sitting := _body.global_basis.orthonormalized()*Basis.from_euler(SEAT_ROTATION)
-    var pose := upright.slerp(sitting,smoothstep(0.75,1.0,t))
-    shark.global_transform = Transform3D(pose.scaled(Vector3.ONE*shark.record.size),points[leg].lerp(points[leg+1],along-leg)+Vector3.UP*hop)
+    var sitting := _body.global_basis.orthonormalized()*Basis.from_euler(Routes.SEAT_TURNS[shark.seat])
+    var settled := smoothstep(points.size()-2.0,points.size()-1.0,along) # over the last leg
+    var pose := upright.slerp(sitting,settled)
+    var size := lerpf(shark.record.size,_seat_size(shark),settled)
+    shark.global_transform = Transform3D(pose.scaled(Vector3.ONE*size),points[leg].lerp(points[leg+1],along-leg)+Vector3.UP*hop)
 
 func _ride(shark: Shark, dt: float, car: Node3D) -> void:
     var up := RIDE_SWAY*sin((_time+shark.phase)*3.4)+BUMP_HEIGHT*sin(PI*_bump/BUMP_TIME)
-    shark.position = Routes.SEATS[shark.seat]+Vector3.UP*up
     var turn := (car as RigidBody3D).angular_velocity.y if car is RigidBody3D else 0.0
-    shark.rotation.z = lerpf(shark.rotation.z,clampf(turn*LEAN,-LEAN_MAX,LEAN_MAX),minf(1.0,dt*7.0))
+    # To the outer side of the turn, about the length of the van: a nod would push the front one into its seat.
+    shark.lean = lerpf(shark.lean,clampf(-turn*LEAN,-LEAN_MAX,LEAN_MAX),minf(1.0,dt*7.0))
+    var pose := Basis(Vector3.BACK,shark.lean)*Basis.from_euler(Routes.SEAT_TURNS[shark.seat])
+    shark.transform = Transform3D(pose.scaled(Vector3.ONE*_seat_size(shark)),Routes.SEATS[shark.seat]+Vector3.UP*up)

@@ -72,6 +72,7 @@ func _stops() -> void:
     check(Routes.routes_of("opushka")==[1,2],"opushka is shared by the routes 1 and 2")
     check(Routes.routes_of("nowhere").is_empty(),"an unknown stop is on no route")
     check(Routes.SEATS.size()==3,"three seats")
+    check(Routes.SEAT_TURNS.size()==Routes.SEATS.size() and Routes.SEAT_SIZES.size()==Routes.SEATS.size(),"each seat has its turn and its size")
 
 func _colours() -> void:
     check(Routes.PALETTE.size()==8,"eight colours")

@@ -12,10 +12,15 @@ const CURB := 6.0 # m from `park` to the sign
 const QUEUE_STEP := 0.9 # m between the sharks of a queue
 ## Centres of the sharks in the frame of the body, in the order the seats fill.
 const SEATS: Array[Vector3] = [
-    Vector3(0.48,1.00,1.19), # the bench, right end: SharkTaxi.SEAT
-    Vector3(-0.48,1.00,1.19), # the bench, left end
-    Vector3(0.48,1.02,-1.20) # the front passenger seat
+    Vector3(0.55,1.00,1.19), # the bench, right end: farther out than SharkTaxi.SEAT, off the face of the cabin plush
+    Vector3(-0.55,1.00,1.19), # the bench, left end
+    Vector3(0.48,1.21,-1.35) # the front passenger seat
 ]
+## Rotations there, in the frame of the body (the nose of the model is -X). On the bench a shark lies and looks
+## forward. In front it sits: nose 72° up, the back against the seat, the tail on the cushion.
+const SEAT_TURNS: Array[Vector3] = [Vector3(0.0,-PI*0.5,0.0),Vector3(0.0,-PI*0.5,0.0),Vector3(0.0,-PI*0.5,-PI*0.4)]
+## The largest scale of a shark on the seat. Between the front seat and the dashboard there is room for 0.55.
+const SEAT_SIZES: Array[float] = [1.0,1.0,0.55]
 const PALETTE: Array[Color] = [
     Color("#f2c94c"),Color("#eb5757"),Color("#6fcf97"),Color("#56ccf2"),
     Color("#bb6bd9"),Color("#f2994a"),Color("#f4f1de"),Color("#2d9cdb")
