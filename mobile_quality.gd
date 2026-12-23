@@ -18,7 +18,12 @@ const SMALL_PROP := 3.0          # metres: props below this cast no shadow
 const HUGE := 60.0               # terrain strips, MultiMesh sectors, water keep drawing at any range
 
 static func wanted() -> bool:
-    return OS.has_feature("mobile") or "--mobile-quality" in OS.get_cmdline_user_args()
+    return handheld() or "--mobile-quality" in OS.get_cmdline_user_args()
+
+# A phone or a tablet. Its browser counts too: the web build has no "mobile" feature,
+# so there the touch screen tells (an iPad's browser calls itself a desktop one)
+static func handheld() -> bool:
+    return OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available())
 
 static func apply(game: Node3D) -> int:
     var viewport := game.get_viewport()

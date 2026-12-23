@@ -13,6 +13,10 @@
 | `Bukhanka-Expedition-X.Y.Z-Android-arm64.apk` | Android, 64-битные телефоны (ARM64) |
 | `Bukhanka-Expedition-X.Y.Z-Godot.zip` | Mac и Windows через запускатель, Linux и разработка в Godot 4.8 |
 
+### В браузере
+
+Открой [superyarik.github.io/bukhanka-expedition](https://superyarik.github.io/bukhanka-expedition/): ставить ничего не нужно, первая загрузка — около 30 МБ. На телефоне и планшете появляются экранные педали и кнопки, как в Android-версии, подходит и iPhone. Бортжурнал хранится в браузере и пропадёт, если очистить данные сайта. Сборки из релиза идут быстрее.
+
 ### Android
 
 Скачай APK и установи. Обновления ставятся поверх предыдущей версии, сохранения при этом остаются.

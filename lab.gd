@@ -231,10 +231,19 @@ var road_sound: AudioStreamPlayer
 var signal_sound: AudioStreamPlayer
 var audio_on := true
 var touch_ui := false
+const HUD_SYMBOLS := preload("res://art/fonts/hud_symbols.ttf")
 var flight_far := 560.0 # camera far plane in flight; MobileQuality lowers it on phones
 
+# The engine's font has no arrows, «☰», «✓» or «✕». A PC and a phone take them from a
+# system font; a browser has none, so the web build carries eight glyphs of its own
+func _add_symbols() -> void:
+    var font := ThemeDB.fallback_font
+    if OS.has_feature("web") and font!=null and not font.fallbacks.has(HUD_SYMBOLS):
+        font.fallbacks = font.fallbacks+[HUD_SYMBOLS]
+
 func _ready() -> void:
-    touch_ui = OS.has_feature("mobile") or "--touch" in OS.get_cmdline_user_args()
+    _add_symbols()
+    touch_ui = MobileQuality.handheld() or "--touch" in OS.get_cmdline_user_args()
     _setup_actions()
     if touch_ui:
         tilt.load_setting()
