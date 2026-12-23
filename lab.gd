@@ -152,6 +152,9 @@ const TOUCH_FILL_PRESSED := 0.8
 const TOUCH_LABEL_REST := 0.5
 ## No gravity reading (no sensor, or it is not running): tilt stays neutral until one arrives.
 const TILT_NO_SENSOR := "Датчик наклона недоступен"
+## A browser may have no tilt sensor or keep it from the page (Godot's web build reads none at all):
+## there the НАКЛОН button waits for the first reading. A phone app shows it at once and names a missing sensor.
+var tilt_answers := not OS.has_feature("web")
 const HINT_FONT := 15
 const HINT_WIDTH := 361.0 # of the hint line, up to the speed panel
 const BUS_HINT_WIDTH := 321.0 # the same for the bus: inside the panel of the hint
@@ -1472,7 +1475,9 @@ func _process(dt: float) -> void:
         var panel_open := full_map or (is_instance_valid(finish_panel) and finish_panel.visible)
         light_button.visible = touch_menu_open and not panel_open
         fog_button.visible = touch_menu_open and not panel_open
-        tilt_button.visible = touch_menu_open and not panel_open
+        if not tilt_answers and (tilt.gravity_source.call() as Vector3).length() >= 1.0:
+            tilt_answers = true
+        tilt_button.visible = touch_menu_open and not panel_open and tilt_answers
         assist_button.visible = touch_menu_open and not panel_open and not flight.active
         for menu_button in touch_menu_plain:
             menu_button.visible = touch_menu_open

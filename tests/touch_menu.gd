@@ -158,4 +158,15 @@ func _probe() -> void:
         check(b!=null,"situational button exists")
     var all := MAIN+["touch_menu"]+MENU+["garage_swap","trailer_hitch","gear_up","gear_down"]
     disjoint(all,"garage, trailer and manual gearbox buttons overlap nothing (menu open)")
+    # a browser gives no tilt reading: the tilt button waits for the first one
+    game.tilt_answers = false
+    game.tilt.gravity_source = func() -> Vector3: return Vector3.ZERO
+    await ticks(3)
+    check(not shown("toggle_tilt"),"no tilt reading yet: the tilt button stays hidden")
+    game.tilt.gravity_source = func() -> Vector3: return Vector3(0,-9.8,0)
+    await ticks(3)
+    check(shown("toggle_tilt"),"the first tilt reading brings the tilt button back")
+    game.tilt.gravity_source = func() -> Vector3: return Vector3.ZERO
+    await ticks(3)
+    check(shown("toggle_tilt"),"a sensor that has answered once keeps its button")
     quit(int(fails!=0))
