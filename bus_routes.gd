@@ -17,7 +17,8 @@ extends RefCounted
 ## pedals, every stop served, one line along the road for all manners. The accelerations of five drives of each manner
 ## (small changes of speed, bends and look-ahead) were recorded, and profiles that differ in all four numbers were
 ## replayed over them. The goals: three stars for the calm manner, two for the ordinary one, one for the rough one.
-## The loss of a lap in %, least…greatest of the five drives:
+## The loss of a lap in %, least…greatest of the five drives; the ordinary lap of tests/bus_bench.gd took 22.0, a little
+## less than any of the five:
 ##   a0 / gain / a0_flat / gain_flat   calm        ordinary    rough
 ##   6.0 / 3 / 4.0 / 4, chosen          3.1…4.9    23.0…28.3   32.5…40.7
 ##   6.0 / 3 / 3.5 / 2                  2.9…4.9    21.7…26.7   32.9…40.3   but braking at 4 m/s² has to be free
@@ -25,7 +26,8 @@ extends RefCounted
 ##   5.5 / 6 / 5.5 / 12                 1.3…6.3    28.8…41.7   42.5…54.6
 ##   5.5 / 6 / 4.5 / 9                  4.3…9.2    39.6…49.9   54.3…69.0
 ##   5.0 / 6 / 4.5 / 4                  2.2…8.4    32.8…44.0   46.0…59.8
-##   3.0 / 6 / 4.5 / 4, the design     10.9…33.6   86.5…95.2   all of it
+## The design began with 3.0 / 6 / 4.5 / 4. On an earlier line, which left the road at the trough, that took 6.4…18.0 from
+## the calm manner, 67…77 from the ordinary and 69…81 from the rough one.
 ## Calm: up to 30 km/h, half the throttle to pull away, 16 km/h over the trough. Ordinary: up to 45 km/h, firm braking.
 ## Rough: full throttle, the brake to the floor. 30 s of standing and the lock at a stop take nothing.
 ## Where it is lost: the trough of the road at (-48, -243), the crest at (-98, 10), the ring road round (-265, -155), and
