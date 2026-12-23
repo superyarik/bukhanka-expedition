@@ -47,7 +47,9 @@ func _run() -> void:
     Input.action_release("Steer Left")
     lab.reset_vehicle()
     await ticks(100)
-    check(car.global_position.distance_to(begin) < 0.6, "reset returns to stage spawn")
+    # The free ride begins on the ramp beside the road; a reset goes to the stage start on the road.
+    var stage_start: Vector3 = lab.course.point_at(0.0)
+    check(Vector2(car.global_position.x-stage_start.x,car.global_position.z-stage_start.z).length() < 0.6 and absf(car.global_position.y-stage_start.y) < 1.0, "reset returns to stage spawn")
     var touch_buttons := 0
     for node in root.find_children("*", "TouchScreenButton", true, false):
         touch_buttons += 1

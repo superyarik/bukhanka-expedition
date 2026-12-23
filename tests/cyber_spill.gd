@@ -26,6 +26,8 @@ func _probe() -> void:
     var game = load("res://lab.tscn").instantiate()
     root.add_child(game)
     current_scene = game
+    # Fly from the road start: the ground there is level enough to land after the short flight.
+    game.reset_vehicle()
     var flight = game.flight
     var sources: Array[Node] = flight.fx.find_children("EngineSpill*", "SpotLight3D", true, false)
     check(sources.size() == 4, "four actual SpotLight3D sources mounted at the hover pods")

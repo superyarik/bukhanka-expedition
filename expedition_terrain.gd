@@ -11,6 +11,8 @@ const MudWash = preload("res://mud_wash.gd")
 const WashLayout = preload("res://mud_wash_layout.gd")
 const ClayClimb = preload("res://clay_climb.gd")
 const CardboardTown = preload("res://cardboard_town.gd")
+const StartRampLayout = preload("res://start_ramp_layout.gd")
+const StartRamp = preload("res://start_ramp.gd")
 ## Continuous driving course. Coordinates are local to an origin-aligned course.
 ## Ground includes matching visual and wheel-ray geometry; water is a visual ford.
 const STAGES := [
@@ -159,7 +161,7 @@ static func _sample_inner(x: float,z: float) -> float:
 static func grass_coverage(x: float,z: float) -> float:
     # Same shoulder, water edge, road and seam blend as the rendered palette.
     var point := Vector2(x,z)
-    if DriftLayout.PAD.has_point(point) or HangarLayout.footprint(point) or TowYardLayout.on_apron(point): return 0.0
+    if DriftLayout.PAD.has_point(point) or HangarLayout.footprint(point) or TowYardLayout.on_apron(point) or StartRampLayout.footprint(point): return 0.0
     if Layout.feature_mask(point)>0.0 and (point.distance_to(Layout.QUARRY)<95.0 or absf(z-Layout.FORD.y)<19.0 and absf(x-Layout.FORD.x)<80.0):
         return 0.0
     var path_mask := smoothstep(4.0,10.0,Layout.route_distance(point))
@@ -241,6 +243,10 @@ func _ready() -> void:
     wash.name = "MudWash"
     add_child(wash)
     wash.build(self)
+    var start_ramp := StartRamp.new()
+    start_ramp.name = "StartRamp"
+    add_child(start_ramp)
+    start_ramp.build(self)
     var drift_pad := DriftPad.new()
     drift_pad.name = "DriftPad"
     add_child(drift_pad)
@@ -371,7 +377,9 @@ func _scenery() -> void:
         var p := Vector3(x,sample(x,z),z)
         var s: float = _rng.randf_range(0.30,1.16)
         var col: Color=Color("#87837a").lerp(Color("#514d47"),_rng.randf())
-        _put("stone",p+Vector3.UP*s*0.12,Vector3(s,s*0.5,s*0.72),col,_rng.randf()*TAU)
+        var turn: float = _rng.randf()*TAU # drawn even for a skipped stone: the rest of the scatter stays where it was
+        if StartRampLayout.keep_clear(Vector2(x,z)): continue
+        _put("stone",p+Vector3.UP*s*0.12,Vector3(s,s*0.5,s*0.72),col,turn)
     for i: int in range(320):
         var z: float = _rng.randf_range(-26.0,412.0)
         var off: float = _rng.randf_range(3.4,17.0)* (1.0 if i%2==0 else -1.0)
@@ -379,7 +387,10 @@ func _scenery() -> void:
         if absf(z-_stream_z(x))<5.4: continue
         var p := Vector3(x,sample(x,z),z)
         var s: float = _rng.randf_range(0.3,0.76)
-        _put("stone",p+Vector3.UP*s*0.24,Vector3(s,s*0.95,s),Color("#77794b").lerp(Color("#a5a263"),_rng.randf()),_rng.randf()*TAU)
+        var moss: Color = Color("#77794b").lerp(Color("#a5a263"),_rng.randf())
+        var spin: float = _rng.randf()*TAU
+        if StartRampLayout.keep_clear(Vector2(x,z)): continue
+        _put("stone",p+Vector3.UP*s*0.24,Vector3(s,s*0.95,s),moss,spin)
 
     for i: int in range(13):
         var z: float = -4.0 + 2.0*i

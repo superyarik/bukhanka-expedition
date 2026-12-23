@@ -690,9 +690,10 @@ func _open_world() -> void:
     stage = 0
     run.reset()
     set_mode(DrivingAssist.START_MODES[assist.level],false)
-    reset_vehicle()
+    # The free ride starts on the concrete ramp beside the road; a timed run starts on the road.
+    _teleport(course.get_node("StartRamp").spawn + Vector3.UP*0.63, PI)
     last_safe = car.position
-    last_safe_yaw = course.yaw_at(0.0)
+    last_safe_yaw = PI
     safe_timer = 0.0
     finish_panel.hide()
     _sync_gates()
