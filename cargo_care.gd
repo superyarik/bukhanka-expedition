@@ -18,6 +18,11 @@ const TIPPED_UP := 0.5 # `up.y` below this is lying on the side
 const TIPPED_RATE := 25.0 # % per second
 const RESCUE := 15.0 # price of a recovery
 
+# The sensitivity, by default that of a cargo; the bus sets its own.
+var a0 := A0
+var gain := GAIN
+var a0_flat := A0_FLAT
+var gain_flat := GAIN_FLAT
 var integrity := 100.0
 var _velocity := Vector3.ZERO
 var _accel := Vector3.ZERO # smoothed
@@ -47,7 +52,7 @@ func step(dt: float, velocity: Vector3, up: Vector3) -> void:
         return
     _accel = _accel.lerp(change/dt,1.0-exp(-dt/TAU))
     var flat := Vector2(_accel.x,_accel.z).length()
-    var loss := (GAIN*maxf(0.0,absf(_accel.y)-A0)+GAIN_FLAT*maxf(0.0,flat-A0_FLAT))*dt
+    var loss := (gain*maxf(0.0,absf(_accel.y)-a0)+gain_flat*maxf(0.0,flat-a0_flat))*dt
     if up.y<TIPPED_UP:
         loss += TIPPED_RATE*dt
     penalize(loss)

@@ -27,6 +27,7 @@ const LogbookPage = preload("res://logbook_page.gd")
 const SiteTrials = preload("res://site_trials.gd")
 const Hauls = preload("res://hauls.gd")
 const NoticeQueue = preload("res://notice_queue.gd")
+const SharkBus = preload("res://shark_bus.gd")
 const SHARK_PATH := "res://art/plush_shark.glb"
 const BODY_PATH := "res://art/bukhanka_body.glb"
 const WHEEL_PATH := "res://art/bukhanka_wheel.glb"
@@ -181,7 +182,8 @@ var journal: Control
 var trials: SiteTrials
 var hauls: Hauls
 var haul_label: Label
-var notices := NoticeQueue.new() # messages of the trials and hauls that wait for their turn
+var bus: SharkBus
+var notices := NoticeQueue.new() # messages of the trials, the hauls and the bus that wait for their turn
 var free_map: Control
 var expanded_map: Control
 var last_safe := Vector3.ZERO
@@ -350,6 +352,10 @@ func _ready() -> void:
     hauls.name = "Hauls"
     add_child(hauls)
     hauls.setup(course,car,trailer_rig,logbook,notices,touch_ui)
+    bus = SharkBus.new()
+    bus.name = "SharkBus"
+    add_child(bus)
+    bus.setup(course,car,body_art,taxi.hinge,logbook,notices,touch_ui)
     _open_world()
     if MobileQuality.wanted():
         # Deferred so props that modules add with call_deferred are covered too.
@@ -599,6 +605,8 @@ func _teleport(pos: Vector3, yaw: float, snap_camera := true) -> void:
         trailer_rig.refresh_hitch()
     if is_instance_valid(trials):
         trials.cancel()
+    if is_instance_valid(bus):
+        bus.teleported()
     car.transform = Transform3D(Basis(Vector3.UP,yaw),pos)
     PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,car.transform)
     car.linear_velocity = Vector3.ZERO
@@ -686,6 +694,7 @@ func _train(section: int) -> void:
 
 func _recover() -> void:
     hauls.rescued()
+    bus.rescued()
     if free_mode:
         _teleport(last_safe,last_safe_yaw)
         _notify("Возврат к ближайшему безопасному месту")
@@ -734,6 +743,7 @@ func _physics_process(dt: float) -> void:
     if Input.is_action_just_pressed("new_run"):
         if free_mode:
             hauls.rescued() # the restart takes the vehicle away from a trailer too
+            bus.rescued()
             _open_world()
         else:
             _new_run()
@@ -758,17 +768,24 @@ func _physics_process(dt: float) -> void:
     if Input.is_action_just_pressed("garage_swap"):
         _garage_swap()
     if Input.is_action_just_pressed("toggle_taxi"):
-        if not free_mode or flight.active or car.eight_by_eight_variant>=0:
+        if bus.locked():
+            _notify("Подожди, пока закроется дверь")
+        elif bus.active():
+            bus.leave()
+        elif not free_mode or flight.active or car.eight_by_eight_variant>=0:
             _notify("Такси доступно в обычной Буханке на земле")
         elif taxi.locked():
             _notify("Подожди, пока акула закончит посадку")
         else:
             taxi.set_enabled(not taxi.enabled)
     taxi.step(dt,free_mode and not flight.active)
+    bus.step(dt,free_mode and not flight.active and car.eight_by_eight_variant<0 and not taxi.enabled,trailer_rig.attached!=null)
     if Input.is_action_just_pressed("trailer_hitch") and free_mode and not flight.active and not full_map:
-        _notify(trailer_rig.toggle())
+        _notify("С пассажирами прицеп не цепляют" if bus.active() else trailer_rig.toggle())
     if Input.is_action_just_pressed("toggle_flight"):
-        if trailer_rig.attached != null:
+        if bus.active():
+            _notify("Сойди с маршрута, чтобы взлететь  ·  "+("☰ → СОЙТИ" if touch_ui else "T"))
+        elif trailer_rig.attached != null:
             _notify("Перед взлётом отцепи прицеп")
         elif taxi.enabled:
             _notify("Выключи такси, чтобы взлететь")
@@ -873,7 +890,7 @@ func _physics_process(dt: float) -> void:
     if not free_mode and not practice and run.state == Run.State.READY and (car.throttle_input < 0.05 or car.current_gear == 0) and not reverse:
         car.brake_input = 1.0
     car.handbrake_input = Input.get_action_strength("Handbrake")
-    if taxi.locked():
+    if taxi.locked() or bus.locked():
         car.throttle_input = 0.0
         car.brake_input = 1.0
     if car.eight_by_eight_variant<0:
@@ -1049,6 +1066,9 @@ func _set_eight_variant(variant: int) -> void:
 func _garage_swap() -> void:
     if not free_mode or flight.active:
         return
+    if bus.active():
+        _notify("Сначала закончи круг или сойди с маршрута")
+        return
     if trailer_rig.attached != null:
         _notify("Перед сменой машины отцепи прицеп")
         return
@@ -1166,9 +1186,9 @@ func _journal_sections() -> Array:
 func _refresh_journal(sections: Array) -> void:
     journal.refresh(logbook,course.exploration_places(),sections)
 
-## Optional trials at the sites: free roam only, never with a passenger. Hauls: free roam only.
+## Optional trials at the sites: free roam only, never with a passenger or during a lap of the bus. Hauls: free roam only.
 func _step_jobs(dt: float) -> void:
-    var eligible := free_mode and not taxi.locked() and not is_instance_valid(taxi.passenger)
+    var eligible := free_mode and not taxi.locked() and not is_instance_valid(taxi.passenger) and not bus.active()
     trials.step(dt,mode,eligible,flight.active)
     hauls.step(dt,free_mode,flight.active)
     if not free_mode:
@@ -1176,9 +1196,10 @@ func _step_jobs(dt: float) -> void:
     var words := notices.step(dt)
     if not words.is_empty():
         _notify(words)
-    if trials.improved or hauls.improved:
+    if trials.improved or hauls.improved or bus.improved:
         trials.improved = false
         hauls.improved = false
+        bus.improved = false
         journal.sections = _journal_sections()
         _play_signal("gate")
 
@@ -1380,7 +1401,7 @@ func _process(dt: float) -> void:
     if eight_ground:
         camera_help.text = "H — взлёт   ·   A/D — поворот бортами   ·   K — карта   ·   U — пересесть в ангаре   ·   Q — свет · O — ПТФ"
     elif not touch_ui and free_mode and not flight.active:
-        camera_help.text += "   ·   T — такси"
+        camera_help.text += "   ·   T — сойти с маршрута" if bus.active() else "   ·   T — такси"
     if _inside_camera():
         camera_help.text = ("Свайп — оглядеться  ·  ☰ → ВИД — сменить ракурс" if touch_ui else
                             "Тяни мышью — оглядеться  ·  C — сменить ракурс  ·  V — вид сзади")
@@ -1437,7 +1458,7 @@ func _process(dt: float) -> void:
         info.text = "ВЫСОТА  %d м" % roundi(flight.altitude())
     if touch_ui:
         taxi_button.visible = touch_menu_open and free_mode and not flight.active and car.eight_by_eight_variant<0
-        taxi_button_label.text = "ТАКСИ ✓" if taxi.enabled else "ТАКСИ"
+        taxi_button_label.text = "СОЙТИ" if bus.active() else ("ТАКСИ ✓" if taxi.enabled else "ТАКСИ")
         flight_button.visible = free_mode and not taxi.enabled and (touch_menu_open or flight.active)
         flight_button_label.text = ("АВТО" if flight.engine_cut or flight.drop_flare else ("ОТМЕНА" if flight.landing else "СЕСТЬ")) if flight.active else "ПОЛЁТ"
         var can_maneuver := flight.active and not flight.engine_cut and not flight.drop_flare
@@ -1447,9 +1468,10 @@ func _process(dt: float) -> void:
     var stage_hint := stage_name
     if not practice and not run.is_finished():
         stage_hint = "Створ пропущен  ·  вернись" if z > target + 1.5 else stage_name + ("   ·   створ в %d м" % maxi(0,roundi(target-z)))
-    hint.text = (taxi.hud() if taxi.enabled else _nearest_place()) if free_mode else stage_hint
-    var hangar_target := mountain_fleet.candidate(car.global_position) if free_mode and not flight.active else -1
-    var garage_target := garage.candidate(car.global_position) if free_mode and not flight.active and car.eight_by_eight_variant<0 else -1
+    var bus_hint := bus.hud() if free_mode and not taxi.enabled else ""
+    hint.text = (taxi.hud() if taxi.enabled else (_nearest_place() if bus_hint.is_empty() else bus_hint)) if free_mode else stage_hint
+    var hangar_target := mountain_fleet.candidate(car.global_position) if free_mode and not flight.active and not bus.active() else -1
+    var garage_target := garage.candidate(car.global_position) if free_mode and not flight.active and not bus.active() and car.eight_by_eight_variant<0 else -1
     if hangar_target>=0 and not is_instance_valid(taxi.passenger):
         var target_name := mountain_fleet.target_name(hangar_target)
         hint.text = ("АНГАР · Остановись напротив: " if car.linear_velocity.length()>YAW_LIMIT else
@@ -1466,12 +1488,14 @@ func _process(dt: float) -> void:
     trailer_rig.tow_bar.visible = not flight.active
     var tow_status := trailer_rig.status(touch_ui) if can_tow else ""
     var hint_font := HINT_FONT
-    if not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
+    var long_hint := bus_hint if hint.text==bus_hint else ""
+    if bus_hint.is_empty() and not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
         var bay_hint := trials.bay_hint()
         hint.text = tow_status if bay_hint.is_empty() else bay_hint
-        # The long bay hints get a smaller font.
-        while not bay_hint.is_empty() and hint_font>10 and hint.get_theme_font("font").get_string_size(bay_hint,HORIZONTAL_ALIGNMENT_LEFT,-1,hint_font).x>HINT_WIDTH:
-            hint_font -= 1
+        long_hint = bay_hint
+    # The long hints of the bay and of the bus get a smaller font.
+    while not long_hint.is_empty() and hint_font>10 and hint.get_theme_font("font").get_string_size(long_hint,HORIZONTAL_ALIGNMENT_LEFT,-1,hint_font).x>HINT_WIDTH:
+        hint_font -= 1
     if hint.get_theme_font_size("font_size")!=hint_font:
         hint.add_theme_font_size_override("font_size",hint_font)
     var trial_hint := trials.hud()
@@ -1481,9 +1505,13 @@ func _process(dt: float) -> void:
         trailer_button.visible = can_tow and not full_map and not tow_status.is_empty()
         trailer_label.text = "ОТЦЕПИТЬ" if trailer_rig.attached != null else "СЦЕПКА"
     haul_label.text = hauls.hud()
+    if haul_label.text.is_empty():
+        haul_label.text = bus.status()
     haul_label.visible = not haul_label.text.is_empty() and not full_map
     free_map.set_haul(hauls.target())
     expanded_map.set_haul(hauls.target())
+    free_map.set_bus_target(bus.target())
+    expanded_map.set_bus_target(bus.target())
     if free_mode:
         free_map.trailers = trailer_rig.trailers
         expanded_map.trailers = trailer_rig.trailers

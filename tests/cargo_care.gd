@@ -19,6 +19,7 @@ func _initialize() -> void:
     _tipping()
     _penalties()
     _stars()
+    _profiles()
     print("CARGO CARE failures=",failures)
     quit(int(failures!=0))
 
@@ -173,3 +174,23 @@ func _stars() -> void:
     for sample: Array in [[95.0,false,3],[90.0,false,3],[89.9,false,2],[70.0,false,2],[69.9,false,1],[0.0,false,1],[100.0,true,1]]:
         var got: int = Care.stars(sample[0],sample[1])
         check(got==sample[2],"%.1f %% with flew=%s give %d stars (%d)" % [sample[0],sample[1],sample[2],got])
+
+## The sensitivity is in fields: the defaults are those of the cargo, the bus sets its own.
+func _profiles() -> void:
+    fresh()
+    check([care.a0,care.gain,care.a0_flat,care.gain_flat]==[Care.A0,Care.GAIN,Care.A0_FLAT,Care.GAIN_FLAT],"a new object has the profile of the cargo")
+    # Integrity after the same moves with the constants, before there were fields.
+    for sample: Array in [[Vector3.UP,6.0,30.461],[Vector3.RIGHT,20.0,20.575]]:
+        fresh()
+        saw(2.0,sample[1],sample[0])
+        check(absf(care.integrity-sample[2])<0.001,"2 s of a %.0f m/s² saw along %s leave %.3f as before (%.3f)" % [sample[1],sample[0],sample[2],care.integrity])
+    var bus: GDScript = load("res://shark_bus.gd") if ResourceLoader.exists("res://shark_bus.gd") else null
+    check(bus!=null,"the bus has a profile of its own")
+    if bus==null:
+        return
+    for sample: Array in [[4.0,true],[8.0,false]]:
+        fresh()
+        for field: String in bus.COMFORT:
+            care.set(field,bus.COMFORT[field])
+        push(1.0,Vector3(0,0,-sample[0]))
+        check((care.integrity==100.0)==sample[1],"passengers: 1 s of braking at %.0f m/s² %s (%.2f)" % [sample[0],"takes nothing" if sample[1] else "costs comfort",care.integrity])

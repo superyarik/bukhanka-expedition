@@ -12,6 +12,7 @@ var discovered: Dictionary = {}
 var taxi_stops: Array = []
 var taxi_target := -1
 var haul_target: Variant = null # Vector2 or null
+var bus_target: Variant = null # the same
 var trailers: Array[RigidBody3D] = []
 var towed: RigidBody3D
 
@@ -25,6 +26,12 @@ func set_taxi(stops: Array, target: int) -> void:
 func set_haul(target: Variant) -> void:
     if haul_target==target: return
     haul_target=target
+    if visible: queue_redraw()
+
+## The next stop of the bus, as x and z, or null without a lap.
+func set_bus_target(target: Variant) -> void:
+    if bus_target==target: return
+    bus_target=target
     if visible: queue_redraw()
 
 func setup(region: Rect2, map_paths: Array, landmarks: Array, track: PackedVector3Array, full_size: bool) -> void:
@@ -103,6 +110,8 @@ func _draw() -> void:
             _diamond(center,Color("#ffd487") if target else Color("#81cede"),"ЦЕЛЬ %02d" % (i+1) if target else "ТАКСИ %02d" % (i+1),-27.0)
     if haul_target!=null:
         _diamond(_at(haul_target),Color("#ffd487"),"РЕЙС",-16.0)
+    if bus_target!=null:
+        _diamond(_at(bus_target),Color("#ffd487"),"СЛЕД.",-18.0)
     var direction := heading if heading.length()>0.1 else Vector2.UP
     var right := direction.orthogonal()
     var radius := 13.0 if large else 6.0
