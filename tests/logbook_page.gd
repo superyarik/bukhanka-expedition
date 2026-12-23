@@ -1,5 +1,5 @@
 extends SceneTree
-## The map key cycles closed → map → logbook → closed; the logbook page shows places, counters and sections.
+## The map key cycles closed → map → logbook → routes → closed; the logbook page shows places, counters and sections.
 const Logbook = preload("res://logbook.gd")
 const SAMPLE := [
     {"title":"ПЕРВЫЙ","stars":7,"of":12,"rows":[["Три звезды",3],["Одна звезда",1],["Ни одной",0],["Строка без звёзд",-1]]},
@@ -39,7 +39,7 @@ func best_file() -> String:
 func closed(label: String) -> void:
     check(not game.map_popup.visible and not game.full_map and game.map_page==0,label)
 
-## The map stays open over these buttons on the phone, so they hide on both pages.
+## The map stays open over these buttons on the phone, so they hide on every page.
 func phone_page(page: String) -> void:
     if not game.touch_ui:
         return
@@ -112,14 +112,14 @@ func _game() -> void:
     await press("full_map")
     check(game.map_popup.visible and game.full_map and game.expanded_map.visible and not game.journal.visible,"first press opens the map")
     check(game.map_title.text=="КАРТА МЕСТНОСТИ","the map has its title")
-    check(game.map_legend.text==("КАРТА ещё раз — журнал" if game.touch_ui else "K — журнал")+"   ·   Голубой квадрат — такси   ·   Янтарный — цель","the map legend leads to the logbook")
+    check(game.map_legend.text==("КАРТА ещё раз — журнал" if game.touch_ui else "K — журнал")+"   ·   Линия — маршрут 1   ·   Янтарный — цель","the map legend leads to the logbook")
     phone_page("map")
     check(drawn[0]==0,"the hidden page is not drawn")
 
     await press("full_map")
     check(game.map_popup.visible and game.full_map and game.journal.visible and not game.expanded_map.visible,"second press opens the logbook")
     check(game.map_title.text=="БОРТЖУРНАЛ","the logbook has its title")
-    check(game.map_legend.text==("КАРТА ещё раз — закрыть" if game.touch_ui else "K — закрыть"),"the logbook legend says how to close")
+    check(game.map_legend.text==("КАРТА ещё раз — маршруты" if game.touch_ui else "K — маршруты"),"the logbook legend leads to the routes")
     check(game.journal.sections.any(func(part: Dictionary) -> bool: return part["title"]=="ИСПЫТАНИЯ"),"the page has the section of the trials")
     phone_page("logbook")
     var before: int = drawn[0]
@@ -127,7 +127,13 @@ func _game() -> void:
     check(before>0 and drawn[0]>before,"the open page follows the counters")
 
     await press("full_map")
-    closed("third press closes the panel")
+    check(game.map_popup.visible and game.full_map and game.map_page==2 and not game.journal.visible and not game.expanded_map.visible,"third press leaves the logbook for the routes")
+    phone_page("routes")
+    before = drawn[0]
+    await ticks(10)
+    check(drawn[0]==before,"the logbook under the routes is not redrawn")
+    await press("full_map")
+    closed("fourth press closes the panel")
     before = drawn[0]
     await ticks(10)
     check(drawn[0]==before,"the closed page is not redrawn")

@@ -15,6 +15,10 @@ extends Node3D
 ## teleported()       from every teleport, before the van moves: an open exchange ends at once, the jump is no jolt.
 ## hud() -> String    for the hint line, or "".      status() -> String  the line under the messages, or "".
 ## target() -> Variant  `park` of the next stop, or null.
+## map_state() -> Dictionary  for both maps, {} while the bus is not available: "line" (closed), "stops" (their `park`),
+##                    "color" (of the van), "next" (target()) and "done": how many points of the line are behind. During a lap the
+##                    line begins at the start and has a point at the next stop. The same object until something of it changes.
+## pages() -> Array   the four routes and their records as they are in the logbook, for bus_page.gd.
 ## Fields: route (set_route changes it); improved (a new record, the game reads and clears it); seed (a test sets it
 ## before a lap: the queues repeat). Every lap has queues of its own.
 ##
@@ -28,6 +32,7 @@ const StopArt := preload("res://bus_stop_art.gd")
 const Sharks := preload("res://bus_sharks.gd")
 const Plate := preload("res://bus_plate.gd")
 const Care := preload("res://cargo_care.gd")
+const Fleet := preload("res://garage_fleet.gd")
 const MobileQuality := preload("res://mobile_quality.gd")
 const COMFORT := {"a0":6.0,"gain":3.0,"a0_flat":4.0,"gain_flat":4.0} # for cargo_care.gd; calibrated, see bus_routes.gd
 # The rule of standing at a stop and the door are those of SharkTaxi.
@@ -67,6 +72,10 @@ var _notices # notice_queue.gd, shared with the trials and the hauls
 var _touch := false
 var _plate: Node3D # in `_body`
 var _stops: Array[Dictionary] = [] # of the route, in order
+var _line := PackedVector2Array() # of the route, on the map
+var _map := {} # the last state for the maps; empty: build it again
+var _map_place := Vector2i.ZERO # what it was built for: the start and run.next, or no lap
+var _metres: Array[float] = [] # the lengths of all routes
 var _waits: Array[Vector3] = [] # their signs, where the first shark waits
 var _signs := Node3D.new()
 var _frames := 0
@@ -94,6 +103,8 @@ func setup(course: Node3D, car: RigidBody3D, body: Node3D, hinge: Node3D, book, 
     _book = book
     _notices = notices
     _touch = touch
+    for one: Dictionary in Routes.ROUTES:
+        _metres.append(Routes.length(one.number,course))
     _load_route()
     _plate = Plate.make(route)
     body.add_child(_plate)
@@ -213,9 +224,42 @@ func status() -> String:
 func target() -> Variant:
     return _stops[_next()].park if run.active else null
 
-## The stops of the route and how strictly it is judged.
+func map_state() -> Dictionary:
+    if not _available or _towing:
+        return {}
+    var place := Vector2i(_start,run.next) if run.active else Vector2i(-1,-1)
+    if _map.is_empty() or place!=_map_place:
+        _map_place = place
+        _map = _map_now()
+    return _map
+
+func pages() -> Array:
+    var out := []
+    for i in Routes.ROUTES.size():
+        var one: Dictionary = Routes.ROUTES[i]
+        out.append({"number":one.number,"title":one.title,"van":one.van,"metres":_metres[i],
+            "stops":one.stops.map(func(id: String) -> String: return Routes.STOPS[id].name),
+            "stars":_book.record("bus/%d/stars" % one.number),"comfort":_book.record("bus/%d/comfort" % one.number)})
+    return out
+
+func _map_now() -> Dictionary:
+    var points := _line
+    var done := 0
+    if run.active:
+        var from := Routes.along(_line,_stops[_start].park)
+        var to := Routes.along(_line,_stops[_next()].park)
+        points = Routes.part(_line,from,to)
+        done = points.size()
+        if _next()!=_start:
+            points.append_array(Routes.part(_line,to,from).slice(1))
+    return {"line":points,"stops":PackedVector2Array(_stops.map(func(stop: Dictionary) -> Vector2: return stop.park)),
+        "done":done,"next":target(),"color":Fleet.STRIPE[Routes.VAN_ROUTE.find(route)].lightened(0.25)}
+
+## The stops of the route, its line and how strictly it is judged.
 func _load_route() -> void:
     var record := Routes.route(route)
+    _line = Routes.line(route,_course)
+    _map = {}
     _stops.clear()
     for id: String in record.stops:
         _stops.append(Routes.STOPS[id])

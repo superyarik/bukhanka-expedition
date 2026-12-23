@@ -91,7 +91,10 @@ func _text(words: String, at: Vector2, width: float, font_size: int, color: Colo
     draw_string(font,at,words,HORIZONTAL_ALIGNMENT_LEFT,width,font_size,color)
 
 func _star(center: Vector2, color: Color) -> void:
+    draw_colored_polygon(star_shape(center),color)
+
+static func star_shape(center: Vector2) -> PackedVector2Array:
     var points := PackedVector2Array()
     for i in 10:
         points.append(center+Vector2.UP.rotated(TAU*i/10.0)*(5.6 if i%2==0 else 2.5))
-    draw_colored_polygon(points,color)
+    return points

@@ -9,6 +9,8 @@ extends RefCounted
 ## A stop and the next three on a route differ in colour, so a ribbon names one stop: rides are up to 3 stops.
 ## route(number) -> the record or {}; routes_of(stop_id) -> the numbers of its routes;
 ## side(stop), sign_point(stop), queue_point(stop, index) -> x and z in the world.
+## line(number, course) -> the road of a route for the map, from its `legs`; length(number, course) -> m;
+## along(line, at), part(line, from, to) -> places on it and what lies between them.
 ##
 ## The comfort of the passengers (COMFORT in shark_bus.gd) was calibrated on whole laps of route 1, 2026-12-23: real
 ## pedals, every stop served, one line along the road for all manners. The accelerations of five drives of each manner
@@ -96,11 +98,20 @@ const LOOP_1: Array[String] = ["kordon","proseka","khutor","square","opushka","p
 const LOOP_2: Array[String] = ["lug","wash","fordturn","drift","yard","birches","quarry","gate","opushka"]
 const LOOP_3: Array[String] = ["bor","station","pass","hangar","yardturn","mill"]
 const LOOP_4: Array[String] = ["southbank","northbank","fork"]
+## A leg is a point, {"spur": [road, from, to]} or {"link": …} for the points of a road of the terrain, `from` may be
+## greater than `to`; {"ring": [from, to]} in degrees or {"course": [z from, z to]} for the timed course. Where two roads
+## meet, the end point of one of them is left out: with both, the line would turn back for a few metres.
+const LEGS_1: Array = [{"spur":[0,4,1]},{"link":[3,0,3]},Vector2(-389,-91),Vector2(-323,-91),{"ring":[210.6,257.2]},{"spur":[3,1,4]}]
+const LEGS_2: Array = [{"ring":[0.0,360.0]}]
+const LEGS_3: Array = [{"course":[269.0,376.0]},{"spur":[1,0,3]},{"link":[7,0,10]},{"spur":[2,1,5]}]
+const LEGS_4: Array = [{"link":[4,1,6]},{"ring":[3.4,-16.0]}]
+const RING_STEP := 2.0 # degrees
+const COURSE_STEP := 4.0 # m
 const ROUTES: Array = [
-    {"number":1,"title":"Западное кольцо","van":"Олива","stops":LOOP_1},
-    {"number":2,"title":"Кольцевая","van":"Серая","stops":LOOP_2,"ease":0.4},
-    {"number":3,"title":"Горное кольцо","van":"Экспедиция","stops":LOOP_3},
-    {"number":4,"title":"Через брод","van":"Mint","stops":LOOP_4}
+    {"number":1,"title":"Западное кольцо","van":"Олива","stops":LOOP_1,"legs":LEGS_1},
+    {"number":2,"title":"Кольцевая","van":"Серая","stops":LOOP_2,"legs":LEGS_2,"ease":0.4},
+    {"number":3,"title":"Горное кольцо","van":"Экспедиция","stops":LOOP_3,"legs":LEGS_3},
+    {"number":4,"title":"Через брод","van":"Mint","stops":LOOP_4,"legs":LEGS_4}
 ]
 const VAN_ROUTE := [1,2,3,4]
 
@@ -127,3 +138,78 @@ static func sign_point(stop: Dictionary) -> Vector2:
 ## Place 0 is at the sign, the next ones go back along the road; the bench is on the other side of the sign.
 static func queue_point(stop: Dictionary, index: int) -> Vector2:
     return sign_point(stop)+Vector2(sin(stop.yaw),cos(stop.yaw))*QUEUE_STEP*index
+
+## The line of a route on the map, x and z: closed, the last point is the first one. `course` is the terrain or its script.
+static func line(number: int, course) -> PackedVector2Array:
+    var points := PackedVector2Array()
+    for leg: Variant in route(number).legs:
+        if leg is Vector2:
+            points.append(leg)
+        elif leg.has("ring"):
+            for angle in _steps(leg.ring,RING_STEP):
+                points.append(course.LOOP_CENTER+course.LOOP_RADII*Vector2.from_angle(deg_to_rad(angle)))
+        elif leg.has("course"):
+            for z in _steps(leg.course,COURSE_STEP):
+                points.append(Vector2(course.center_x(z),z))
+        else:
+            var span: Array = leg.values()[0]
+            var road: Array = (course.SPURS if leg.has("spur") else course.Layout.LINKS)[span[0]]
+            var way := signi(span[2]-span[1])
+            for i in range(span[1],span[2]+way,way):
+                points.append(road[i])
+    if points[-1].is_equal_approx(points[0]):
+        points[-1] = points[0]
+    else:
+        points.append(points[0])
+    return points
+
+## m
+static func length(number: int, course) -> float:
+    return _length(line(number,course))
+
+## How far along the line its nearest point to `at` is, m.
+static func along(points: PackedVector2Array, at: Vector2) -> float:
+    var best := INF
+    var found := 0.0
+    var passed := 0.0
+    for i in points.size()-1:
+        var spot := Geometry2D.get_closest_point_to_segment(at,points[i],points[i+1])
+        if at.distance_to(spot)<best:
+            best = at.distance_to(spot)
+            found = passed+points[i].distance_to(spot)
+        passed += points[i].distance_to(points[i+1])
+    return found
+
+## The part of a closed line between two places along it, over its end if `to` is not after `from`.
+static func part(points: PackedVector2Array, from: float, to: float) -> PackedVector2Array:
+    if to<=from:
+        var over := part(points,from,_length(points))
+        over.append_array(part(points,0.0,to).slice(1) if to>0.0 else PackedVector2Array())
+        return over
+    var out := PackedVector2Array()
+    var passed := 0.0
+    for i in points.size()-1:
+        var step := points[i].distance_to(points[i+1])
+        if out.is_empty() and passed+step>=from:
+            out.append(points[i].move_toward(points[i+1],from-passed))
+        if not out.is_empty():
+            if passed+step>=to:
+                out.append(points[i].move_toward(points[i+1],to-passed))
+                return out
+            out.append(points[i+1])
+        passed += step
+    return out
+
+static func _length(points: PackedVector2Array) -> float:
+    var total := 0.0
+    for i in points.size()-1:
+        total += points[i].distance_to(points[i+1])
+    return total
+
+## From one end of `span` to the other, both included.
+static func _steps(span: Array, step: float) -> PackedFloat32Array:
+    var count := ceili(absf(span[1]-span[0])/step)
+    var out := PackedFloat32Array()
+    for i in count+1:
+        out.append(lerpf(span[0],span[1],float(i)/count))
+    return out

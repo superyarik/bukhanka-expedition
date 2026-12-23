@@ -28,6 +28,7 @@ const SiteTrials = preload("res://site_trials.gd")
 const Hauls = preload("res://hauls.gd")
 const NoticeQueue = preload("res://notice_queue.gd")
 const SharkBus = preload("res://shark_bus.gd")
+const BusPage = preload("res://bus_page.gd")
 const BusRoutes = preload("res://bus_routes.gd")
 const SHARK_PATH := "res://art/plush_shark.glb"
 const BODY_PATH := "res://art/bukhanka_body.glb"
@@ -166,7 +167,7 @@ var run = Run.new()
 var practice := false
 var free_mode := true
 var full_map := false
-var map_page := 0 # of the open panel: 0 map, 1 logbook
+var map_page := 0 # of the open panel: 0 map, 1 logbook, 2 bus routes
 var logbook := Logbook.new()
 var found_places: Dictionary = logbook.places # the same object
 ## Event counters already entered in the logbook, by logbook key.
@@ -181,6 +182,7 @@ var map_popup: Panel
 var map_title: Label
 var map_legend: Label
 var journal: Control
+var routes_page: Control
 var trials: SiteTrials
 var hauls: Hauls
 var haul_label: Label
@@ -741,8 +743,8 @@ func _physics_process(dt: float) -> void:
             _open_world()
         return
     if Input.is_action_just_pressed("full_map"):
-        # closed → map → logbook → closed
-        _show_map(not full_map or map_page==0,1 if full_map else 0)
+        # closed → map → logbook → routes → closed
+        _show_map(not full_map or map_page<2,map_page+1 if full_map else 0)
     if Input.is_action_just_pressed("new_run"):
         if free_mode:
             hauls.rescued() # the restart takes the vehicle away from a trailer too
@@ -1171,7 +1173,7 @@ func _discover(dt: float) -> void:
 func _places_text() -> String:
     return "Места  %d / %d" % [found_places.size(),course.exploration_places().size()]
 
-## Opens the map panel on a page (0 map, 1 logbook) or closes it.
+## Opens the map panel on a page (0 map, 1 logbook, 2 bus routes) or closes it.
 func _show_map(open: bool, page := 0) -> void:
     _cancel_orbit_pointer()
     full_map = open
@@ -1179,17 +1181,36 @@ func _show_map(open: bool, page := 0) -> void:
     map_popup.visible = open
     expanded_map.visible = map_page==0
     journal.visible = map_page==1
-    map_title.text = "БОРТЖУРНАЛ" if map_page==1 else "КАРТА МЕСТНОСТИ"
-    var again := "КАРТА ещё раз — " if touch_ui else "K — "
-    map_legend.text = again+("закрыть" if map_page==1 else "журнал   ·   Голубой квадрат — такси   ·   Янтарный — цель")
+    routes_page.visible = map_page==2
+    map_title.text = ["КАРТА МЕСТНОСТИ","БОРТЖУРНАЛ","МАРШРУТЫ"][map_page]
+    if open:
+        map_legend.text = _map_caption()
     if map_page==1:
         _refresh_journal(_journal_sections())
+    elif map_page==2:
+        _refresh_routes()
+
+## Which key comes next; under the map also the colours that are on it now.
+func _map_caption() -> String:
+    var again := "КАРТА ещё раз — " if touch_ui else "K — "
+    if map_page>0:
+        return again+("маршруты" if map_page==1 else "закрыть")
+    var parts := PackedStringArray([again+"журнал"])
+    if not bus.map_state().is_empty():
+        parts.append("Линия — маршрут %d" % bus.route)
+    if taxi.enabled:
+        parts.append("Голубой — такси")
+    parts.append("Янтарный — цель")
+    return "   ·   ".join(parts)
 
 func _journal_sections() -> Array:
     return [trials.section(),hauls.section()]
 
 func _refresh_journal(sections: Array) -> void:
     journal.refresh(logbook,course.exploration_places(),sections)
+
+func _refresh_routes() -> void:
+    routes_page.refresh(bus.pages(),int(logbook.count("bus_sharks")),int(logbook.count("bus_laps")))
 
 ## Optional trials at the sites: free roam only, never with a passenger or during a lap of the bus. Hauls: free roam only.
 func _step_jobs(dt: float) -> void:
@@ -1517,8 +1538,9 @@ func _process(dt: float) -> void:
     haul_label.visible = not haul_label.text.is_empty() and not full_map
     free_map.set_haul(hauls.target())
     expanded_map.set_haul(hauls.target())
-    free_map.set_bus_target(bus.target())
-    expanded_map.set_bus_target(bus.target())
+    var bus_line := bus.map_state()
+    free_map.set_bus(bus_line)
+    expanded_map.set_bus(bus_line)
     if free_mode:
         free_map.trailers = trailer_rig.trailers
         expanded_map.trailers = trailer_rig.trailers
@@ -1539,6 +1561,10 @@ func _process(dt: float) -> void:
         expanded_map.track(car.global_position,facing)
         if map_page==1:
             _refresh_journal(journal.sections) # they change only with a new record
+        elif map_page==2:
+            _refresh_routes()
+        else:
+            map_legend.text = _map_caption()
 
 func _cancel_orbit_pointer() -> void:
     camera_mouse_button = 0
@@ -2025,6 +2051,11 @@ func _make_ui() -> void:
     journal.size = expanded_map.size
     journal.mouse_filter = Control.MOUSE_FILTER_IGNORE
     map_popup.add_child(journal)
+    routes_page = BusPage.new()
+    routes_page.position = expanded_map.position
+    routes_page.size = expanded_map.size
+    routes_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    map_popup.add_child(routes_page)
     map_legend = _label("",Vector2(18,352),12)
     map_popup.add_child(map_legend)
     map_discovery = _label(_places_text(),Vector2(18,375),14)

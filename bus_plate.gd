@@ -9,6 +9,7 @@ const PLACE := Vector3(0.58,1.09,-1.77) # in the body
 ## windscreen bends back to the pillar, there it is at z = -1.75.
 const LEAN := Vector3(0.455,-0.13,0.0)
 const BOARD := Vector3(0.26,0.14,0.008)
+const BOARD_COLOR := Color("#0b0c0d")
 const BRIGHT := Color("#ffb84a")
 const DIM := Color("#7a6238")
 const DIGIT := 0.11 # m
@@ -21,7 +22,7 @@ static var _mesh: BoxMesh
 static func make(number: int) -> Node3D:
     if _mesh==null:
         var black := StandardMaterial3D.new()
-        black.albedo_color = Color("#0b0c0d")
+        black.albedo_color = BOARD_COLOR
         black.roughness = 0.9
         _mesh = BoxMesh.new()
         _mesh.size = BOARD

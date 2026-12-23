@@ -241,10 +241,10 @@ func _boarding() -> void:
     check(game.haul_label.visible and game.haul_label.text==line,"the amber line (%s)" % game.haul_label.text)
     check(bus.target()==Routes.STOPS.khutor.park and game.free_map.bus_target==bus.target() and game.expanded_map.bus_target==bus.target(),"both maps show the next stop")
     var seen := []
-    for step in 3: # map, logbook, closed
+    for step in 4: # map, logbook, routes, closed
         await press("full_map")
         seen.append(game.haul_label.visible)
-    check(seen==[false,false,true],"the map and the logbook cover the line (%s)" % [seen])
+    check(seen==[false,false,false,true],"the map and both pages of the logbook cover the line (%s)" % [seen])
     if game.touch_ui:
         await press("touch_menu")
         check(game.taxi_button.visible and game.taxi_button_label.text=="СОЙТИ","the taxi button leaves the lap (%s)" % game.taxi_button_label.text)

@@ -1,6 +1,9 @@
 extends Control
 ## Fixed overview: +Z is up (the usual starting direction) and -X is right.
 ## Apply the same handed projection to positions, roads, destinations and heading.
+const BUS_STOP := Color("#f2c94c")
+const BUS_LIT := 0.4 # how much lighter the line is during a lap
+const BUS_DONE := 0.35 # alpha
 var bounds: Rect2
 var paths: Array = []
 var places: Array = []
@@ -13,6 +16,12 @@ var taxi_stops: Array = []
 var taxi_target := -1
 var haul_target: Variant = null # Vector2 or null
 var bus_target: Variant = null # the same
+var bus_state: Dictionary = {}
+# The route of the bus on the paper of this map, projected once per state.
+var bus_done := PackedVector2Array() # behind
+var bus_ahead := PackedVector2Array()
+var bus_stops := PackedVector2Array()
+var bus_color := Color.WHITE
 var trailers: Array[RigidBody3D] = []
 var towed: RigidBody3D
 
@@ -28,11 +37,23 @@ func set_haul(target: Variant) -> void:
     haul_target=target
     if visible: queue_redraw()
 
-## The next stop of the bus, as x and z, or null without a lap.
-func set_bus_target(target: Variant) -> void:
-    if bus_target==target: return
-    bus_target=target
+## The route of the bus, SharkBus.map_state(); {} takes it away. Call it after setup().
+func set_bus(state: Dictionary) -> void:
+    if is_same(state,bus_state) or (state.is_empty() and bus_state.is_empty()): return
+    bus_state=state
+    bus_target=state.get("next")
+    bus_color=state.get("color",Color.WHITE)
+    bus_stops=_projected(state.get("stops",PackedVector2Array()))
+    var line:=_projected(state.get("line",PackedVector2Array()))
+    var done: int=state.get("done",0)
+    bus_done=line.slice(0,done)
+    bus_ahead=line.slice(maxi(done-1,0)) if done<line.size() else PackedVector2Array()
     if visible: queue_redraw()
+
+func _projected(points: PackedVector2Array) -> PackedVector2Array:
+    var out:=PackedVector2Array()
+    for p in points: out.append(_at(p))
+    return out
 
 func setup(region: Rect2, map_paths: Array, landmarks: Array, track: PackedVector3Array, full_size: bool) -> void:
     bounds = region
@@ -79,6 +100,12 @@ func _draw() -> void:
         trial.append(_at(p))
     if trial.size()>1:
         draw_polyline(trial,Color("#e2b77f"),3.4 if large else 2.0,true)
+    # Bright during a lap, with the travelled part dim.
+    var line_width:=2.2 if large else 1.0
+    if bus_ahead.size()>1:
+        draw_polyline(bus_ahead,bus_color if bus_target==null else bus_color.lightened(BUS_LIT),line_width,true)
+    if bus_done.size()>1:
+        draw_polyline(bus_done,Color(bus_color,BUS_DONE),line_width,true)
     for item: Dictionary in places:
         var pos := _at(Vector2(item["x"],item["z"]))
         var color: Color = item.get("color",Color("#cfad75"))
@@ -101,6 +128,12 @@ func _draw() -> void:
             draw_string(font,at+Vector2(1,1),label,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,Color("#172520"))
             draw_string(font,at,label,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,color if new_site else Color("#d9cdb2"))
     var here := _at(point).clamp(Vector2(7,7),size-Vector2(7,7))
+    for stop in bus_stops:
+        if large:
+            draw_rect(Rect2(stop-Vector2(4,4),Vector2(8,8)),Color("#172520"))
+            draw_rect(Rect2(stop-Vector2(3,3),Vector2(6,6)),BUS_STOP)
+        else:
+            draw_circle(stop,1.5,BUS_STOP)
     if not taxi_stops.is_empty():
         if taxi_target >= 0 and taxi_target < taxi_stops.size():
             draw_dashed_line(here,_at(taxi_stops[taxi_target]["park"]),Color(1.0,.73,.28,.62),1.7 if large else 1.0,7.0 if large else 4.0)
@@ -111,6 +144,8 @@ func _draw() -> void:
     if haul_target!=null:
         _diamond(_at(haul_target),Color("#ffd487"),"РЕЙС",-16.0)
     if bus_target!=null:
+        if large:
+            draw_dashed_line(here,_at(bus_target),Color(1.0,.73,.28,.62),1.7,7.0)
         _diamond(_at(bus_target),Color("#ffd487"),"СЛЕД.",-18.0)
     var direction := heading if heading.length()>0.1 else Vector2.UP
     var right := direction.orthogonal()

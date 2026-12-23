@@ -230,11 +230,11 @@ func _delivery(route: Dictionary) -> void:
     var line: Rect2 = game.haul_label.get_global_rect()
     check(line.end.x<game.MENU_BUTTON.position.x and line.position.y>=game.message.position.y+20.0,"the line lies below the messages and left of the menu button (%s)" % line)
     var seen := []
-    for step in 3: # map, logbook, closed
+    for step in 4: # map, logbook, routes, closed
         await press("full_map")
         await ticks(5)
         seen.append(game.haul_label.visible)
-    check(seen==[false,false,true] and not game.full_map,"the map and the logbook cover the line (%s)" % [seen])
+    check(seen==[false,false,false,true] and not game.full_map,"the map and both pages of the logbook cover the line (%s)" % [seen])
     await deliver_boat(route)
     var away := Vector2(boat.global_position.x,boat.global_position.z).distance_to(route["center"])
     check(away<1.0 and hauls.hud()=="ГРУЗ 100 %%  ·  Каменный брод  %d м" % roundi(away) and game.logbook.record("haul/boat")==0.0,"in the zone, not yet delivered (%s)" % hauls.hud())

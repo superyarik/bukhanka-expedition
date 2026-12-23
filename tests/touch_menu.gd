@@ -117,6 +117,12 @@ func _probe() -> void:
             print("too close: ",a)
     check(near,"menu button is 8 px from every other touch button")
     disjoint(MAIN+["touch_menu"]+MENU+["flight_cut_engines","flight_up","flight_down","garage_swap","trailer_hitch","gear_up","gear_down"],"no two buttons overlap anywhere (menu open)")
+    # «КАРТА» goes through the map and the two pages of the logbook; the menu stays open, the side buttons make room
+    var pages := []
+    for step in 4:
+        await press("full_map")
+        pages.append([game.full_map,game.map_page,shown("full_map"),shown("toggle_lights") or shown("toggle_fog") or shown("toggle_tilt") or shown("cycle_assist")])
+    check(pages==[[true,0,true,false],[true,1,true,false],[true,2,true,false],[false,0,true,true]],"«КАРТА»: map, logbook, routes, closed (%s)" % [pages])
     await press("touch_menu")
     check(not game.touch_menu_open and MENU.all(func(a: String) -> bool: return not shown(a)),"second press hides the menu again")
     await ticks(5)
