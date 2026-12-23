@@ -41,7 +41,7 @@ jobs:
       GH_PROMPT_DISABLED: '1'
       GH_NO_UPDATE_NOTIFIER: '1'
       BUILD_TOOLS_VERSION: 36.1.0
-      PACKAGE_ID: org.bukhankalab.expedition.android
+      PACKAGE_ID: com.superyarik.bukhankalab
       CERT_FINGERPRINT: bdb7bfb1e2eed041595ff5e41b9814de2fab3e5b06a56ce33f4c4d5ae6baff37
       APP_VERSION: ${{ inputs.version_name }}
       APP_VERSION_CODE: ${{ inputs.version_code }}
