@@ -28,6 +28,7 @@ const SiteTrials = preload("res://site_trials.gd")
 const Hauls = preload("res://hauls.gd")
 const NoticeQueue = preload("res://notice_queue.gd")
 const SharkBus = preload("res://shark_bus.gd")
+const BusRoutes = preload("res://bus_routes.gd")
 const SHARK_PATH := "res://art/plush_shark.glb"
 const BODY_PATH := "res://art/bukhanka_body.glb"
 const WHEEL_PATH := "res://art/bukhanka_wheel.glb"
@@ -356,6 +357,7 @@ func _ready() -> void:
     bus.name = "SharkBus"
     add_child(bus)
     bus.setup(course,car,body_art,taxi.hinge,logbook,notices,touch_ui)
+    bus.set_route(BusRoutes.VAN_ROUTE[garage.active_id])
     _open_world()
     if MobileQuality.wanted():
         # Deferred so props that modules add with call_deferred are covered too.
@@ -1106,6 +1108,7 @@ func _garage_swap() -> void:
         _notify("Сначала закончи поездку с пассажиром")
         return
     var next_pos := garage.swap_at(target)
+    bus.set_route(BusRoutes.VAN_ROUTE[garage.active_id])
     _teleport(next_pos,0.0)
     last_safe = next_pos+Vector3.UP*0.08
     last_safe_yaw = 0.0

@@ -25,9 +25,6 @@ func _probe() -> void:
     quit(int(failures!=0))
 
 func bench(label: String, how: Dictionary, guard: Vector2) -> void:
-    next = 0
-    driven = 0.0
-    frames = 0
     var loss := 100.0-await whole_lap(how)
     print("BENCH %s: loss %.1f %%, %.0f m in %.1f s" % [label,loss,driven,frames/120.0])
     check(loss>=guard.x and loss<=guard.y,"the %s manner takes %.1f…%.1f %% of a lap (%.1f)" % [label,guard.x,guard.y,loss])

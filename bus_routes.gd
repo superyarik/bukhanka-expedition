@@ -27,6 +27,16 @@ extends RefCounted
 ## Where it is lost: the trough of the road at (-48, -243), the crest at (-98, 10), the ring road round (-265, -155), and
 ## pulling away on asphalt, where the clutch bites with 6 m/s² under any pedal that moves the van. A driver who floors it
 ## from every stop but is calm otherwise loses 5.4…7.4; one who does not slow down for the trough loses 7.0…9.5.
+##
+## The other routes with the same numbers, whole laps up to 30 km/h, 2026-12-23. Loss in %:
+##   route                                              2          3          4
+##   a driver who slows down for every ridge and pit    1.0…2.7    0.1…0.2    0.0…0.1   five drives each
+##   30 km/h whatever the road                          84.6       15.0       4.7       one drive each
+## Route 2 is hard. Its worst part, 46 of the 85, is the ring road from (-200, 512) to (-335, 305). A driver who slows down
+## to 15 km/h there and nowhere else loses 40; one who also does it at nine more places loses 9.6, and 5.9 with
+## 12 km/h on that part. Those places: (177, -245), (274, -145), (296, -110), (309, -86), (320, -60), (331, -33),
+## (359, 120), (-359, 179), (-355, 71). On route 3 the rough part is the branch from (102, 428) to (164, 494).
+## The mud pit at 20 km/h, the way round it and the ford in 4L at 10 km/h take nothing.
 const CURB := 6.0 # m from `park` to the sign
 const QUEUE_STEP := 0.9 # m between the sharks of a queue
 ## Centres of the sharks in the frame of the body, in the order the seats fill.

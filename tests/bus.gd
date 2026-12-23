@@ -163,6 +163,8 @@ func _probe() -> void:
     await _comfort()
     await _records()
     _words_fit()
+    await _other_routes()
+    await _route_four()
     _budget()
     print("BUS failures=",failures)
     quit(int(failures!=0))
@@ -192,7 +194,8 @@ func _sides() -> void:
     car.freeze = true
     place("lug")
     await seconds(0.3)
-    check(idle() and bus.hud()=="" and await pedals_work(),"a stop of another route does nothing")
+    check(idle() and waiting_at("lug")==0 and await pedals_work(),"a stop of another route does nothing")
+    check(game.hint.text=="ОСТАНОВКА  ·  здесь маршрут 2, твой — 1","and the hint names its route (%s)" % game.hint.text)
 
 func _hints() -> void:
     place("proseka",0.0,15.0)
@@ -324,6 +327,11 @@ func _served_stop(label: String) -> void:
 
 func waiting() -> int:
     return bus.sharks.sharks.filter(func(shark: Node3D) -> bool: return shark.state==bus.Sharks.State.WAITING).size()
+
+## A queue of the own route may be in sight of a stop of another one.
+func waiting_at(id: String) -> int:
+    var post := Routes.sign_point(Routes.STOPS[id])
+    return bus.sharks.sharks.filter(func(shark: Node3D) -> bool: return shark.state==bus.Sharks.State.WAITING and Vector2(shark.global_position.x,shark.global_position.z).distance_to(post)<5.0).size()
 
 func quiet_words(words: String, label: String) -> void:
     await seconds(game.notices.MESSAGE_TIME+0.1)
@@ -497,6 +505,82 @@ func _words_fit() -> void:
     var stars := "Круг завершён: маршрут 1  ·  комфорт 100 %  ·  перевезено: 12  ·  звёзд: 3 из 3"
     var room: float = game.MENU_BUTTON.position.x-8.0-game.message.position.x
     check(width(game.message,stars+"…",16)<=room,"the stars of the result stay left of the menu button (%.0f of %.0f px)" % [width(game.message,stars+"…",16),room])
+
+## Takes the van `trim` in the garage of the northern village, as the player does.
+func take(trim: int) -> void:
+    var frozen := car.freeze
+    var at: Vector2 = game.garage.approach(game.garage.slots.find(trim))
+    game._teleport(spot("lug"),0.0)
+    car.freeze = false
+    await ticks(3) # let go here, see roll()
+    game._teleport(Vector3(at.x,game.course.sample(at.x,at.y)+0.62,at.y),PI)
+    await seconds(0.6)
+    await press("garage_swap")
+    check(game.garage.active_id==trim and bus.route==Routes.VAN_ROUTE[trim],"%s drives the route %d" % [game.garage.TRIM_NAMES[trim],bus.route])
+    car.freeze = frozen
+
+## Each van serves the stops of its own route only, and sharks wait nowhere else.
+func _other_routes() -> void:
+    for trim: int in [1,2,3,0]:
+        await take(trim)
+        var number: int = Routes.VAN_ROUTE[trim]
+        var wrong := []
+        for id: String in Routes.STOPS:
+            var own: bool = number in Routes.routes_of(id)
+            place(id,0.0,15.0)
+            await ticks(3)
+            if (waiting_at(id)>0)!=own or bus.active():
+                wrong.append(id)
+        check(wrong.is_empty(),"route %d: sharks wait at its stops only %s" % [number,wrong])
+    await take(1)
+    place("proseka")
+    await seconds(0.3)
+    check(idle() and await pedals_work(),"the grey van at a stop of the route 1: no lap starts, the pedals are free")
+    check(game.hint.text=="ОСТАНОВКА  ·  здесь маршрут 1, твой — 2","the hint names the route (%s)" % game.hint.text)
+    place("proseka",PI)
+    await seconds(0.3)
+    check(idle() and game.hint.text=="ОСТАНОВКА  ·  здесь маршрут 1, твой — 2","with the left side too (%s)" % game.hint.text)
+    place("proseka",0.0,19.0)
+    await ticks(3)
+    check(game.hint.text=="ОСТАНОВКА  ·  здесь маршрут 1, твой — 2","19 m away (%s)" % game.hint.text)
+    place("proseka",0.0,21.0)
+    await ticks(3)
+    check(bus.hud()=="" and not game.hint.text.contains("ОСТАНОВКА"),"21 m away there is no hint (%s)" % game.hint.text)
+    place("opushka",0.0,15.0)
+    await ticks(3)
+    check(game.hint.text=="АВТОБУС 2  ·  правым бортом к остановке","the shared stop calls the grey van (%s)" % game.hint.text)
+    place("opushka")
+    await ticks(3)
+    await exchange()
+    check(bus.active() and bus.run.next==1 and bus.target()==Routes.STOPS.lug.park,"and starts a lap of the route 2")
+    place("proseka")
+    await seconds(0.3)
+    check(not bus.locked() and game.hint.text.begins_with("МАРШРУТ 2  →  Луг"),"during a lap a stop of another route says nothing (%s)" % game.hint.text)
+    bus.leave()
+    await take(2)
+    place("opushka")
+    await seconds(0.3)
+    var words := "ОСТАНОВКА  ·  здесь маршруты 1 и 2, твой — 3"
+    check(idle() and game.hint.text==words,"two routes at one stop (%s)" % game.hint.text)
+    var size: int = game.hint.get_theme_font_size("font_size")
+    check(size>=10 and width(game.hint,words,size)<=game.HINT_WIDTH,"the hint fits at size %d (%.0f px)" % [size,width(game.hint,words,size)])
+
+## A lap of the shortest route: its number and title in the messages, its own records.
+func _route_four() -> void:
+    await take(3)
+    var before: float = game.logbook.record("bus/1/comfort")
+    await quiet()
+    await lap("fork")
+    await seconds(0.3)
+    check(heard.begins_with("Маршрут 4 «Через брод»  ·  вези акул по кругу"),"the lap is announced (%s)" % heard)
+    check(game.hint.text.begins_with("МАРШРУТ 4  →  Южный берег"),"the way to the next stop (%s)" % game.hint.text)
+    await serve("southbank")
+    await serve("northbank")
+    await quiet()
+    await serve("fork")
+    await seconds(game.notices.MESSAGE_TIME+0.1)
+    check(heard_of("Круг завершён: маршрут 4  ·  комфорт 100 %").size()==1,"the result names the route (%s)" % [said])
+    check(game.logbook.record("bus/4/stars")==3.0 and game.logbook.record("bus/4/comfort")==100.0 and game.logbook.record("bus/1/comfort")==before,"the records are those of the route 4")
 
 func _budget() -> void:
     check(most<=10,"at most 10 sharks at once (%d)" % most)

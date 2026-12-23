@@ -3,7 +3,8 @@ extends "res://tests/bus.gd"
 ## sharks, drives round over the map roads and stands at every stop with the right side to the sign until the door is
 ## shut. Real pedals and steering keys, no recovery. This is the calm manner: such a lap has to be worth three stars.
 ## Standing at a stop, the lock of the pedals included, takes no comfort.
-## tests/bus_bench.gd drives the other manners with the same driver over the same line.
+## tests/bus_bench.gd drives the other manners with the same driver over the same line, tests/bus_lap_routes.gd the
+## other routes: it has its own `loop`, route_corners() and ease_to().
 
 ## A manner: the top speed, m/s; the braking and the push to the side in a bend that it plans with, m/s²; the least
 ## press on the brake pedal; the deepest press on the throttle up to PULL; the speed over the trough, m/s.
@@ -21,10 +22,12 @@ const CORNER := 12.0 # m of the line that a bend takes on each side of its corne
 const LOOK := Vector2(4.0,0.6) # m, and s of travel: the driver looks this far along the line
 const PEDAL := 8.0 # m/s² for the whole brake; on the dirt the wheels give no more than 4
 const PULL := 3.0 # m/s, the van has pulled away
-const TIME := 400.0 # s for a lap
 const COMFORT := 93.0 # %, 2 under the least measured: 95.1…96.9 with the speed ±1 m/s and the look ±2 m
 const ASIDE := 3.5 # m off the line, farthest; measured: 2.5
-const UPRIGHT := 0.85 # least up.y; measured: 0.91
+var time := 400.0 # s for a lap
+var upright := 0.85 # least up.y; measured: 0.91
+var first := SEED # of the lap: at every stop of it somebody gets in or out
+var loop := LOOP # the stops in driving order; the line begins less than 100 m before the first one
 var line := PackedVector2Array() # points 1 m apart
 var limits := PackedFloat32Array() # m/s at each of them
 var stop_at: Array[int] = [] # the points of the stops in the order of the lap
@@ -34,7 +37,7 @@ var next := 0 # point of the line beside the van
 var gas := 0.0
 var driven := 0.0
 var frames := 0
-var least := 1.0
+var least := 1.0 # of up.y
 var leap := 0.0 # longest way in one frame: a recovery would be a jump
 var wide := 0.0
 
@@ -45,13 +48,35 @@ func release() -> void:
 func here() -> Vector2:
     return Vector2(car.global_position.x,car.global_position.z)
 
-## Rounds the corners and puts a point on every metre.
+## A piece of the ring road, the angles in degrees.
+func ring(from: float, to: float, count: int) -> PackedVector2Array:
+    var points := PackedVector2Array()
+    for i in count:
+        var a := deg_to_rad(lerpf(from,to,i/(count-1.0)))
+        points.append(game.course.LOOP_CENTER+game.course.LOOP_RADII*Vector2(cos(a),sin(a)))
+    return points
+
+## The whole line, from a place before the first stop to a place after it at the end of the lap.
+func route_corners() -> PackedVector2Array:
+    return PackedVector2Array(ROAD)+ring(RING.x,RING.y,18)+PackedVector2Array(BACK)
+
+## The speed for a rough spot at the point `i` of the line, INF elsewhere.
+func ease_to(i: int) -> float:
+    return manner.trough if line[i].distance_to(TROUGH)<14.0 else INF
+
+## The line of the lap and the points of its stops.
 func make_line() -> void:
-    var corners := PackedVector2Array(ROAD)
-    for i in 18:
-        var a := deg_to_rad(lerpf(RING.x,RING.y,i/17.0))
-        corners.append(game.course.LOOP_CENTER+game.course.LOOP_RADII*Vector2(cos(a),sin(a)))
-    corners.append_array(PackedVector2Array(BACK))
+    trace(route_corners())
+    stop_at.clear()
+    for id: String in loop+([loop[0]] as Array[String]):
+        var best := 0
+        for i in range(0 if stop_at.is_empty() else stop_at[-1]+100,line.size() if stop_at.size()!=0 else 100):
+            if best==0 or line[i].distance_to(Routes.STOPS[id].park)<line[best].distance_to(Routes.STOPS[id].park):
+                best = i
+        stop_at.append(best)
+
+## Rounds the corners and puts a point on every metre.
+func trace(corners: PackedVector2Array) -> void:
     var curve := Curve2D.new()
     curve.bake_interval = 1.0
     curve.add_point(corners[0])
@@ -66,13 +91,6 @@ func make_line() -> void:
     line.clear()
     for i in floori(curve.get_baked_length()):
         line.append(curve.sample_baked(i,true))
-    stop_at.clear()
-    for id: String in LOOP+(["kordon"] as Array[String]):
-        var best := 0
-        for i in range(0 if stop_at.is_empty() else stop_at[-1]+100,line.size() if stop_at.size()!=0 else 100):
-            if best==0 or line[i].distance_to(Routes.STOPS[id].park)<line[best].distance_to(Routes.STOPS[id].park):
-                best = i
-        stop_at.append(best)
 
 ## How fast the manner goes at each point: its top speed, slower in a bend, and the braking before that.
 func plan() -> void:
@@ -81,9 +99,7 @@ func plan() -> void:
         var a := line[maxi(i-3,0)]
         var c := line[mini(i+3,line.size()-1)]
         var bend := absf((line[i]-a).angle_to(c-line[i]))/maxf(a.distance_to(c)*0.5,0.1)
-        limits[i] = minf(manner.top,sqrt(manner.side/maxf(bend,0.0001)))
-        if line[i].distance_to(TROUGH)<14.0:
-            limits[i] = minf(limits[i],manner.trough)
+        limits[i] = minf(ease_to(i),minf(manner.top,sqrt(manner.side/maxf(bend,0.0001))))
     for i in range(line.size()-2,-1,-1):
         limits[i] = minf(limits[i],sqrt(limits[i+1]*limits[i+1]+2.0*manner.brake))
 
@@ -128,12 +144,12 @@ func watch(from: Vector2) -> void:
 
 ## Drives on until the stop number `k` of the lap is served and the door is shut again.
 func serve_stop(k: int) -> void:
-    var id: String = LOOP[k%LOOP.size()]
+    var id: String = loop[k%loop.size()]
     var before: int = bus.run.next
     var running: bool = bus.active()
     var comfort := 100.0
     var since := frames
-    while frames<TIME*120.0 and bus.run.next==before and bus.active()==running:
+    while frames<time*120.0 and bus.run.next==before and bus.active()==running:
         var at := here()
         if running:
             comfort = bus.care.integrity
@@ -141,10 +157,10 @@ func serve_stop(k: int) -> void:
         await ticks(1)
         watch(at)
     release()
-    if frames>=TIME*120.0:
+    if frames>=time*120.0:
         check(false,"%s: not served, the van is at %s" % [id,here()])
         return
-    var aside: float = car.to_local(bus._waits[k%LOOP.size()]).x
+    var aside: float = car.to_local(bus._waits[k%loop.size()]).x
     var off := here().distance_to(Routes.STOPS[id].park)
     Input.action_press("Brakes",0.3)
     var opened: bool = bus.locked()
@@ -160,10 +176,20 @@ func serve_stop(k: int) -> void:
 
 ## From a place before the first stop, standing.
 func set_off(how: Dictionary) -> void:
+    next = 0
+    driven = 0.0
+    frames = 0
+    least = 1.0
+    leap = 0.0
+    wide = 0.0
     manner = how
     make_line()
     plan()
-    bus.seed = SEED
+    bus.seed = first
+    await stand()
+
+## Puts the van on the first point of the line, in the direction of it.
+func stand() -> void:
     var nose := line[4]-line[0]
     game._teleport(Vector3(line[0].x,game.course.sample(line[0].x,line[0].y)+0.65,line[0].y),atan2(-nose.x,-nose.y))
     Input.action_press("Brakes")
@@ -180,7 +206,7 @@ func whole_lap(how: Dictionary) -> float:
             break
     release()
     check(not bus.active(),"the lap is over at its first stop")
-    check(leap<0.5 and least>UPRIGHT and wide<ASIDE,"no recovery, upright, on the line (%.2f m, %.2f, %.1f m)" % [leap,least,wide])
+    check(leap<0.5 and least>upright and wide<ASIDE,"no recovery, upright, on the line (%.2f m, %.2f, %.1f m)" % [leap,least,wide])
     return bus.care.integrity
 
 func _probe() -> void:

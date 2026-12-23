@@ -2,6 +2,8 @@ extends Node3D
 ## Shared garage inventory; swaps trim on the one live vehicle so input/physics stay wired.
 const Variants = preload("res://van_variants.gd")
 const EightArt = preload("res://eight_by_eight_art.gd")
+const BusPlate = preload("res://bus_plate.gd")
+const BusRoutes = preload("res://bus_routes.gd")
 const BODY = preload("res://art/bukhanka_body.glb")
 const DOOR = preload("res://art/bukhanka_taxi_door.glb")
 const WHEEL = preload("res://art/bukhanka_wheel.glb")
@@ -133,6 +135,8 @@ func _build_display(index: int) -> void:
     van.add_child(static_door)
     van.add_child(WIPERS.instantiate())
     EightArt.add_lenses(van,-1)
+    var plate := BusPlate.make(0)
+    van.add_child(plate)
     var rolling: Array[Node3D] = []
     for side in [-1,1]:
         for ax in [-1,1]:
@@ -147,7 +151,7 @@ func _build_display(index: int) -> void:
     sign.rotation.y = PI
     add_child(sign)
     sign.position = Vector3(x,floor_y+2.86,z-4.56)
-    slot_vis.append({"art":van,"door":static_door,"wheels":rolling,"sign":sign,"hitbox":box})
+    slot_vis.append({"art":van,"door":static_door,"wheels":rolling,"sign":sign,"hitbox":box,"plate":plate})
     _update_parked(index)
 
 func _update_parked(index: int) -> void:
@@ -155,6 +159,7 @@ func _update_parked(index: int) -> void:
     parked[index].set_meta("trim",variant)
     var payload := slot_vis[index]
     Variants.decorate(payload.art,payload.wheels,payload.door,variant)
+    BusPlate.set_number(payload.plate,BusRoutes.VAN_ROUTE[variant])
     payload.sign.text = TRIM_NAMES[variant]
     payload.sign.modulate = STRIPE[variant].lightened(0.24)
     payload.hitbox.size = Vector3(2.07,2.22,4.77) if variant==2 else Vector3(1.98,2.05,4.52)

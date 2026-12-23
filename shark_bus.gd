@@ -6,6 +6,8 @@ extends Node3D
 ## setup(course, car, body, hinge, book, notices, touch)  `hinge` is that of SharkTaxi: one door for both.
 ## step(dt, available, towing)  once per physics frame. `available`: free roam, the ordinary van, on the ground, no
 ##                    taxi. Anything else, or a trailer, takes a running lap off silently.
+## set_route(number)  the van decides the route: at the start of the game and after a swap in a garage. Its stops get the
+##                    sharks and the plate behind the windscreen its number. During a lap it changes nothing.
 ## active() -> bool   a lap runs, up to the moment the door is shut at the last stop.
 ## locked() -> bool   the door is open: the game holds the pedals.
 ## leave()            the player gives the lap up. Not while the door is open: the game asks to wait.
@@ -13,8 +15,8 @@ extends Node3D
 ## teleported()       from every teleport, before the van moves: an open exchange ends at once, the jump is no jolt.
 ## hud() -> String    for the hint line, or "".      status() -> String  the line under the messages, or "".
 ## target() -> Variant  `park` of the next stop, or null.
-## Fields: route; improved (a new record, the game reads and clears it); seed (a test sets it before a lap: the queues
-## repeat). Every lap has queues of its own.
+## Fields: route (set_route changes it); improved (a new record, the game reads and clears it); seed (a test sets it
+## before a lap: the queues repeat). Every lap has queues of its own.
 ##
 ## A stop is served once per standing: `_served` is let go only when the van is more than REARM away. That is also what
 ## keeps the start of a lap from being its end at once. Before the second stop of a lap a teleport takes hold of the
@@ -24,6 +26,7 @@ const Routes := preload("res://bus_routes.gd")
 const Run := preload("res://bus_run.gd")
 const StopArt := preload("res://bus_stop_art.gd")
 const Sharks := preload("res://bus_sharks.gd")
+const Plate := preload("res://bus_plate.gd")
 const Care := preload("res://cargo_care.gd")
 const MobileQuality := preload("res://mobile_quality.gd")
 const COMFORT := {"a0":6.0,"gain":3.0,"a0_flat":4.0,"gain_flat":4.0} # for cargo_care.gd; calibrated, see bus_routes.gd
@@ -62,6 +65,7 @@ var _hinge: Node3D
 var _book
 var _notices # notice_queue.gd, shared with the trials and the hauls
 var _touch := false
+var _plate: Node3D # in `_body`
 var _stops: Array[Dictionary] = [] # of the route, in order
 var _waits: Array[Vector3] = [] # their signs, where the first shark waits
 var _signs := Node3D.new()
@@ -92,8 +96,9 @@ func setup(course: Node3D, car: RigidBody3D, body: Node3D, hinge: Node3D, book, 
     _touch = touch
     for field: String in COMFORT:
         care.set(field,COMFORT[field])
-    for id: String in Routes.route(route).stops:
-        _stops.append(Routes.STOPS[id])
+    _list_stops()
+    _plate = Plate.make(route)
+    body.add_child(_plate)
     _signs.name = "BusStops"
     add_child(_signs)
     sharks = Sharks.new()
@@ -102,7 +107,22 @@ func setup(course: Node3D, car: RigidBody3D, body: Node3D, hinge: Node3D, book, 
     sharks.setup(body)
     seed = randi()
 
+func set_route(number: int) -> void:
+    if active() or number==route:
+        return
+    route = number
+    Plate.set_number(_plate,route)
+    _list_stops()
+    if _frames>=BUILD_FRAME:
+        _find_waits()
+    _hold(-1)
+    _fresh_queues()
+
 func step(dt: float, available: bool, towing: bool) -> void:
+    _step_lap(dt,available,towing)
+    Plate.set_lit(_plate,active())
+
+func _step_lap(dt: float, available: bool, towing: bool) -> void:
     _available = available
     _towing = towing
     if _frames<BUILD_FRAME:
@@ -170,7 +190,7 @@ func hud() -> String:
         return ""
     var near := _nearest()
     if not run.active and _distance(near)>=HINT_REACH:
-        return ""
+        return "" if _towing else _other_stop()
     if not run.active and near==_served:
         return ""
     if not run.active and _towing:
@@ -195,6 +215,25 @@ func status() -> String:
 func target() -> Variant:
     return _stops[_next()].park if run.active else null
 
+func _list_stops() -> void:
+    _stops.clear()
+    for id: String in Routes.route(route).stops:
+        _stops.append(Routes.STOPS[id])
+
+func _find_waits() -> void:
+    _waits.clear()
+    for stop in _stops:
+        _waits.append(_on_ground(Routes.sign_point(stop)))
+
+## The hint at a stop where this van has nothing to do, or "".
+func _other_stop() -> String:
+    var at := Vector2(_car.global_position.x,_car.global_position.z)
+    for id: String in Routes.STOPS:
+        if at.distance_to(Routes.STOPS[id].park)<HINT_REACH and not route in Routes.routes_of(id):
+            var numbers := Routes.routes_of(id)
+            return "ОСТАНОВКА  ·  здесь %s %s, твой — %d" % ["маршрут" if numbers.size()==1 else "маршруты"," и ".join(PackedStringArray(numbers.map(str))),route]
+    return ""
+
 ## Signs of all routes. They are built after MobileQuality.apply(), so its limits are applied here.
 func _build_stops() -> void:
     ground = StopArt.ground_of(_course)
@@ -202,8 +241,7 @@ func _build_stops() -> void:
         var stop := StopArt.make(Routes.STOPS[id],Routes.routes_of(id),ground)
         stop.name = "BusStop_"+id
         _signs.add_child(stop)
-    for stop in _stops:
-        _waits.append(_on_ground(Routes.sign_point(stop)))
+    _find_waits()
     if phone:
         MobileQuality.limit_far_props(_signs,[])
 
