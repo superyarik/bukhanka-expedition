@@ -118,7 +118,7 @@ func _couple(haul: TrailerHaul) -> void:
     if haul==_coupled:
         return
     if _coupled!=null:
-        notices.withdraw(_call(_coupled))
+        _take_back(_coupled)
     _coupled = haul
     _still = 0.0
     if haul==null:
@@ -127,6 +127,13 @@ func _couple(haul: TrailerHaul) -> void:
     if haul.state==State.HOME:
         haul.state = State.ON_WAY
         notices.push(_call(haul))
+        if haul.route.has("hint"):
+            notices.push(haul.route["hint"])
+
+## The texts of the start have no sense once the haul is off or over.
+func _take_back(haul: TrailerHaul) -> void:
+    notices.withdraw(_call(haul))
+    notices.withdraw(haul.route.get("hint",""))
 
 func _call(haul: TrailerHaul) -> String:
     return "Рейс: %s → %s  ·  %s" % [haul.route["title"],haul.route["to"],"цель — на карте" if _touch else "K — карта"]
@@ -140,6 +147,7 @@ func _step_towed(dt: float, haul: TrailerHaul) -> void:
     if _still<HOLD:
         return
     haul.state = State.DELIVERED
+    _take_back(haul)
     var stars := Care.stars(haul.care.integrity,false)
     improved = book.submit("haul/"+haul.route["id"],stars) or improved
     notices.push("Доставлено: %s  ·  груз %d %%  ·  звёзд: %d из 3" % [haul.route["title"],_percent(haul.care),stars])

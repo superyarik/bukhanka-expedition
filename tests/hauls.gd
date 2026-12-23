@@ -121,6 +121,7 @@ func _probe() -> void:
     await _bay_taken(route)
     await _every_route()
     await _wrong_zone()
+    await _hints()
     await _messages()
     await _with_trials()
     await _timed_run()
@@ -395,6 +396,41 @@ func _wrong_zone() -> void:
     check(in_play() and heard_of("Доставлено").is_empty() and game.logbook.record("haul/boat")==0.0 and game.logbook.record("haul/moto")==0.0,"the boat in the zone of the motorbike is not delivered (%s)" % [said])
     for id in ["boat","moto"]:
         game.logbook._cfg.set_value("records","haul/"+id,3.0)
+
+## A route with a hint says it right after its call, once; the hint goes with the haul.
+func _hints() -> void:
+    for route: Dictionary in Routes.TRAILER_ROUTES:
+        var trailer: RigidBody3D = rig.trailers[route["kind"]]
+        rig.detach()
+        rig.park_home(trailer)
+        await ticks(5)
+        await couple(trailer,FIELD,YAW)
+        await seconds(6.0)
+        var told: Array[String] = [hauls._call(hauls._coupled)]
+        if route["id"]=="kart":
+            told.append("В карьер с прицепом — в объезд с юга, дороги через кромку круты")
+        check(said==told,"%s: %d message(s) at the start (%s)" % [route["id"],told.size(),said])
+    var kart: RigidBody3D = rig.trailers[1]
+    var zone: Dictionary = Routes.TRAILER_ROUTES[1]
+    for ending in ["uncoupled","delivered","timed run"]:
+        rig.detach()
+        rig.park_home(kart)
+        await ticks(5)
+        game.message.text = "" # the same call twice in a row is heard twice
+        if ending=="delivered":
+            await couple(kart,zone["center"],zone["yaw"])
+        else:
+            await couple(kart,FIELD,YAW)
+        if ending=="uncoupled":
+            rig.detach()
+        elif ending=="timed run":
+            game._new_run()
+        await seconds(6.0)
+        check(heard_of("Рейс").size()==1 and heard_of("объезд").is_empty() and heard_of("Доставлено").size()==int(ending=="delivered"),"%s: the waiting hint goes with the haul (%s)" % [ending,said])
+    game._open_world()
+    rig.park_home(kart)
+    game.logbook._cfg.set_value("records","haul/kart",3.0)
+    await quiet()
 
 ## The queue is shared: a call that lost its sense goes, and the trials do not drop what the hauls say.
 func _messages() -> void:
