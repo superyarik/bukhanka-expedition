@@ -174,3 +174,6 @@ func _lines() -> void:
         check(nearest(there,Routes.STOPS[route.stops[0]].park)[1]<0.01 and there[-1].distance_to(back[0])<0.01 and back[-1].distance_to(there[0])<0.01,"line %d: a part begins and ends at the stops" % number)
         check(absf(length_of(there)-fposmod(places[1]-places[0],length))<0.05 and absf(length_of(there)+length_of(back)-length)<0.05,"line %d: the two parts are the whole loop" % number)
         check(absf(length_of(Routes.part(line,places[2],places[2]))-length)<0.05,"line %d: from a stop to itself is the whole loop" % number)
+    var square := PackedVector2Array([Vector2(0,0),Vector2(10,0),Vector2(10,10),Vector2(0,10),Vector2(0,0)])
+    check(Routes.part(square,10.0,25.0)==PackedVector2Array([Vector2(10,0),Vector2(10,10),Vector2(5,10)]),"a part that begins at a corner has it once")
+    check(Routes.part(square,30.0,10.0)==PackedVector2Array([Vector2(0,10),Vector2(0,0),Vector2(10,0)]),"also over the end of the line")

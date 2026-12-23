@@ -12,6 +12,7 @@ const TEXT := LogbookPage.TEXT
 const DIM := LogbookPage.DIM
 const MIN_FONT := LogbookPage.MIN_FONT
 const MAX_STARS := 3
+const MOST := 999999999.0 # of a total
 const LEFT := 10.0
 const MARGIN := 8.0 # on the right; the stops of the route 1 need 490 px
 const STARS_LEFT := 50.0 # from the right edge of the rows
@@ -23,7 +24,7 @@ var lines: Array[Dictionary] = []
 var stars: Array[Dictionary] = []
 var _shown := [] # the arguments of the last refresh
 
-func refresh(pages: Array, sharks: int, laps: int) -> void:
+func refresh(pages: Array, sharks: float, laps: float) -> void:
     var wanted := [pages,sharks,laps]
     if wanted==_shown:
         return
@@ -39,7 +40,7 @@ func refresh(pages: Array, sharks: int, laps: int) -> void:
     _line("МАРШРУТЫ",Vector2(LEFT,25),total_x-LEFT-22.0,13,AMBER)
     _line(total,Vector2(total_x,25),right-total_x+1.0,13,AMBER)
     stars.append({"route":0,"at":Vector2(total_x-10.0,20.5),"lit":true})
-    _line("Перевезено акул  %d   ·   Кругов  %d" % [maxi(sharks,0),maxi(laps,0)],Vector2(LEFT,45),right-LEFT,13,TEXT)
+    _line("Перевезено акул  %d   ·   Кругов  %d" % [_whole(sharks,MOST),_whole(laps,MOST)],Vector2(LEFT,45),right-LEFT,13,TEXT)
     for i in pages.size():
         _block(pages[i],BLOCKS+BLOCK*i,right)
     queue_redraw()
@@ -58,11 +59,15 @@ static func _width(words: String, font_size: int) -> float:
     return ThemeDB.fallback_font.get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
 
 static func _stars_of(page: Dictionary) -> int:
-    return int(clampf(page.stars,0.0,MAX_STARS))
+    return _whole(page.stars,MAX_STARS)
+
+## Within 0…most; 0 for what is no finite number.
+static func _whole(value: float, most: float) -> int:
+    return int(clampf(value,0.0,most)) if is_finite(value) else 0
 
 func _block(page: Dictionary, top: float, right: float) -> void:
     var earned := _stars_of(page)
-    var comfort := int(clampf(page.comfort,0.0,100.0))
+    var comfort := _whole(page.comfort,100.0)
     var number := str(page.number)
     _line(number,Vector2(LEFT+(PLATE.x-_width(number,14))*0.5,top+18.0),PLATE.x,14,Plate.BRIGHT)
     var x := LEFT+PLATE.x+8.0

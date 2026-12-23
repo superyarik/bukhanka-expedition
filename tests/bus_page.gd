@@ -142,11 +142,34 @@ func _by_hand() -> void:
     bus = null
     for i in 2:
         await physics_frame
+    await _start_with([["bus/1/stars",9],["bus/1/comfort",80],["bus/2/comfort",250],["bus/2/stars",-4],["bus/3/stars","три"],["bus/3/comfort",-20],["bus/4/stars",2.9],["bus/4/comfort","сто"]],-3,"много")
+    check(game.logbook.record("bus/1/stars")==9.0 and game.logbook.count("bus_sharks")==-3.0,"the changed file is read")
+    var shown := texts()
+    check([1,2,3,4].map(lit)==[3,0,0,2] and page.stars.filter(func(star: Dictionary) -> bool: return star.route>0).size()==12,"0…3 stars a route (%s)" % [[1,2,3,4].map(lit)])
+    check(shown.slice(0,3)==["МАРШРУТЫ","5 / 12","Перевезено акул  0   ·   Кругов  0"],"the sum is of what is shown, no total is negative (%s)" % [shown.slice(0,3)])
+    check([shown[6],shown[11],shown[16],shown[21]]==["лучший комфорт 80 %  ·  "+ROAD[1],"лучший комфорт 100 %  ·  "+ROAD[2],"ещё не пройден  ·  "+ROAD[3],"лучший комфорт 0 %  ·  "+ROAD[4]],"comfort is within 0…100 (%s)" % [[shown[6],shown[11],shown[16],shown[21]]])
+    _inside("a logbook changed by hand")
+    page.refresh(game.bus.pages(),123456789,98765432)
+    _inside("large totals")
+    game.free()
+    bus = null
+    for i in 2:
+        await physics_frame
+    await _start_with([["bus/1/stars",NAN],["bus/1/comfort",80],["bus/2/stars",INF],["bus/2/comfort",-INF],["bus/3/stars",2],["bus/3/comfort",NAN],["bus/4/stars",-INF],["bus/4/comfort",INF]],NAN,INF)
+    check(is_nan(game.logbook.record("bus/1/stars")) and is_inf(game.logbook.count("bus_laps")),"values that are no numbers are read")
+    shown = texts()
+    check([1,2,3,4].map(lit)==[0,0,2,0] and shown.slice(0,3)==["МАРШРУТЫ","2 / 12","Перевезено акул  0   ·   Кругов  0"],"they count as nothing (%s, %s)" % [[1,2,3,4].map(lit),shown.slice(0,3)])
+    check([shown[6],shown[11],shown[16],shown[21]]==["лучший комфорт 80 %  ·  "+ROAD[1],"ещё не пройден  ·  "+ROAD[2],"лучший комфорт 0 %  ·  "+ROAD[3],"ещё не пройден  ·  "+ROAD[4]],"and in the comfort (%s)" % [[shown[6],shown[11],shown[16],shown[21]]])
+    page.refresh(game.bus.pages(),-INF,NAN)
+    check(texts()[2]=="Перевезено акул  0   ·   Кругов  0","the totals too (%s)" % texts()[2])
+
+## The game with a logbook like this, the page open.
+func _start_with(records: Array, sharks: Variant, laps: Variant) -> void:
     var file := ConfigFile.new()
-    for one: Array in [["bus/1/stars",9],["bus/1/comfort",80],["bus/2/comfort",250],["bus/2/stars",-4],["bus/3/stars","три"],["bus/3/comfort",-20],["bus/4/stars",2.9],["bus/4/comfort","сто"]]:
+    for one: Array in records:
         file.set_value("records",one[0],one[1])
-    file.set_value("stats","bus_sharks",-3)
-    file.set_value("stats","bus_laps","много")
+    file.set_value("stats","bus_sharks",sharks)
+    file.set_value("stats","bus_laps",laps)
     file.save(PATH)
     game = load("res://lab.tscn").instantiate()
     root.add_child(game)
@@ -155,13 +178,5 @@ func _by_hand() -> void:
     bus = game.bus
     page = game.routes_page
     await ticks(30)
-    check(game.logbook.record("bus/1/stars")==9.0 and game.logbook.count("bus_sharks")==-3.0,"the changed file is read")
     game._show_map(true,2)
     await ticks(3)
-    var shown := texts()
-    check([1,2,3,4].map(lit)==[3,0,0,2] and page.stars.filter(func(star: Dictionary) -> bool: return star.route>0).size()==12,"0…3 stars a route (%s)" % [[1,2,3,4].map(lit)])
-    check(shown.slice(0,3)==["МАРШРУТЫ","5 / 12","Перевезено акул  0   ·   Кругов  0"],"the sum is of what is shown, no total is negative (%s)" % [shown.slice(0,3)])
-    check([shown[6],shown[11],shown[16],shown[21]]==["лучший комфорт 80 %  ·  "+ROAD[1],"лучший комфорт 100 %  ·  "+ROAD[2],"ещё не пройден  ·  "+ROAD[3],"лучший комфорт 0 %  ·  "+ROAD[4]],"comfort is within 0…100 (%s)" % [[shown[6],shown[11],shown[16],shown[21]]])
-    _inside("a logbook changed by hand")
-    page.refresh(game.bus.pages(),123456789,98765432)
-    _inside("large totals")

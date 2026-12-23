@@ -3,7 +3,8 @@ extends Control
 ## Apply the same handed projection to positions, roads, destinations and heading.
 const BUS_STOP := Color("#f2c94c")
 const BUS_LIT := 0.4 # how much lighter the line is during a lap
-const BUS_DONE := 0.35 # alpha
+const BUS_DONE := 0.35 # alpha of the travelled part
+const BUS_CASING := Color("#172520",0.8) # under the line: olive would not stand out from the roads
 var bounds: Rect2
 var paths: Array = []
 var places: Array = []
@@ -21,7 +22,8 @@ var bus_state: Dictionary = {}
 var bus_done := PackedVector2Array() # behind
 var bus_ahead := PackedVector2Array()
 var bus_stops := PackedVector2Array()
-var bus_color := Color.WHITE
+var bus_ahead_color := Color.WHITE
+var bus_done_color := Color.WHITE
 var trailers: Array[RigidBody3D] = []
 var towed: RigidBody3D
 
@@ -42,7 +44,9 @@ func set_bus(state: Dictionary) -> void:
     if is_same(state,bus_state) or (state.is_empty() and bus_state.is_empty()): return
     bus_state=state
     bus_target=state.get("next")
-    bus_color=state.get("color",Color.WHITE)
+    var color: Color=state.get("color",Color.WHITE)
+    bus_ahead_color=color if bus_target==null else color.lightened(BUS_LIT)
+    bus_done_color=Color(color,BUS_DONE)
     bus_stops=_projected(state.get("stops",PackedVector2Array()))
     var line:=_projected(state.get("line",PackedVector2Array()))
     var done: int=state.get("done",0)
@@ -100,12 +104,13 @@ func _draw() -> void:
         trial.append(_at(p))
     if trial.size()>1:
         draw_polyline(trial,Color("#e2b77f"),3.4 if large else 2.0,true)
-    # Bright during a lap, with the travelled part dim.
+    # The travelled part has no casing.
     var line_width:=2.2 if large else 1.0
-    if bus_ahead.size()>1:
-        draw_polyline(bus_ahead,bus_color if bus_target==null else bus_color.lightened(BUS_LIT),line_width,true)
     if bus_done.size()>1:
-        draw_polyline(bus_done,Color(bus_color,BUS_DONE),line_width,true)
+        draw_polyline(bus_done,bus_done_color,line_width,true)
+    if bus_ahead.size()>1:
+        draw_polyline(bus_ahead,BUS_CASING,line_width+(2.0 if large else 1.0),true)
+        draw_polyline(bus_ahead,bus_ahead_color,line_width,true)
     for item: Dictionary in places:
         var pos := _at(Vector2(item["x"],item["z"]))
         var color: Color = item.get("color",Color("#cfad75"))

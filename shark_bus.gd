@@ -17,9 +17,9 @@ extends Node3D
 ## elsewhere() -> bool  no lap, and no stop of this route is near: hud() can only name the routes of another stop, and
 ##                    any line of a trailer comes before that.
 ## target() -> Variant  `park` of the next stop, or null.
-## map_state() -> Dictionary  for both maps, {} while the bus is not available: "line" (closed), "stops" (their `park`),
+## map_state() -> Dictionary  for both maps, {} while `available` is false, a trailer changes nothing: "line" (closed), "stops" (their `park`),
 ##                    "color" (of the van), "next" (target()) and "done": how many points of the line are behind. During a lap the
-##                    line begins at the start and has a point at the next stop. The same object until something of it changes.
+##                    line begins at the start, and the last point behind is at the last served stop. The same object until something of it changes.
 ## pages() -> Array   the four routes and their records as they are in the logbook, for bus_page.gd.
 ## Fields: route (set_route changes it); improved (a new record, the game reads and clears it); seed (a test sets it
 ## before a lap: the queues repeat). Every lap has queues of its own.
@@ -230,7 +230,7 @@ func target() -> Variant:
     return _stops[_next()].park if run.active else null
 
 func map_state() -> Dictionary:
-    if not _available or _towing:
+    if not _available:
         return {}
     var place := Vector2i(_start,run.next) if run.active else Vector2i(-1,-1)
     if _map.is_empty() or place!=_map_place:
@@ -252,11 +252,11 @@ func _map_now() -> Dictionary:
     var done := 0
     if run.active:
         var from := Routes.along(_line,_stops[_start].park)
-        var to := Routes.along(_line,_stops[_next()].park)
-        points = Routes.part(_line,from,to)
-        done = points.size()
-        if _next()!=_start:
-            points.append_array(Routes.part(_line,to,from).slice(1))
+        var served := Routes.along(_line,_stops[(_start+run.next-1)%_stops.size()].park)
+        points = Routes.part(_line,from,served)
+        if run.next>1: # else only the start is served, and that part is the whole loop
+            done = points.size()
+            points.append_array(Routes.part(_line,served,from).slice(1))
     return {"line":points,"stops":PackedVector2Array(_stops.map(func(stop: Dictionary) -> Vector2: return stop.park)),
         "done":done,"next":target(),"color":Fleet.STRIPE[Routes.VAN_ROUTE.find(route)].lightened(0.25)}
 

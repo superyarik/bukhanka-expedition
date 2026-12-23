@@ -183,6 +183,7 @@ static func along(points: PackedVector2Array, at: Vector2) -> float:
     return found
 
 ## The part of a closed line between two places along it, over its end if `to` is not after `from`.
+## No point comes twice in a row.
 static func part(points: PackedVector2Array, from: float, to: float) -> PackedVector2Array:
     if to<=from:
         var over := part(points,from,_length(points))
@@ -196,11 +197,15 @@ static func part(points: PackedVector2Array, from: float, to: float) -> PackedVe
             out.append(points[i].move_toward(points[i+1],from-passed))
         if not out.is_empty():
             if passed+step>=to:
-                out.append(points[i].move_toward(points[i+1],to-passed))
+                _add(out,points[i].move_toward(points[i+1],to-passed))
                 return out
-            out.append(points[i+1])
+            _add(out,points[i+1])
         passed += step
     return out
+
+static func _add(points: PackedVector2Array, at: Vector2) -> void:
+    if not points[-1].is_equal_approx(at):
+        points.append(at)
 
 static func _length(points: PackedVector2Array) -> float:
     var total := 0.0

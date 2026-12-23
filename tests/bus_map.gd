@@ -1,6 +1,6 @@
 extends "res://tests/bus_exits.gd"
 ## The route of the bus on both maps: the line and the stops of the van's own route, gone whenever the bus is not
-## available, another one after a swap in a garage, the travelled part and the next stop during a lap. And the caption
+## available (a trailer changes nothing), another one after a swap in a garage, the travelled part and the next stop during a lap. And the caption
 ## under the map.
 const FreeMap = preload("res://free_map.gd")
 var maps: Array = []
@@ -50,7 +50,7 @@ func _own_route(label: String) -> void:
     check(keys==["color","done","line","next","stops"],"%s: the state has its five fields (%s)" % [label,keys])
     check(state.line==line and state.stops==parks(number) and state.color==colour() and state.done==0 and state.next==null,"%s: the line and the stops of the route %d in the colour of the van" % [label,number])
     for map: Control in maps:
-        check(map.bus_ahead==projected(map,line) and map.bus_done.is_empty() and map.bus_stops==projected(map,parks(number)) and map.bus_color==colour() and map.bus_target==null,"%s: the %s map has all of it, nothing travelled, no diamond" % [label,"large" if map.large else "small"])
+        check(map.bus_ahead==projected(map,line) and map.bus_done.is_empty() and map.bus_stops==projected(map,parks(number)) and map.bus_ahead_color==colour() and map.bus_target==null,"%s: the %s map has all of it, nothing travelled, no diamond" % [label,"large" if map.large else "small"])
         var room := Rect2(Vector2.ZERO,map.size)
         check(Array(map.bus_ahead).all(func(p: Vector2) -> bool: return room.has_point(p)),"%s: the line lies inside the %s map" % [label,"large" if map.large else "small"])
 
@@ -73,7 +73,12 @@ func _nothing() -> void:
     _own_route("after the taxi")
     couple()
     await ticks(3)
-    check(game.trailer_rig.attached!=null and empty(),"no line with a trailer")
+    check(game.trailer_rig.attached!=null,"a trailer is coupled")
+    _own_route("with a trailer")
+    game._show_map(true)
+    await ticks(3)
+    _fits(("КАРТА ещё раз — журнал" if game.touch_ui else "K — журнал")+"   ·   Линия — маршрут 1   ·   Янтарный — цель","a trailer")
+    game._show_map(false)
     await _restore()
     await ticks(3)
     _own_route("after the trailer")
@@ -113,31 +118,36 @@ func _fits(words: String, label: String) -> void:
     check(game.map_legend.text==words,"the caption with %s (%s)" % [label,game.map_legend.text])
     check(game.map_legend.position.x+wide<=game.expanded_map.position.x+game.expanded_map.size.x,"it is no wider than the map (%.0f px)" % wide)
 
-## From the start of the lap to the next stop the line is travelled, the rest is ahead.
-func _between(from: String, to: String, label: String) -> void:
+## From the start of the lap to the last served stop the line is travelled; the leg to the next one is ahead.
+func _between(from: String, served: String, to: String, label: String) -> void:
     var number: int = bus.route
     var line: PackedVector2Array = Routes.line(number,game.course)
     var state: Dictionary = bus.map_state()
     var a: float = Routes.along(line,Routes.STOPS[from].park)
-    var b: float = Routes.along(line,Routes.STOPS[to].park)
+    var b: float = Routes.along(line,Routes.STOPS[served].park)
     var length: float = Routes.length(number,game.course)
     var behind: PackedVector2Array = state.line.slice(0,state.done)
-    var expected := length if from==to else fposmod(b-a,length)
-    check(state.done>0 and absf(length_of(behind)-expected)<0.1 and absf(length_of(state.line)-length)<0.1,"%s: %.0f m of %.0f are behind" % [label,length_of(behind),length])
-    check(behind[0].distance_to(Routes.STOPS[from].park)<=3.0 and behind[-1].distance_to(Routes.STOPS[to].park)<=3.0,"%s: from %s to %s" % [label,from,to])
+    var expected := fposmod(b-a,length)
+    check((state.done==0)==(from==served) and absf(length_of(behind)-expected)<0.1 and absf(length_of(state.line)-length)<0.1,"%s: %.0f m of %.0f are behind" % [label,length_of(behind),length])
+    var rest: PackedVector2Array = state.line.slice(maxi(state.done-1,0))
+    check(state.line[0].distance_to(Routes.STOPS[from].park)<=3.0 and state.line[-1].distance_to(state.line[0])<0.01 and rest[0].distance_to(Routes.STOPS[served].park)<=3.0,"%s: travelled from %s to %s" % [label,from,served])
+    var near := INF
+    for i in rest.size()-1:
+        near = minf(near,Geometry2D.get_closest_point_to_segment(Routes.STOPS[to].park,rest[i],rest[i+1]).distance_to(Routes.STOPS[to].park))
+    check(near<=3.0,"%s: the way to %s is ahead" % [label,to])
     check(state.next==Routes.STOPS[to].park and state.stops==parks(number) and state.color==colour(),"%s: the next stop is %s" % [label,to])
     for map: Control in maps:
-        var rest := PackedVector2Array() if from==to else projected(map,state.line.slice(state.done-1))
-        check(map.bus_done==projected(map,behind) and map.bus_ahead==rest and map.bus_target==state.next,"%s: the %s map has both parts and the diamond" % [label,"large" if map.large else "small"])
+        check(map.bus_ahead_color==colour().lightened(FreeMap.BUS_LIT) and map.bus_done_color==Color(colour(),0.35),"%s: brighter ahead, dim behind" % label)
+        check(map.bus_done==projected(map,behind) and map.bus_ahead==projected(map,rest) and map.bus_target==state.next,"%s: the %s map has both parts and the diamond" % [label,"large" if map.large else "small"])
 
 func _lap_line() -> void:
     await lap("proseka")
-    _between("proseka","khutor","after the start")
+    _between("proseka","proseka","khutor","after the start")
     await _cached()
     await serve("khutor")
-    _between("proseka","square","one stop later")
+    _between("proseka","khutor","square","one stop later")
     await serve("pond") # skips two
-    _between("proseka","kordon","after skipped stops")
+    _between("proseka","pond","kordon","after skipped stops")
     bus.leave()
     await ticks(3)
     _own_route("after the lap")
@@ -145,7 +155,7 @@ func _lap_line() -> void:
 func _last_leg() -> void:
     await lap("kordon")
     await serve("pond")
-    _between("kordon","kordon","on the last leg")
+    _between("kordon","pond","kordon","on the last leg")
     await serve("kordon")
     check(not bus.active(),"the lap is over")
     _own_route("after a whole lap")
@@ -157,7 +167,7 @@ func _swap() -> void:
         check(bus.map_state().line==Routes.line(trim+1,game.course),"the line follows the van %d" % trim)
         _own_route("after the swap to %s" % game.garage.TRIM_NAMES[trim])
     await lap("northbank")
-    _between("northbank","fork","on the route 4")
+    _between("northbank","northbank","fork","on the route 4")
     bus.leave()
     await ticks(3)
 

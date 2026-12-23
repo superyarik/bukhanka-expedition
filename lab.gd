@@ -1210,7 +1210,7 @@ func _refresh_journal(sections: Array) -> void:
     journal.refresh(logbook,course.exploration_places(),sections)
 
 func _refresh_routes() -> void:
-    routes_page.refresh(bus.pages(),int(logbook.count("bus_sharks")),int(logbook.count("bus_laps")))
+    routes_page.refresh(bus.pages(),logbook.count("bus_sharks"),logbook.count("bus_laps"))
 
 ## Optional trials at the sites: free roam only, never with a passenger or during a lap of the bus. Hauls: free roam only.
 func _step_jobs(dt: float) -> void:
