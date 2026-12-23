@@ -198,7 +198,7 @@ done
    Флаг установки шаблона работает только вместе с экспортом: отдельно он просто запускает игру. Нужны Android build-tools **36.1.0** и JDK 17+.
    
    Проверь:
-   - через `aapt2 dump badging`: пакет `org.bukhankalab.expedition.android`, версия, только `arm64-v8a`, не debuggable, minSdk 24, targetSdk 36;
+   - через `aapt2 dump badging`: пакет `com.superyarik.bukhankalab`, версия, только `arm64-v8a`, не debuggable, minSdk 24, targetSdk 36;
    - провайдеры с суффиксами `.fileprovider` и `.androidx-startup`;
    - `zipalign -c -P 16 -v 4` и выравнивание нативных ELF под 16 КБ.
    
@@ -206,13 +206,21 @@ done
 4. **Черновик.** Создай черновик релиза с ZIP и `Bukhanka-Expedition-X.Y.Z-Android-arm64-ALIGNED-UNSIGNED.apk`. На `main` запусти workflow [Sign Android APK in a draft release](https://github.com/superyarik/bukhanka-expedition/actions/workflows/sign-android-draft.yml) с полями `release_tag`, `unsigned_sha256`, `version_name`, `version_code`. Запустить его может только владелец репозитория. CI подписывает, проверяет и заменяет неподписанный файл на `Bukhanka-Expedition-X.Y.Z-Android-arm64.apk`; сам релиз он не публикует.
 5. **Проверка и публикация.** В черновике должно быть ровно два файла. Сверь сертификат: `apksigner verify --print-certs` → SHA-256 **bdb7bfb1e2eed041595ff5e41b9814de2fab3e5b06a56ce33f4c4d5ae6baff37**. Опубликуй как Latest и проверь, что запускатели берут новую версию. Не перезаписывай старые релизы.
 
+**Google Play.** В магазин идёт не APK, а AAB из того же снимка, подписанный тем же ключом (для Play это ключ загрузки).
+
+1. В копии для экспорта добавь в пресет `gradle_build/export_format=1` (и `package/signed=false`, как для APK) и экспортируй: `HOME=<build-home> godot --headless --path <копия> --export-release "Android" raw.aab`. Игровые файлы попадают в пакет ресурсов `assetPackInstallTime`, он ставится вместе с игрой.
+2. Создай отдельный черновик релиза с тегом `play-vX.Y.Z` и файлом `Bukhanka-Expedition-X.Y.Z-Android-UNSIGNED.aab`. На `main` запусти workflow [Sign Android bundle for Google Play in a draft release](https://github.com/superyarik/bukhanka-expedition/actions/workflows/sign-android-bundle.yml) с теми же четырьмя полями. Он проверяет пакет, версию, отсутствие разрешений и выравнивание библиотек, подписывает через `jarsigner` и заменяет файл на `Bukhanka-Expedition-X.Y.Z-Android.aab`.
+3. Скачай подписанный AAB, загрузи его в Play Console и удали черновик `play-vX.Y.Z`: в опубликованные релизы AAB не кладём. `version/code` в Play тоже только растёт.
+
+Тексты, скриншоты и ответы на анкеты Play Console лежат у владельца вне репозитория.
+
 **Веб-версия** лежит в ветке `gh-pages` и открывается по адресу <https://superyarik.github.io/bukhanka-expedition/>. Ветка состоит из одного коммита без истории: при каждой выкладке он заменяется, чтобы 55 МБ сборки не копились в репозитории.
 
 1. Экспортируй из чистой копии нужного коммита: `HOME=<build-home> godot --headless --path <копия> --export-release "Web" <папка>/index.html`.
 2. Проверь локально: `python3 -m http.server` в этой папке, открой страницу в настольном браузере и в режиме телефона с касаниями. В консоли не должно быть ошибок, педали должны отвечать. Если менял то, что касается кэша или обновления, проверь и их: вторая загрузка кладёт `index.wasm` и `index.pck` в кэш, без сети игра стартует, а после подмены папки новым экспортом страница сама перезагружается и в кэше остаётся только новая сборка.
 3. В пустой папке вне рабочих деревьев: `git init`, ветка `gh-pages`, адрес автора noreply, файлы сборки и пустой `.nojekyll`, один коммит, `git push --force` в `gh-pages`. Через минуту-две проверь страницу по адресу выше.
 
-**Ключ подписи.** С 0.26.0 используется новый ключ (сборки до 0.25.5 были подписаны другим, на 0.26.0 игроку пришлось переустанавливать игру). Ключ хранится у владельца и в секретах окружения `android-signing` (только `main`). Workflow **Check Android signing key** проверяет отпечаток, не выпуская APK. Никогда не создавай новый ключ и не меняй `package` — иначе игроки снова потеряют сохранения. Не извлекай секреты из CI и не копируй их никуда.
+**Ключ подписи.** С 0.26.0 используется новый ключ (сборки до 0.25.5 были подписаны другим, на 0.26.0 игроку пришлось переустанавливать игру). Ключ хранится у владельца и в секретах окружения `android-signing` (только `main`). Workflow **Check Android signing key** проверяет отпечаток, не выпуская APK. Имя пакета с 0.38.0 — `com.superyarik.bukhankalab`: владелец сменил его для Google Play. Сборки до 0.37.0 включительно ставились под прежним именем; новая ставится рядом как другое приложение, сохранения старой в неё не переходят. Никогда не создавай новый ключ и больше не меняй `package` — иначе игроки снова потеряют сохранения. Не извлекай секреты из CI и не копируй их никуда.
 
 ## 6. Правила репозитория
 
