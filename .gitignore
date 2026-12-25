@@ -13,3 +13,12 @@ export/
 export_credentials.cfg
 # OS noise
 .DS_Store
+# Desktop distribution and signing credentials
+*.app/
+*.exe
+*.pkg
+*.pfx
+*.p8
+*.key
+*.pem
+*.certSigningRequest

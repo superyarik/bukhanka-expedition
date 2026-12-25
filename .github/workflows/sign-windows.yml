@@ -1,0 +1,95 @@
+name: Build and verify Windows x64
+on:
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Submit the build to SignPath Foundation for signing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'superyarik/bukhanka-expedition' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: windows-2025
+    timeout-minutes: 25
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch pinned Godot 4.8 and Windows release template
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          function Get-GodotAsset($name, $sha) {
+            $url = "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_$name"
+            curl.exe --fail --location --silent --show-error --retry 3 $url -o $name
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash $name).Hash -ne $sha) { throw "Invalid $name" }
+          }
+          Get-GodotAsset win64.exe.zip a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001
+          Get-GodotAsset export_templates.tpz b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78
+          Expand-Archive win64.exe.zip -DestinationPath godot
+          $dest = "$env:APPDATA\Godot\export_templates\4.8.stable"
+          7z e -tzip export_templates.tpz "-o$dest" templates/windows_release_x86_64.exe templates/windows_release_x86_64_console.exe templates/version.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Template extraction failed.' }
+      - name: Export a single EXE and test boot
+        shell: pwsh
+        run: |
+          $godot = "$env:RUNNER_TEMP\godot\Godot_v4.8-stable_win64_console.exe"
+          $exe = "$env:RUNNER_TEMP\Bukhanka.exe"
+          & $godot --headless --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Import failed.' }
+          & $godot --headless --export-release "Windows Desktop" $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Export failed.' }
+          ./tools/desktop/check-windows.ps1 -Exe $exe
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Windows-x64-UNSIGNED
+          path: ${{ runner.temp }}/Bukhanka.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    needs: build
+    if: inputs.sign && github.triggering_actor == github.repository_owner
+    runs-on: windows-2025
+    environment: windows-signing
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/desktop
+      - name: Check signing configuration
+        shell: pwsh
+        env:
+          CERT: ${{ vars.SIGNPATH_CERT_SHA256 }}
+        run: |
+          if ($env:CERT -notmatch '^[a-f0-9]{64}$') { throw 'Missing SIGNPATH_CERT_SHA256.' }
+      - uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.artifact }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 2100
+          output-artifact-directory: ${{ runner.temp }}/signed
+      - name: Verify publisher, timestamp and signed game boot
+        shell: pwsh
+        env:
+          CERT: ${{ vars.SIGNPATH_CERT_SHA256 }}
+        run: ./tools/desktop/check-windows.ps1 -Exe "$env:RUNNER_TEMP\signed\Bukhanka.exe" -SignerSHA256 $env:CERT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Windows-x64-SIGNED
+          path: ${{ runner.temp }}/signed/Bukhanka.exe
+          if-no-files-found: error

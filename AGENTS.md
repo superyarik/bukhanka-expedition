@@ -1,6 +1,6 @@
 # AGENTS.md · Буханка: Экспедиция
 
-Руководство для разработчика или агента, который впервые открыл проект. Снимок на момент записи — версия 0.38.0. Для новой задачи сверься с [Latest](https://github.com/superyarik/bukhanka-expedition/releases/latest) и веткой `main`.
+Руководство для разработчика или агента, который впервые открыл проект. Снимок на момент записи — версия 0.39.0. Для новой задачи сверься с [Latest](https://github.com/superyarik/bukhanka-expedition/releases/latest) и веткой `main`.
 
 ## 1. Устройство репозитория
 
@@ -12,8 +12,9 @@
 | `art/`, `audio/` | модели GLB, текстуры, звуки и скрипты их генерации |
 | `addons/gevp/` | физика машины Godot Easy Vehicle Physics, MIT; сохраняй её `LICENSE` |
 | `tests/` | headless-сценарии (`extends SceneTree`) |
+| `tools/desktop/` | сборка автономного HTML, проверка EXE и локальные тесты macOS |
 | `launchers/` | запускатели игрока для macOS и Windows |
-| `.github/workflows/` | подпись Android APK в черновике релиза и проверка ключа |
+| `.github/workflows/` | подпись APK и AAB, проверка ключа и сборка Windows |
 | `tools/android/`, `tools/perf/` | запасной экспорт APK без Gradle, скрипты замеров |
 | `docs/` | история версий, замеры производительности, старые заметки |
 
@@ -187,9 +188,9 @@ done
 
 ## 5. Выпуск
 
-Игра доставляется через GitHub Releases: ZIP проекта для запускателей и подписанный APK для Android. Документация сама по себе новой сборки не требует.
+В GitHub Releases входят автономный HTML, Windows EXE, ZIP проекта для запускателей и подписанный APK для Android. Документация сама по себе новой сборки не требует.
 
-1. **Версия.** Выбери новый `vX.Y.Z`. Обнови `application/config/version` в `project.godot`, `version/name` и строго возрастающий `version/code` в `export_presets.cfg`. Последняя сборка — 0.38.0 / code 57 на GitHub и code 58 в Google Play (код 57 там сгорел при первой загрузке, до смены ключа подписи на наш). Следующий код — 59: в Play код нельзя использовать повторно, даже если загруженный файл потом удалён.
+1. **Версия.** Выбери новый `vX.Y.Z`. Обнови `application/config/version` в `project.godot`, `version/name` и строго возрастающий `version/code` в `export_presets.cfg`. Последняя сборка — 0.39.0 / code 59 на GitHub, в Google Play ранее использован code 58. Следующий код — 60, в Play код нельзя использовать повторно, даже если загруженный файл потом удалён.
 2. **ZIP.** `git archive --format=zip -o Bukhanka-Expedition-X.Y.Z-Godot.zip HEAD ':!.github' ':!launchers'`. `project.godot` при этом лежит в корне. Распакуй готовый ZIP в пустую папку, повтори импорт, старт `--quit-after 10` (так проверяет запускатель) и ключевые тесты. Запиши SHA-256.
 3. **APK.** Экспортируй из того же снимка, в отдельной копии, где в пресете `package/signed=false`. Шаблоны экспорта Godot 4.8 и настройки редактора (`export/android/android_sdk_path`, `export/android/java_sdk_path`) держи в отдельном `HOME`, чтобы не трогать установку пользователя:
    ```bash
@@ -204,7 +205,10 @@ done
    
    Запасной путь без Gradle — `tools/android/repair_legacy_apk.py`.
 4. **Черновик.** Создай черновик релиза с ZIP и `Bukhanka-Expedition-X.Y.Z-Android-arm64-ALIGNED-UNSIGNED.apk`. На `main` запусти workflow [Sign Android APK in a draft release](https://github.com/superyarik/bukhanka-expedition/actions/workflows/sign-android-draft.yml) с полями `release_tag`, `unsigned_sha256`, `version_name`, `version_code`. Запустить его может только владелец репозитория. CI подписывает, проверяет и заменяет неподписанный файл на `Bukhanka-Expedition-X.Y.Z-Android-arm64.apk`; сам релиз он не публикует.
-5. **Проверка и публикация.** В черновике должно быть ровно два файла. Сверь сертификат: `apksigner verify --print-certs` → SHA-256 **bdb7bfb1e2eed041595ff5e41b9814de2fab3e5b06a56ce33f4c4d5ae6baff37**. Опубликуй как Latest и проверь, что запускатели берут новую версию. Не перезаписывай старые релизы.
+5. **Проверка и публикация.** После подписи APK в черновике сначала должны остаться ZIP и подписанный APK. Сверь сертификат: `apksigner verify --print-certs` → SHA-256 **bdb7bfb1e2eed041595ff5e41b9814de2fab3e5b06a56ce33f4c4d5ae6baff37**. Затем добавь обе новые сборки из того же коммита по [инструкции](tools/desktop/README.md).
+   - `Bukhanka-Expedition.html` — пресет Web Offline и `tools/desktop/offline.py`. Проверь открытие локального файла без сети и управление в WebKit и Chromium.
+   - `Bukhanka-Expedition-Win64.exe` — из workflow Build and verify Windows x64 после проверки запуска. До одобрения SignPath явно указывай отсутствие подписи.
+   - Имена HTML и EXE постоянные для ссылок `releases/latest/download` в README. Перед публикацией проверь четыре файла, их SHA-256 и отсутствие неподписанного APK. Опубликуй как Latest и проверь ссылки и выбор ZIP обоими запускателями. Не перезаписывай старые релизы.
 
 **Google Play.** В магазин идёт не APK, а AAB из того же снимка, подписанный тем же ключом (для Play это ключ загрузки).
 

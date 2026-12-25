@@ -1,0 +1,66 @@
+"""Pack a single-threaded Godot 4.8 Web Offline export into a local HTML file."""
+import argparse
+from base64 import b64encode
+import gzip
+from pathlib import Path
+
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError(f"Unexpected Godot web template, expected one {old!r}")
+    return text.replace(old, new)
+
+
+def pack(src, dest):
+    html = (src / "index.html").read_text(encoding="utf-8")
+    js = (src / "index.js").read_text(encoding="utf-8")
+    if '"serviceWorker":' in html or 'GODOT_THREADS_ENABLED = false;' not in html:
+        raise ValueError("Use the Web Offline preset with PWA and threads disabled.")
+    for suffix in ("png", "icon.png", "apple-touch-icon.png"):
+        name = "index." + suffix
+        image = b64encode((src / name).read_bytes()).decode("ascii")
+        html = replace_once(html, f'"{name}"', f'"data:image/png;base64,{image}"')
+
+    # Only redirect Godot's asset loader. Leave the browser's fetch API intact.
+    js = replace_once(js, "return fetch(file).then(", "return bundledAsset(file).then(")
+    # Local files have no service worker registration, even when the API exists.
+    callback = "function _godot_js_pwa_cb(p_update_cb){"
+    js = replace_once(js, callback, callback + 'if(location.protocol==="file:")return;')
+    for suffix in ("audio.worklet.js", "audio.position.worklet.js"):
+        data = b64encode((src / ("index." + suffix)).read_bytes()).decode("ascii")
+        url = f'"data:text/javascript;base64,{data}"'
+        js = replace_once(js, 'return `${loadPath}.' + suffix + '`;', f"return {url};")
+    if "</script" in js.lower():
+        raise ValueError("Cannot inline this generated engine script.")
+
+    assets = []
+    for name in ("index.wasm", "index.pck"):
+        compressed = gzip.compress((src / name).read_bytes(), compresslevel=6, mtime=0)
+        data = b64encode(compressed).decode("ascii")
+        assets.append(f'<script type="application/octet-stream" id="{name}">{data}</script>')
+
+    loader = """
+async function bundledAsset(name) {
+    const tag = document.getElementById(name);
+    if (!tag) throw new Error("Missing game file " + name);
+    if (!window.DecompressionStream) throw new Error("Обновите браузер для запуска игры.");
+    const raw = atob(tag.textContent);
+    tag.remove();
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i);
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    const type = name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
+    return new Response(stream, {headers: {"Content-Type": type}});
+}
+"""
+    content = "\n".join(assets) + "\n<script>" + loader + js + "\n</script>"
+    html = replace_once(html, '<script src="index.js"></script>', content)
+    dest.write_text(html.replace('<html lang="en">', '<html lang="ru">'), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("export_dir", type=Path)
+    parser.add_argument("html", type=Path)
+    args = parser.parse_args()
+    pack(args.export_dir, args.html)
