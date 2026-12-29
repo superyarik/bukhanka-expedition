@@ -10,7 +10,7 @@ signal finished
 const SPLASH_BACK := Color(0.016,0.02,0.012) # boot_splash/bg_color
 const PER_FRAME := 8    # samples of one frame, so that the app stays responsive
 const SIZE := 0.1       # metres, the longest side of a sample
-const DISTANCE := 3.0   # metres in front of the camera: inside the sun shadow and the lamp cone
+const DISTANCE := 3.0   # metres in front of the camera, where a sample is drawn without `beside`
 
 var count := 0
 var beside: Node3D # the samples are drawn here: the lamps that reach a mesh shape its shader
@@ -93,7 +93,8 @@ func _draw(camera: Camera3D) -> void:
     for lit in [false,true]:
         for lamp in lamps:
             lamp.visible = lit
-        # The samples by day only: no measured event freezes on one lit by the headlights.
+        # The samples by day only, a trade-off: a lamp pass over them costs about 1.1 s of a first
+        # start on the M12. Without it short freezes remain at the first night and winter night.
         var shown: Array = [] if lit else nodes
         for first in range(0,maxi(shown.size(),1),PER_FRAME):
             for i in range(first,mini(first+PER_FRAME,shown.size())):

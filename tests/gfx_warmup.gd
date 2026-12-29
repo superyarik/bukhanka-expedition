@@ -74,9 +74,14 @@ func _run() -> void:
         drawn.draws = true
         drawn.frame_drawn = process_frame
         drawn.add(material,BoxMesh.new())
+        drawn.beside = lamp
         paused = was_paused
         drawn.run(game.chase)
         check(drawn.running and paused,"the tree is paused while the warm-up draws (before: %s)" % was_paused)
+        var samples: Array = game.chase.get_children().filter(func(node: Node) -> bool:
+            return node is GeometryInstance3D and node.material_override==material)
+        check(samples.size()==1 and samples[0].global_position.distance_to(lamp.global_position)<0.5,
+            "the sample itself is drawn at the node it was given, not in front of the camera")
         if drawn.running:
             await drawn.finished
         check(paused==was_paused,"after the warm-up the pause is as it was: %s" % was_paused)
