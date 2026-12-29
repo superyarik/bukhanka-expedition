@@ -5,7 +5,7 @@ extends SceneTree
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const GraphicsLighting = preload("res://graphics_lighting.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
-const OWNED := ["ssao_enabled","ssao_radius","ssao_intensity","glow_enabled","glow_intensity","glow_bloom",
+const OWNED := ["ssao_enabled","ssao_radius","ssao_intensity","glow_enabled",
     "adjustment_enabled","adjustment_brightness","adjustment_contrast","adjustment_saturation"]
 const PAINTED := ["fog_density","fog_light_color","ambient_light_color","ambient_light_energy"]
 const SKY := ["sky_top_color","sky_horizon_color","ground_horizon_color","ground_bottom_color"]
@@ -33,6 +33,7 @@ func _run() -> void:
     _game_lighting()
     _repeat_apply()
     _day_night_snow_roundtrip()
+    _lamp_halos()
     print("GFX_LIGHTING failures=",failures)
     quit(1 if failures else 0)
 
@@ -73,11 +74,10 @@ func _game_lighting() -> void:
     check(GraphicsProfile.disabled("ao")==("ao" in off) and GraphicsProfile.disabled("glow")==("glow" in off)
         and not GraphicsProfile.disabled("trees"),"--gfx-disable is read as a list: %s" % off)
     check(env.ssao_enabled==(profile.ssao and not "ao" in off),"%s: SSAO %s" % [profile.id,env.ssao_enabled])
-    check(env.glow_enabled==(profile.glow and not "glow" in off),"%s: glow %s" % [profile.id,env.glow_enabled])
+    # Switching the engine's glow on alone moves half the pixels of a night frame, so no profile does.
+    check(not env.glow_enabled,"%s: the engine's glow stays off" % profile.id)
     if env.ssao_enabled:
         check(is_equal_approx(env.ssao_radius,0.8) and is_equal_approx(env.ssao_intensity,1.0),"SSAO radius 0.8, intensity 1.0")
-    if env.glow_enabled:
-        check(is_equal_approx(env.glow_intensity,0.65) and is_equal_approx(env.glow_bloom,0.08),"glow intensity 0.65, bloom 0.08")
     check(not env.adjustment_enabled and is_equal_approx(env.adjustment_brightness,1.0)
         and is_equal_approx(env.adjustment_contrast,1.0) and is_equal_approx(env.adjustment_saturation,1.0),
         "colour adjustments are neutral and off")
@@ -136,3 +136,60 @@ func _day_night_snow_roundtrip() -> void:
     check(darkest<0.2,"the cycles go through a snowy night: ambient %.3f" % darkest)
     var moved := _moved(before,_snapshot())
     check(moved.is_empty(),"20 day, night and snow cycles return the picture: %s" % [moved])
+
+## The halo of every lit lamp stands where the lamp is and is as strong as the lamp.
+func _lamp_halos() -> void:
+    var asked := _asked()
+    var wanted: bool = asked.profile.glow and not "glow" in asked.off
+    var halos: Node = game.get("halos")
+    check((halos!=null)==wanted,"%s: lamp halos %s" % [asked.profile.id,"there" if halos!=null else "not there"])
+    if halos==null:
+        return
+    var lamps: Node3D = game.lamps
+    var skin: Node3D = game.body_art
+    var drive := func(brake: bool, back: bool, night: float) -> Dictionary:
+        lamps.advance(0.0,night,brake,back,0.0)
+        halos.update(night)
+        var seen := {}
+        for id: String in ["head","tail","stop","reverse"]:
+            seen[id] = halos.strength(skin,id)
+        return seen
+    var idle: Dictionary = drive.call(false,false,1.0)
+    check(idle.head>0.0 and idle.tail>0.0 and idle.stop==0.0 and idle.reverse==0.0,"running lamps at night: %s" % idle)
+    var braking: Dictionary = drive.call(true,false,1.0)
+    check(braking.stop>2.0*braking.tail and is_equal_approx(braking.tail,idle.tail),"stop lamps stand out from tail lamps: %s" % braking)
+    var backing: Dictionary = drive.call(false,true,1.0)
+    check(backing.reverse>0.0 and backing.stop==0.0,"reversing lamp: %s" % backing)
+    var day: Dictionary = drive.call(true,true,0.0)
+    check(day.values().max()==0.0,"no halo in daylight: %s" % day)
+    lamps.set_headlights(false)
+    var dark: Dictionary = drive.call(false,false,1.0)
+    check(dark.head==0.0 and dark.tail==0.0,"lamps switched off, halos gone: %s" % dark)
+    lamps.set_headlights(true)
+    var at: Array = halos.places(skin,"reverse")
+    check(at.size()==1 and at[0].distance_to(Vector3(-0.55,0.60,2.135))<0.1,"one halo on the reversing lamp: %s" % [at])
+    at = halos.places(skin,"stop")
+    check(at.size()==2 and at[0].x*at[1].x<0.0 and at[0].z>1.9 and at[1].z>1.9,"a halo on each stop lamp: %s" % [at])
+    at = halos.places(skin,"head")
+    check(at.size()==2 and at[0].z<-1.9 and at[1].z<-1.9,"a halo on each headlamp: %s" % [at])
+    # A trailer copies the van's lamps.
+    var trailer: RigidBody3D = game.trailer_rig.trailers[0]
+    var set_of_lamps: Node3D = game.trailer_rig.trailer_lamps[trailer]
+    lamps.advance(0.0,1.0,true,true,0.0)
+    set_of_lamps.mirror(lamps)
+    halos.update(1.0)
+    check(halos.places(trailer,"tail_l").size()==1 and halos.strength(trailer,"tail_l")>0.5 and halos.strength(trailer,"tail_r")>0.5
+        and halos.strength(trailer,"reverse")>0.0,"the trailer's lamps have halos")
+    set_of_lamps.darken()
+    halos.update(1.0)
+    check(halos.strength(trailer,"tail_l")==0.0 and halos.strength(trailer,"reverse")==0.0,"an unhitched trailer has none")
+    for variant in 2:
+        game._set_eight_variant(variant)
+        lamps.advance(0.0,1.0,true,true,0.0)
+        halos.update(1.0)
+        var big: Node3D = game.big_body_art[variant]
+        var red := "rear" if variant==1 else "stop"
+        check(halos.strength(big,"head")>0.0 and halos.strength(big,red)>0.0 and halos.places(big,red).size()==2
+            and halos.strength(big,"reverse")>0.0,"8x8 %d has its halos" % variant)
+        check(halos.strength(skin,"head")==0.0,"the hidden van shows none")
+    game._set_eight_variant(-1)

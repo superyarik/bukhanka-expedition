@@ -6,8 +6,6 @@ const MobileQuality = preload("res://mobile_quality.gd")
 # Starting values of the PC, to be tuned by eye and by measurement.
 const SSAO_RADIUS := 0.8
 const SSAO_INTENSITY := 1.0
-const GLOW_INTENSITY := 0.65
-const GLOW_BLOOM := 0.08
 const BALANCED_SHADOW_M := 55.0
 const ULTRA_SHADOW_M := 90.0
 
@@ -18,6 +16,7 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     if id == &"mobile":
         return {"id":id,"ssao":false,"glow":false,
             "shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}
+    # "glow" is the halo of the lamps (lamp_halos.gd), not the engine's glow, which stays off.
     # SSAO and glow stay off in a browser: nobody has measured them there, and speed must not suffer.
     return {"id":id,"ssao":not web,"glow":not web,
         "shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}

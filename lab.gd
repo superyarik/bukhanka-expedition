@@ -26,6 +26,7 @@ const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const GraphicsLighting = preload("res://graphics_lighting.gd")
+const LampHalos = preload("res://lamp_halos.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const FullScreen = preload("res://full_screen.gd")
 const Logbook = preload("res://logbook.gd")
@@ -115,6 +116,7 @@ var winter: WinterWeather
 var day_night: DayNight
 var warmup: ShaderWarmup
 var lamps: VehicleLamps
+var halos: LampHalos # only where the profile has them
 var night_button_label: Label
 var garage: GarageFleet
 var mountain_fleet: MountainFleet
@@ -423,7 +425,14 @@ func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
             asked = StringName(arg.trim_prefix("--gfx-profile="))
     if MobileQuality.wanted():
         asked = &"mobile"
-    GraphicsLighting.new().apply(env,sun,GraphicsProfile.resolve(asked,MobileQuality.handheld(),OS.has_feature("web")))
+    var profile := GraphicsProfile.resolve(asked,MobileQuality.handheld(),OS.has_feature("web"))
+    GraphicsLighting.new().apply(env,sun,profile)
+    if profile.glow and not GraphicsProfile.disabled("glow"):
+        halos = LampHalos.new()
+        halos.name = "LampHalos"
+        add_child(halos)
+        halos.setup(lamps,body_art,big_body_art,trailer_rig.trailer_lamps)
+        warmup.add(halos.entries[0].material,halos.mesh) # one shader for all of them
 
 func _warm_shaders() -> void:
     # What shows up later: the snow, the spray of the ford and the tyre smoke.
@@ -1135,6 +1144,8 @@ func _set_eight_variant(variant: int) -> void:
                 lamps._material_lenses(lens as MeshInstance3D)
             for pair in EightArt.add_lenses(skin,i):
                 lamps.add_lens(pair[0],pair[1])
+            if halos!=null:
+                halos.add_skin(skin)
     for i in big_body_art.size():
         big_body_art[i].visible=i==variant
     if is_instance_valid(trailer_rig) and trailer_rig.tow_bar != null:
@@ -1500,6 +1511,8 @@ func _process(dt: float) -> void:
     lamps.advance(dt,day_night.blend, not flight.active and (car.brake_input>0.11 or car.handbrake_input>0.15),not flight.active and car.current_gear<0,signal_turn)
     if is_instance_valid(trailer_rig.attached):
         trailer_rig.trailer_lamps[trailer_rig.attached].mirror(lamps)
+    if halos!=null:
+        halos.update(day_night.blend)
     flight.sync_engine_spill(day_night.blend)
     drift_smoke.sample(car,drift.active and drift.blend>0.25 and not flight.active)
     if flight.active:
