@@ -9,6 +9,7 @@ const SPLASH = preload("res://art/splash.png")
 const SPLASH_BACK := Color(0.016,0.02,0.012) # boot_splash/bg_color
 const PER_FRAME := 8    # samples of one frame, so that the app stays responsive
 const SIZE := 0.1       # metres, the longest side of a sample
+const LAYER := 1<<19    # a render layer of its own: the warm-up frames draw the samples, not the world
 const DISTANCE := 3.0   # metres in front of the camera: inside the sun shadow and the lamp cone
 
 var count := 0
@@ -79,6 +80,8 @@ func _draw(camera: Camera3D) -> void:
     if draws:
         get_tree().paused = true # the van, the sounds and the controls wait
     var cover := _make_cover()
+    var mask := camera.cull_mask
+    camera.cull_mask = LAYER
     var lamps: Array[Light3D] = []
     for source in _lamps:
         var lamp := source.duplicate() as Light3D
@@ -88,6 +91,7 @@ func _draw(camera: Camera3D) -> void:
     var nodes: Array[GeometryInstance3D] = []
     for i in _samples.size():
         var node := _make_sample(_samples[i],i%PER_FRAME)
+        node.layers = LAYER
         camera.add_child(node)
         nodes.append(node)
     for lit in [false,true]:
@@ -103,6 +107,7 @@ func _draw(camera: Camera3D) -> void:
     for node: Node in nodes+lamps:
         node.free()
     cover.free()
+    camera.cull_mask = mask
     process_mode = mode
     get_tree().paused = was_paused
 
