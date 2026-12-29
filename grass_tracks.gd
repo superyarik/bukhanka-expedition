@@ -48,6 +48,18 @@ func setup(car: Vehicle, ground: Node3D) -> void:
 func cut_paths() -> void:
     heads.clear()
 
+## One triangle in the vertex format of the ribbons, for the shader warm-up.
+func probe_mesh() -> ArrayMesh:
+    var buffer := []
+    buffer.resize(Mesh.ARRAY_MAX)
+    buffer[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO,Vector3.RIGHT,Vector3.BACK])
+    buffer[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.UP,Vector3.UP,Vector3.UP])
+    buffer[Mesh.ARRAY_COLOR] = PackedColorArray([Color.WHITE,Color.WHITE,Color.WHITE])
+    buffer[Mesh.ARRAY_INDEX] = PackedInt32Array([0,1,2])
+    var mesh := ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,buffer)
+    return mesh
+
 func mesh_triangles() -> int:
     return segment_count*6 if is_instance_valid(working) and working.mesh != null else 0
 

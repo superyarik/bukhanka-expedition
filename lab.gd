@@ -24,6 +24,7 @@ const AxleArt = preload("res://axle_art.gd")
 const TempleLayout = preload("res://lost_temple_layout.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
+const ShaderWarmup = preload("res://shader_warmup.gd")
 const FullScreen = preload("res://full_screen.gd")
 const Logbook = preload("res://logbook.gd")
 const LogbookPage = preload("res://logbook_page.gd")
@@ -110,6 +111,7 @@ var test_traction_control_allowed := true
 var grass_tracks: GrassTracks
 var winter: WinterWeather
 var day_night: DayNight
+var warmup: ShaderWarmup
 var lamps: VehicleLamps
 var night_button_label: Label
 var garage: GarageFleet
@@ -404,8 +406,24 @@ func _ready() -> void:
     if MobileQuality.wanted():
         # Deferred so props that modules add with call_deferred are covered too.
         MobileQuality.apply.call_deferred(self)
+    warmup = ShaderWarmup.new()
+    warmup.name = "ShaderWarmup"
+    add_child(warmup)
+    _warm_shaders.call_deferred() # after the phone profile has changed the materials and shadows
     if touch_ui:
         _make_version_label()
+
+func _warm_shaders() -> void:
+    warmup.add_tree(self)
+    # Not on any node yet: the winter ground and the tyre tracks.
+    warmup.add(winter.snow_mat,winter.layers[0].mesh)
+    for tracks in [grass_tracks,winter.tracks]:
+        warmup.add(tracks.mat,tracks.probe_mesh())
+    for beam in lamps.beams:
+        warmup.add_lamp(beam)
+    # A PC would pay for it at every start (macOS keeps no compiled shaders) and does not freeze long.
+    if MobileQuality.wanted():
+        warmup.run(chase)
 
 func _setup_actions() -> void:
     var bindings := {

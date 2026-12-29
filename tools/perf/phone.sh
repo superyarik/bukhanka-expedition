@@ -10,7 +10,7 @@ TOOLS="${BUILD_TOOLS:-$HOME/Library/Android/sdk/build-tools/36.1.0}"
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 PKG=com.superyarik.bukhankalab.perf
 WARM_LIMIT=360 # tenths of a degree: a run starts at or below this battery temperature
-WARM_WAIT=300  # seconds to wait for it, then the run starts anyway
+WARM_WAIT=${WARM_WAIT:-300} # seconds to wait for it, then the run starts anyway
 
 die() { echo "phone.sh: $*" >&2; exit "${CODE:-1}"; }
 [ $# -ge 2 ] || die "usage: phone.sh <quick|full|cold|still> <sha>..."

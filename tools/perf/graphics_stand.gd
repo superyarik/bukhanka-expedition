@@ -53,6 +53,11 @@ func run(run_options: Dictionary) -> void:
     get_tree().root.add_child(lab)
     build_world_ms = Time.get_ticks_msec()-start
     await RenderingServer.frame_post_draw
+    # From 0.40 the first frames draw the shader warm-up under the splash: the game starts after it.
+    var warmup: Variant = lab.get("warmup")
+    if warmup != null and warmup.running:
+        await warmup.finished
+        await RenderingServer.frame_post_draw
     first_drive_ms = Time.get_ticks_msec()
     print("GFX_INFO,build_world_ms=%d,first_drive_ms=%d" % [build_world_ms,first_drive_ms])
     print("GFX_HEADER,"+HEADER)
