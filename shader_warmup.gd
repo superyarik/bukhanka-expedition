@@ -80,6 +80,11 @@ func _draw(camera: Camera3D) -> void:
     if draws:
         get_tree().paused = true # the van, the sounds and the controls wait
     var cover := _make_cover()
+    # A camera also drops the lights of the layers that it does not see: the sun joins the layer.
+    var suns := camera.get_tree().root.find_children("*","DirectionalLight3D",true,false)
+    var sun_layers := suns.map(func(sun: DirectionalLight3D) -> int: return sun.layers)
+    for sun: DirectionalLight3D in suns:
+        sun.layers |= LAYER
     var mask := camera.cull_mask
     camera.cull_mask = LAYER
     var lamps: Array[Light3D] = []
@@ -87,6 +92,7 @@ func _draw(camera: Camera3D) -> void:
         var lamp := source.duplicate() as Light3D
         camera.add_child(lamp)
         lamp.transform = Transform3D.IDENTITY
+        lamp.layers = LAYER
         lamps.append(lamp)
     var nodes: Array[GeometryInstance3D] = []
     for i in _samples.size():
@@ -108,6 +114,8 @@ func _draw(camera: Camera3D) -> void:
         node.free()
     cover.free()
     camera.cull_mask = mask
+    for i in suns.size():
+        suns[i].layers = sun_layers[i]
     process_mode = mode
     get_tree().paused = was_paused
 

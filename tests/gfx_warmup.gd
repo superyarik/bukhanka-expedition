@@ -42,6 +42,8 @@ func _run() -> void:
     second.add(material,BoxMesh.new())
     second.add(StandardMaterial3D.new(),BoxMesh.new())
     check(second.count==1,"the same shader on the same kind of mesh is one sample: %d" % second.count)
+    var sun: DirectionalLight3D = game.find_children("*","DirectionalLight3D",true,false)[0]
+    var layers := [sun.layers,game.chase.cull_mask]
     var before := Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
     second.run(game.chase)
     check(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)==before,"run leaves the number of nodes as it was")
@@ -49,6 +51,7 @@ func _run() -> void:
     other.shader = Shader.new()
     other.shader.code = "shader_type spatial;"
     second.add(other)
+    check([sun.layers,game.chase.cull_mask]==layers,"the sun and the camera get their layers back")
     second.run(game.chase)
     check(second.count==2 and Performance.get_monitor(Performance.OBJECT_NODE_COUNT)==before and not paused,"a second run does nothing")
     quit(int(failures!=0))
