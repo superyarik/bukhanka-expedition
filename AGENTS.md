@@ -1,6 +1,6 @@
 # AGENTS.md · Буханка: Экспедиция
 
-Руководство для разработчика или агента, который впервые открыл проект. Снимок на момент записи — версия 0.39.0. Для новой задачи сверься с [Latest](https://github.com/superyarik/bukhanka-expedition/releases/latest) и веткой `main`.
+Руководство для разработчика или агента, который впервые открыл проект. Снимок на момент записи — версия 0.40.0. Для новой задачи сверься с [Latest](https://github.com/superyarik/bukhanka-expedition/releases/latest) и веткой `main`.
 
 ## 1. Устройство репозитория
 
@@ -104,7 +104,7 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot   # Linux: GODOT=godot
 | Погода, лампы, дворники | `winter_weather.gd`, `winter_ground.gdshader`, `day_night.gd`, `vehicle_lamps.gd` (свет и ПТФ; группы линз `tail` — габарит, `stop` — стоп-сигнал, `rear` — один фонарь на оба дела у «Головастика» и прицепов); `art/bukhanka_stock_wipers.glb` |
 | Прицепы и спорткар | `trailer_rig.gd`, `trailer_layout.gd`, `trailer_yard.gd`, `trailer_art.gd`, `trailer_lamps.gd`; `art/sports_car.glb` |
 | Профили графики и свет | `graphics_profile.gd` (что просит профиль `mobile`, `balanced`, `ultra`; `--gfx-profile=`, `--gfx-disable=ao,glow,van_shade`), `graphics_lighting.gd` (один владелец SSAO, свечения движка — оно везде выключено, цветокоррекции и дальности тени солнца), `lamp_halos.gd` и `lamp_halo.gdshader` (ореолы горящих ламп ночью там, где в профиле `glow`; лампами по-прежнему владеют `vehicle_lamps.gd` и `trailer_lamps.gd`); туман, небо и яркости — у `day_night.gd`; тест `tests/gfx_lighting.gd` (обычный запуск, `-- --mobile-quality` и `-- --gfx-disable=ao,glow`) |
-| Графика на телефоне | `mobile_quality.gd` |
+| Графика на телефоне | `mobile_quality.gd`, прогрев шейдеров `shader_warmup.gd`; стенд замеров — `tools/perf/`; тесты `tests/mobile_quality.gd`, `tests/gfx_warmup.gd`, `tests/gfx_hud.gd` |
 | Заставка и значок | `art/splash.png` (`boot_splash/*` в `project.godot`), `icon.png` (окно, док, панель задач, веб-сборка), `art/icon_android.png` (слой значка Android, `launcher_icons/adaptive_foreground_432x432` в `export_presets.cfg`: лаунчер показывает только середину 2/3, рисунок в слое уменьшен), `art/icon_android_mono.png` (одноцветный силуэт для тематических значков, `launcher_icons/adaptive_monochrome_432x432`) |
 | Android-экспорт | `export_presets.cfg`, `tools/android/repair_legacy_apk.py` |
 
@@ -121,9 +121,12 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot   # Linux: GODOT=godot
 `mobile_quality.gd` включается только при `OS.has_feature("mobile")`, а на ПК — по флагу `-- --mobile-quality`. Он задаёт:
 - масштаб 3D 0.7 и лимит 60 FPS;
 - тень солнца: 2 ступени на 35 м (саму дальность пишет `graphics_lighting.gd` из профиля `mobile`), ближняя ступень — 12,25 м (`SUN_SHADOW_NEAR_SPLIT = 0.35`), фильтр `SOFT_LOW`;
-- фары без тени, дальностью 70 м;
+- фары без тени, дальностью 70 м и на четверть ярче настольных (`HEADLIGHT_GAIN`): у земли выключен specular, без этого дорога в их свете темнее;
+- задние фонари освещают землю только при торможении (`running_tail_pool`);
 - дальность камеры в полёте 300 м;
 - дальность видимости по размеру предмета, мелочь без тени. Предмету, который игра ставит позже, дальность задаёт `MobileQuality.limit_range()`: так сделано с подарками у домов.
+
+`shader_warmup.gd` на телефоне (и на ПК с `--mobile-quality`, но не в браузере) один раз под заставкой рисует стартовый вид и всё, что зарегистрировано в `lab._warm_shaders()`: иначе первая ночь, зима или брод замирают на секунды, пока компилируется шейдер. Новый материал, который появляется не со старта, регистрируй там же (`warmup.add` или `add_tree`) и считай секунды первого запуска: на Galaxy M12 один освещённый `StandardMaterial3D` с новым набором флагов — около 2,3 с. Тест — `tests/gfx_warmup.gd`, холодный запуск меряет `tools/perf/phone.sh cold`.
 
 Датчик силы тяжести в `project.godot` включён строкой `input_devices/sensors/enable_gravity=true`. Без неё на Android `Input.get_gravity()` всегда ноль, и наклон не работает.
 
@@ -195,7 +198,7 @@ done
 
 В GitHub Releases входят автономный HTML, Windows EXE, ZIP проекта для запускателей и подписанный APK для Android. Документация сама по себе новой сборки не требует.
 
-1. **Версия.** Выбери новый `vX.Y.Z`. Обнови `application/config/version` в `project.godot`, `version/name` и строго возрастающий `version/code` в `export_presets.cfg`. Последняя сборка — 0.39.0 / code 59 на GitHub, в Google Play ранее использован code 58. Следующий код — 60, в Play код нельзя использовать повторно, даже если загруженный файл потом удалён.
+1. **Версия.** Выбери новый `vX.Y.Z`. Обнови `application/config/version` в `project.godot`, `version/name` и строго возрастающий `version/code` в `export_presets.cfg`. Последняя сборка — 0.40.0 / code 60 на GitHub, в Google Play ранее использован code 58. Следующий код — 61, в Play код нельзя использовать повторно, даже если загруженный файл потом удалён.
 2. **ZIP.** `git archive --format=zip -o Bukhanka-Expedition-X.Y.Z-Godot.zip HEAD ':!.github' ':!launchers'`. `project.godot` при этом лежит в корне. Распакуй готовый ZIP в пустую папку, повтори импорт, старт `--quit-after 10` (так проверяет запускатель) и ключевые тесты. Запиши SHA-256.
 3. **APK.** Экспортируй из того же снимка, в отдельной копии, где в пресете `package/signed=false`. Шаблоны экспорта Godot 4.8 и настройки редактора (`export/android/android_sdk_path`, `export/android/java_sdk_path`) держи в отдельном `HOME`, чтобы не трогать установку пользователя:
    ```bash
