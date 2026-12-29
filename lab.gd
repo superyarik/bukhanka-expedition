@@ -25,7 +25,6 @@ const TempleLayout = preload("res://lost_temple_layout.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
-const FramePacer = preload("res://frame_pacer.gd")
 const FullScreen = preload("res://full_screen.gd")
 const Logbook = preload("res://logbook.gd")
 const LogbookPage = preload("res://logbook_page.gd")
@@ -113,8 +112,6 @@ var grass_tracks: GrassTracks
 var winter: WinterWeather
 var day_night: DayNight
 var warmup: ShaderWarmup
-var pacer: FramePacer # phones only: a browser and a PC keep their frame limit
-var frame_at := 0 # usec of the frame before
 var lamps: VehicleLamps
 var night_button_label: Label
 var garage: GarageFleet
@@ -409,8 +406,6 @@ func _ready() -> void:
     if MobileQuality.wanted():
         # Deferred so props that modules add with call_deferred are covered too.
         MobileQuality.apply.call_deferred(self)
-    if OS.has_feature("mobile"):
-        pacer = FramePacer.new()
     warmup = ShaderWarmup.new()
     warmup.name = "ShaderWarmup"
     add_child(warmup)
@@ -1483,11 +1478,6 @@ func _update_transmission(dt: float) -> void:
 func _process(dt: float) -> void:
     if not is_instance_valid(car) or not is_instance_valid(chase) or not is_instance_valid(flight):
         return
-    if pacer:
-        # Not `dt`: the engine cuts it when a frame needs more physics steps than it allows.
-        var now := Time.get_ticks_usec()
-        Engine.max_fps = pacer.limit_for((now-frame_at)/1000.0)
-        frame_at = now
     chase.far = flight_far if flight.active else 140.0
     _camera(dt)
     garage.update_modes(1.0 if car.eight_by_eight_variant>=0 else flight.gear_tuck,drift.blend)
