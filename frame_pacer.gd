@@ -12,6 +12,11 @@ const SWING := 7.0      # ms: a usual difference of neighbouring intervals above
 const MARGIN := 0.01    # the period of a new limit is this much longer than the mean frame
 const LONG := 150.0     # ms: a load or a pause, not a part of the rhythm
 const SETTLE := 16      # frames after a change of the limit: a swing needs about 15 to die
+# A swing fills the queue of frames, and just below the chip it empties for seconds. A few frames
+# far below the chip empty it at once.
+const DRAIN := 0.8      # of the limit that comes after
+const DRAIN_FRAMES := 6
+const BACK_MARGIN := 0.03 # after a failed climb: two frames of a swing tell the chip only roughly
 # The way back up: a few frames at each higher limit, and only while the frames follow it.
 const CLIMB := 1.12     # the next limit of a climb
 const STEP_SKIP := 2    # frames that still have the pace of the limit before
@@ -28,12 +33,19 @@ var wait := WAIT
 var climbing := false
 var climbed_from := TOP
 var on_trial := false  # a climb has ended and the frames have not yet stayed even after it
+var draining := 0      # frames left below the limit that comes after
+var after := TOP
 
 func limit_for(gap_ms: float) -> int:
     if gap_ms > LONG:
         gaps.clear()
         return limit
     since += gap_ms
+    if draining > 0:
+        draining -= 1
+        if draining == 0:
+            _set_limit(after,SETTLE)
+        return limit
     if skip > 0:
         skip -= 1
         return limit
@@ -51,7 +63,7 @@ func limit_for(gap_ms: float) -> int:
         if on_trial: # the climb went too far: the queue of frames had hidden it
             _back_off()
         # The largest limit below the load; one lower when the frames still swing at it.
-        _set_limit(mini(_target(_mean()),limit-1),SETTLE)
+        _drain_to(mini(_target(_mean(),MARGIN),limit-1))
     elif since >= wait:
         if on_trial:
             on_trial = false
@@ -74,8 +86,13 @@ func _judge_step() -> void:
         # the steps are wide, and the right limit is often between the last good one and this one.
         # The last two frames tell its pace: the first ones still had the pace of the limit.
         var chip := (gaps[-1]+gaps[-2])*0.5
+        var swung := _broken() or _swings()
+        var to := clampi(_target(chip,BACK_MARGIN),climbed_from,maxi(limit-1,climbed_from))
         _back_off()
-        _set_limit(clampi(_target(chip),climbed_from,maxi(limit-1,climbed_from)),SETTLE)
+        if swung:
+            _drain_to(to)
+        else: # late but even: nothing to empty
+            _set_limit(to,SETTLE)
     climbing = false
     on_trial = true
 
@@ -89,11 +106,17 @@ func _set_limit(to: int, settle: int) -> void:
     since = 0.0
     gaps.clear()
 
+func _drain_to(to: int) -> void:
+    after = clampi(to,BOTTOM,TOP)
+    draining = DRAIN_FRAMES
+    _set_limit(floori(after*DRAIN),0)
+
 func _higher() -> int:
     return mini(ceili(limit*CLIMB),TOP)
 
-func _target(frame_ms: float) -> int:
-    return floori(1000.0/(frame_ms*(1.0+MARGIN)))
+## The largest limit whose period is longer than the frame by `margin`.
+func _target(frame_ms: float, margin: float) -> int:
+    return floori(1000.0/(frame_ms*(1.0+margin)))
 
 ## Two large differences in a row within a step: a long frame, a short one and a long one again.
 func _broken() -> bool:
