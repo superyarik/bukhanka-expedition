@@ -178,14 +178,14 @@ static func _rank(sorted: PackedFloat32Array, share: float) -> float:
     return sorted[maxi(ceili(share*sorted.size())-1,0)]
 
 ## Frame intervals in ms, draw calls and primitives of every frame of `span` seconds.
-func _sample(span: float) -> Dictionary:
+func _sample(span: float, over := Callable()) -> Dictionary:
     var gaps := PackedFloat32Array()
     var calls := PackedFloat32Array()
     var prims := PackedFloat32Array()
     var drawn := Engine.get_frames_drawn()
     var start := Time.get_ticks_usec()
     var last := start
-    while last-start < span*1e6:
+    while last-start < span*1e6 and not (over.is_valid() and over.call()):
         await get_tree().process_frame
         var now := Time.get_ticks_usec()
         gaps.append((now-last)/1000.0)
@@ -226,6 +226,13 @@ func _row(scene: String, number: int, sample: Dictionary, note: String, limit :=
         over33 += int(gaps[i]>33.3)
         over50 += int(gaps[i]>50.0)
     var notes := PackedStringArray([note] if not note.is_empty() else [])
+    if mode=="cold":
+        # The stall sum: the time that the long frames took beyond a usual frame of this event.
+        var stall := 0.0
+        for i in count:
+            if gaps[i]>100.0:
+                stall += gaps[i]-_rank(used,0.5)
+        notes.append("stall_ms=%.0f" % stall)
     if sample.drawn < sample.gaps.size()*0.9:
         notes.append("INVALID drawn=%d/%d" % [sample.drawn,sample.gaps.size()])
         invalid += 1
@@ -290,7 +297,8 @@ func _still(scene: String) -> void:
     Engine.max_fps = limit
     lab.process_mode = Node.PROCESS_MODE_INHERIT
 
-## The first seconds of a new process: start, first drive, first night, first winter.
+## The first seconds of a new process: start, first drive, first night, first winter, first water
+## and wet clay, first tyre smoke.
 func _cold() -> void:
     held.clear()
     await _point("start",0.0,5.0,1)
@@ -305,6 +313,65 @@ func _cold() -> void:
     await _secs(3.0)
     lab.winter.toggle()
     await _point("first_winter",0.0,6.0,1)
+    lab.winter.toggle()
+    await _secs(4.0) # the snow melts in about a second
+    await _first_ford()
+    await _first_smoke()
+
+## Puts the van at rest on the ground and lets it settle: what the place itself brings is drawn
+## before the measurement starts.
+func _park(x: float, z: float, yaw: float) -> void:
+    lab._teleport(Vector3(x,_ground_y(x,z)+0.64,z),yaw)
+    await _secs(5.0,SETTLE_FRAMES)
+
+## Drives through the ford from its dry bank, then into the wet clay: drops, foam and clods.
+func _first_ford() -> void:
+    var drops: int = lab.wet_fx.total_water
+    var clods: int = lab.wet_fx.total_mud
+    var foam := [0]
+    var sample := {"gaps":PackedFloat32Array(),"calls":PackedFloat32Array(),"prims":PackedFloat32Array(),"drawn":0}
+    for leg: Array in [[468.0,51.5,72.0],[228.0,-216.0,-193.0]]: # x, z of the start, z of the end
+        await _park(leg[0],leg[1],PI)
+        lab.set_mode(2,false)
+        Input.action_press("Throttle")
+        print("GFX_WINDOW,first_ford,1,begin")
+        var part := await _sample(9.0,func() -> bool:
+            foam[0] = maxi(foam[0],lab.wet_fx.foam_count)
+            return lab.car.global_position.z>leg[2])
+        print("GFX_WINDOW,first_ford,1,end")
+        Input.action_release("Throttle")
+        for key: String in ["gaps","calls","prims"]:
+            var all: PackedFloat32Array = sample[key]
+            all.append_array(part[key])
+            sample[key] = all
+        sample.drawn += part.drawn
+    _row("first_ford",1,sample,"drops=%d;clods=%d;foam=%d" % [lab.wet_fx.total_water-drops,lab.wet_fx.total_mud-clods,foam[0]])
+    _print_gaps("first_ford",1,sample.gaps)
+
+## A powerslide on the drift pad, timed in physics ticks as tests/drift.gd drives it.
+func _first_smoke() -> void:
+    await _park(290.0,164.0,PI)
+    var smoking := [0,Engine.get_physics_frames()]
+    var steps := [[64,"Handbrake",1.0],[93,"Handbrake",0.0],[112,"Steer Left",0.0],[128,"Steer Right",0.45],[235,"Steer Right",0.0]]
+    lab.car.linear_velocity = Vector3(0,0,7.0)
+    Input.action_press("Throttle")
+    Input.action_press("Steer Left",0.64)
+    print("GFX_WINDOW,first_smoke,1,begin")
+    var sample := await _sample(12.0,func() -> bool:
+        var tick: int = Engine.get_physics_frames()-smoking[1]
+        while not steps.is_empty() and tick>=steps[0][0]:
+            if steps[0][2]>0.0:
+                Input.action_press(steps[0][1],steps[0][2])
+            else:
+                Input.action_release(steps[0][1])
+            steps.pop_front()
+        smoking[0] += int(lab.drift_smoke.puffs.any(func(puff: CPUParticles3D) -> bool: return puff.emitting))
+        return tick>=365)
+    print("GFX_WINDOW,first_smoke,1,end")
+    for action: String in ["Throttle","Steer Left","Steer Right","Handbrake"]:
+        Input.action_release(action)
+    _row("first_smoke",1,sample,"smoke_frames=%d" % smoking[0])
+    _print_gaps("first_smoke",1,sample.gaps)
 
 ## A picture with the HUD and one without it.
 func _capture(scene: String) -> void:
