@@ -69,7 +69,7 @@ func run(run_options: Dictionary) -> void:
             await _place(view)
             match mode:
                 "capture": await _capture(view.id)
-                "quick": await _point(view.id,0.0,3.0,1)
+                "quick": await _quick(view.id)
                 "still": await _still(view.id)
                 "full": await _full(view.id,view.id in data.long)
     if mode!="capture" and not out.is_empty():
@@ -182,6 +182,7 @@ func _sample(span: float, over := Callable()) -> Dictionary:
     var gaps := PackedFloat32Array()
     var calls := PackedFloat32Array()
     var prims := PackedFloat32Array()
+    var caps := PackedInt32Array() # Engine.max_fps of every frame: the game may move it
     var drawn := Engine.get_frames_drawn()
     var start := Time.get_ticks_usec()
     var last := start
@@ -199,7 +200,8 @@ func _sample(span: float, over := Callable()) -> Dictionary:
                 _print_long(gaps.size(),gaps[-1],states)
         calls.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
         prims.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
-    return {"gaps":gaps,"calls":calls,"prims":prims,"drawn":Engine.get_frames_drawn()-drawn}
+        caps.append(Engine.max_fps)
+    return {"gaps":gaps,"calls":calls,"prims":prims,"caps":caps,"drawn":Engine.get_frames_drawn()-drawn}
 
 ## What a cold start may draw for the first time.
 func _state() -> Dictionary:
@@ -256,6 +258,10 @@ func _row(scene: String, number: int, sample: Dictionary, note: String, limit :=
     if sample.drawn < sample.gaps.size()*0.9:
         notes.append("INVALID drawn=%d/%d" % [sample.drawn,sample.gaps.size()])
         invalid += 1
+    var caps: PackedInt32Array = sample.get("caps",PackedInt32Array()).slice(0,count)
+    if not caps.is_empty():
+        caps.sort()
+        notes.append("max_fps=%d" % caps[0] if caps[0]==caps[-1] else "max_fps=%d..%d" % [caps[0],caps[-1]])
     notes.append("tex_mb=%.1f" % (Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)/1048576.0))
     notes.append("nodes=%d" % Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
     if options.has("stand"):
@@ -293,6 +299,19 @@ func _point(scene: String, settle: float, span: float, number: int, note := "") 
     var sample := await _window(scene,number,span)
     _row(scene,number,sample,note)
     _print_gaps(scene,number,sample.gaps)
+
+## Every view once. With the `limits` option (a probe) every view is measured once per frame limit,
+## all in one start of the game: the run number is the place of the limit in the list.
+func _quick(scene: String) -> void:
+    var limits: PackedStringArray = str(options.get("limits","")).split(",",false)
+    if limits.is_empty():
+        await _point(scene,0.0,3.0,1)
+        return
+    var before := Engine.max_fps
+    for i in limits.size():
+        Engine.max_fps = int(limits[i])
+        await _point(scene,2.0,3.0,i+1,"limit="+limits[i])
+    Engine.max_fps = before
 
 ## Three repeats: 60 s after 15 s of warm-up on the long views (with the first 20 s of each
 ## as a second row), 10 s on the others.
