@@ -426,7 +426,11 @@ func _warm_shaders() -> void:
         warmup.add_lamp(beam)
     # A PC would pay for it at every start (macOS keeps no compiled shaders) and does not freeze long.
     if MobileQuality.wanted():
-        warmup.run(chase)
+        # From the chase position, not from where the camera still is before the first frame.
+        var at := chase.global_transform
+        _camera(1.0)
+        await warmup.run(chase)
+        chase.global_transform = at
 
 func _setup_actions() -> void:
     var bindings := {

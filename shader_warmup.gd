@@ -10,7 +10,7 @@ const SPLASH = preload("res://art/splash.png")
 const SPLASH_BACK := Color(0.016,0.02,0.012) # boot_splash/bg_color
 const PER_FRAME := 8    # samples of one frame, so that the app stays responsive
 const SIZE := 0.1       # metres, the longest side of a sample
-const LAYER := 1<<19    # a render layer of its own: the warm-up frames draw the samples, not the world
+const LAYER := 1<<19    # a render layer of its own for the samples and the lamps
 const DISTANCE := 3.0   # metres in front of the camera: inside the sun shadow and the lamp cone
 
 var count := 0
@@ -97,7 +97,6 @@ func _draw(camera: Camera3D) -> void:
     for sun: DirectionalLight3D in suns:
         sun.layers |= LAYER
     var mask := camera.cull_mask
-    camera.cull_mask = LAYER
     var lamps: Array[Light3D] = []
     for source in _lamps:
         var lamp := source.duplicate() as Light3D
@@ -115,6 +114,9 @@ func _draw(camera: Camera3D) -> void:
         for lamp in lamps:
             lamp.visible = lit
         for first in range(0,nodes.size(),PER_FRAME):
+            # The first frame also draws the world as the camera sees it: with the lamps on, real
+            # geometry takes combinations of lights (the cabin lamp too) that no sample has.
+            camera.cull_mask = mask|LAYER if first==0 else LAYER
             for i in range(first,mini(first+PER_FRAME,nodes.size())):
                 nodes[i].visible = true
             if draws:
