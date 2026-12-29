@@ -28,13 +28,15 @@ func _run() -> void:
     check(warmup.has(game.winter.snow.mesh.material),"snow flakes are registered")
     check(warmup.has(game.winter.snow_mat),"winter ground is registered")
     check(warmup.has(game.winter.tracks.mat) and warmup.has(game.grass_tracks.mat),"snow ruts and grass tracks are registered")
-    # Ford spray and tyre smoke: on the M12 drawing them at the start cost more of a first start than
-    # the freezes it removed, so they are left to their first visit.
     for part: String in ["WaterDrops","FoamRipples"]:
         var spray: Mesh = game.wet_fx.get_node(part).multimesh.mesh
-        check(not warmup.has(spray.surface_get_material(0)),"ford spray is left to the first ford: "+part)
-    check(not warmup.has(game.drift_smoke.puffs[0].mesh.surface_get_material(0)),"tyre smoke is left to the first drift")
-    check(warmup.has(game.mud_fx.multimesh.mesh.surface_get_material(0)),"mud clods are registered")
+        check(warmup.has(spray.surface_get_material(0)),"ford spray is registered: "+part)
+    check(warmup.has(game.drift_smoke.puffs[0].mesh.surface_get_material(0)),"tyre smoke is registered")
+    check(warmup.has(game.grime.coat),"the mud on the van is registered")
+    # A sample out of reach of the cabin lamp compiles another shader than the mesh by the van.
+    var lamp: OmniLight3D = warmup.beside
+    check(lamp!=null and lamp.visible and lamp.global_position.distance_to(game.car.global_position)<lamp.omni_range,
+        "the samples are drawn by the van, under the cabin lamp")
     check(game.day_night.blend==0.0 and not game.day_night.enabled and game.winter.cover==0.0 and not game.winter.enabled,
         "the day and the summer are untouched")
 

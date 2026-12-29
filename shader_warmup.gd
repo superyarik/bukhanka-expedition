@@ -1,7 +1,7 @@
 extends Node
 ## A shader is compiled when something is first drawn with it, on a phone for seconds. At the
-## start this node draws the start view and every registered material, by day and with the lamps on,
-## under a copy of the splash with the tree paused, and removes what it made. What the start view
+## start this node draws the start view by day and with the lamps on, and every registered material by
+## day, under a copy of the splash with the tree paused, and removes what it made. What the start view
 ## shows needs no registration; register the material of every new effect that can show up later,
 ## with `add` or with `add_tree`. Each new shader costs seconds of a first start on a weak phone, so
 ## what lies elsewhere in the world is left to its first visit.
@@ -13,6 +13,7 @@ const SIZE := 0.1       # metres, the longest side of a sample
 const DISTANCE := 3.0   # metres in front of the camera: inside the sun shadow and the lamp cone
 
 var count := 0
+var beside: Node3D # the samples are drawn here: the lamps that reach a mesh shape its shader
 var running := false # the cover is up and the tree is paused
 var done := false
 var draws := DisplayServer.get_name()!="headless" # no renderer: there is no frame to wait for
@@ -84,18 +85,22 @@ func _draw(camera: Camera3D) -> void:
     for i in _samples.size():
         var node := _make_sample(_samples[i],i%PER_FRAME)
         camera.add_child(node)
+        if is_instance_valid(beside):
+            node.global_position += beside.global_position-camera.to_global(Vector3(0,0,-DISTANCE))
         nodes.append(node)
     # The world behind the cover is drawn too: with the lamps on, real geometry takes
     # combinations of lights (the cabin lamp with the headlights) that no sample has.
     for lit in [false,true]:
         for lamp in lamps:
             lamp.visible = lit
-        for first in range(0,maxi(nodes.size(),1),PER_FRAME):
-            for i in range(first,mini(first+PER_FRAME,nodes.size())):
+        # The samples by day only: no measured event freezes on one lit by the headlights.
+        var shown: Array = [] if lit else nodes
+        for first in range(0,maxi(shown.size(),1),PER_FRAME):
+            for i in range(first,mini(first+PER_FRAME,shown.size())):
                 nodes[i].visible = true
             if draws:
                 await frame_drawn
-            for i in range(first,mini(first+PER_FRAME,nodes.size())):
+            for i in range(first,mini(first+PER_FRAME,shown.size())):
                 nodes[i].visible = false
     for node: Node in nodes+lamps:
         node.free()

@@ -414,14 +414,16 @@ func _ready() -> void:
         _make_version_label()
 
 func _warm_shaders() -> void:
-    # The clods and the snow flakes; the warm-up draws the start view itself. Ford spray and tyre smoke
-    # are not here: on a weak phone drawing them cost a first start more than their first freezes.
-    for effect: Node in [mud_fx,winter.snow]:
+    # What shows up later: the snow, the spray of the ford and the tyre smoke.
+    for effect: Node in [winter.snow,wet_fx.get_node("WaterDrops"),wet_fx.get_node("FoamRipples"),drift_smoke]:
         warmup.add_tree(effect)
-    # Not on any node yet: the winter ground and the tyre tracks.
+    # Not on any node yet: the winter ground, the tyre tracks and the mud on the van.
     warmup.add(winter.snow_mat,winter.layers[0].mesh)
     for tracks in [grass_tracks,winter.tracks]:
         warmup.add(tracks.mat,tracks.probe_mesh())
+    warmup.add(grime.coat)
+    # The cabin lamp reaches the van and the ground around it, where all of these are drawn.
+    warmup.beside = find_child("CabinBounce",true,false)
     for beam in lamps.beams:
         warmup.add_lamp(beam)
     # A PC would pay for it at every start (macOS keeps no compiled shaders) and does not freeze long.
