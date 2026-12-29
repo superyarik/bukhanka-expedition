@@ -2,7 +2,8 @@ extends Node
 ## A shader is compiled when something is first drawn with it, on a phone for seconds. At the
 ## start this node draws every registered material once, by day and with the lamps on, under a
 ## copy of the splash with the tree paused, and removes what it made. Register every new material
-## that may show up later: with `add`, or let `add_tree` find it on a node.
+## of an effect or of the start area: with `add`, or let `add_tree` find it on a node. A shader that
+## is only seen far from the start is left to its first visit: each costs seconds of the start.
 signal finished
 
 const SPLASH = preload("res://art/splash.png")
@@ -18,15 +19,25 @@ var done := false
 var _samples: Array[Dictionary] = []
 var _keys := {}
 var _shaders := {}
+var _signatures := {}      # material -> signature: reading the flags of one costs on a phone
+static var _flags := {}    # material class -> names of its flags and enums
 var _lamps: Array[Light3D] = []
 
 ## `mesh` should have the vertex format that the material will be drawn with.
 func add(material: Material, mesh: Mesh = null) -> void:
     _register(material,mesh,false,false,true)
 
-## Registers what the nodes under `root` draw: meshes, MultiMeshes, particles and 3D labels.
-func add_tree(root: Node) -> void:
-    for node: GeometryInstance3D in root.find_children("*","GeometryInstance3D",true,false):
+## Registers what `root` and the nodes under it draw: meshes, MultiMeshes, particles and 3D
+## labels. With a `reach`, only the nodes whose box comes that close to `around`.
+func add_tree(root: Node, around := Vector3.ZERO, reach := INF) -> void:
+    var nodes := root.find_children("*","GeometryInstance3D",true,false)
+    if root is GeometryInstance3D:
+        nodes.append(root)
+    for node: GeometryInstance3D in nodes:
+        if reach<INF:
+            var box := node.global_transform*node.get_aabb()
+            if around.distance_to(around.clamp(box.position,box.end))>reach:
+                continue
         var shadow := node.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         var overlay := node.material_overlay
         var mesh: Mesh = null
@@ -194,14 +205,17 @@ func _register_node(node: GeometryInstance3D) -> void:
 
 ## Materials with one shader compile once. A StandardMaterial3D builds its shader from its flags
 ## and enums; colours, numbers and textures are only the values that the shader reads.
-static func _shader_of(material: Material) -> Variant:
+func _shader_of(material: Material) -> Variant:
     if material is ShaderMaterial:
         return material.shader
-    var flags: Array = [material.get_class()]
-    for property in material.get_property_list():
-        if property.usage&PROPERTY_USAGE_STORAGE and property.type in [TYPE_BOOL,TYPE_INT] and property.name!="render_priority":
-            flags.append(material.get(property.name))
-    return str(flags)
+    if not _signatures.has(material):
+        var kind := material.get_class()
+        if not _flags.has(kind):
+            _flags[kind] = material.get_property_list().filter(func(p: Dictionary) -> bool:
+                return p.usage&PROPERTY_USAGE_STORAGE and p.type in [TYPE_BOOL,TYPE_INT] and p.name!="render_priority"
+                ).map(func(p: Dictionary) -> String: return p.name)
+        _signatures[material] = str([kind]+_flags[kind].map(func(flag: String) -> Variant: return material.get(flag)))
+    return _signatures[material]
 
 static func _format(mesh: Mesh) -> Variant:
     if mesh is ArrayMesh:

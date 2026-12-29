@@ -414,7 +414,10 @@ func _ready() -> void:
         _make_version_label()
 
 func _warm_shaders() -> void:
-    warmup.add_tree(self)
+    # What the start can see (the camera ends at 140 m), then the effects wherever their nodes are.
+    warmup.add_tree(self,car.global_position,150.0)
+    for effect: Node in [mud_fx,wet_fx,drift_smoke,winter.snow,flight]:
+        warmup.add_tree(effect)
     # Not on any node yet: the winter ground and the tyre tracks.
     warmup.add(winter.snow_mat,winter.layers[0].mesh)
     for tracks in [grass_tracks,winter.tracks]:
