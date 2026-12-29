@@ -7,7 +7,6 @@ extends Node
 ## what lies elsewhere in the world is left to its first visit.
 signal finished
 
-const SPLASH = preload("res://art/splash.png")
 const SPLASH_BACK := Color(0.016,0.02,0.012) # boot_splash/bg_color
 const PER_FRAME := 8    # samples of one frame, so that the app stays responsive
 const SIZE := 0.1       # metres, the longest side of a sample
@@ -112,7 +111,7 @@ func _make_cover() -> CanvasLayer:
     layer.add_child(back)
     back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     var picture := TextureRect.new()
-    picture.texture = SPLASH
+    picture.texture = load("res://art/splash.png") # not preloaded: it goes with the cover
     picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     back.add_child(picture)
