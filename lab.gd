@@ -414,8 +414,9 @@ func _ready() -> void:
         _make_version_label()
 
 func _warm_shaders() -> void:
-    # The effects of driving, water and winter; the warm-up draws the start view itself.
-    for effect: Node in [mud_fx,wet_fx,drift_smoke,winter.snow]:
+    # The clods and the snow flakes; the warm-up draws the start view itself. Ford spray and tyre smoke
+    # are not here: on a weak phone drawing them cost a first start more than their first freezes.
+    for effect: Node in [mud_fx,winter.snow]:
         warmup.add_tree(effect)
     # Not on any node yet: the winter ground and the tyre tracks.
     warmup.add(winter.snow_mat,winter.layers[0].mesh)

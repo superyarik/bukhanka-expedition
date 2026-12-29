@@ -22,15 +22,18 @@ func _run() -> void:
     current_scene = game
     await ticks(20)
     var warmup: Node = game.warmup
-    check(warmup.count>=7,"the game warms its materials at the start: %d samples" % warmup.count)
+    check(warmup.count>=4,"the game warms its materials at the start: %d samples" % warmup.count)
     check(warmup.done==MobileQuality.wanted(),"only a phone profile draws the warm-up: a PC start is not delayed")
     check(not paused and warmup.get_child_count()==0,"the warm-up is over: the tree runs, no samples or cover left")
     check(warmup.has(game.winter.snow.mesh.material),"snow flakes are registered")
     check(warmup.has(game.winter.snow_mat),"winter ground is registered")
     check(warmup.has(game.winter.tracks.mat) and warmup.has(game.grass_tracks.mat),"snow ruts and grass tracks are registered")
-    for batch: MultiMeshInstance3D in game.wet_fx.find_children("*","MultiMeshInstance3D",true,false):
-        check(warmup.has(batch.multimesh.mesh.surface_get_material(0)),"wet spray is registered: "+batch.name)
-    check(warmup.has(game.drift_smoke.puffs[0].mesh.surface_get_material(0)),"tyre smoke is registered")
+    # Ford spray and tyre smoke: on the M12 drawing them at the start cost more of a first start than
+    # the freezes it removed, so they are left to their first visit.
+    for part: String in ["WaterDrops","FoamRipples"]:
+        var spray: Mesh = game.wet_fx.get_node(part).multimesh.mesh
+        check(not warmup.has(spray.surface_get_material(0)),"ford spray is left to the first ford: "+part)
+    check(not warmup.has(game.drift_smoke.puffs[0].mesh.surface_get_material(0)),"tyre smoke is left to the first drift")
     check(warmup.has(game.mud_fx.multimesh.mesh.surface_get_material(0)),"mud clods are registered")
     check(game.day_night.blend==0.0 and not game.day_night.enabled and game.winter.cover==0.0 and not game.winter.enabled,
         "the day and the summer are untouched")
