@@ -111,15 +111,33 @@ PY
     rm -rf "$copy" "$TMP/raw.apk"
 }
 
+# frames_script: runs on the phone once a second until the game is gone. The layer gets a new number every start.
+frames_script() {
+    cat <<SH
+layer=; i=0
+while [ \$i -lt 2700 ]; do
+    [ -n "\$layer" ] || layer=\$(dumpsys SurfaceFlinger --list | grep -F 'SurfaceView[$PKG/' | grep -F '(BLAST)' | head -n 1 | sed 's/^RequestedLayerState{//; s/ parentId=.*//')
+    [ -n "\$layer" ] && { echo DUMP; dumpsys SurfaceFlinger --latency "\$layer"; }
+    i=\$((i+1)); sleep 1
+    [ \$i -lt 30 ] || pidof $PKG >/dev/null || break
+done
+SH
+}
+
 # launch <serial> <log> <csv> <tag>: one start of the installed build, rows appended to the CSV
 launch() {
     local serial=$1 log=$2 csv=$3 tag=$4 seen=0 count row temp waited=0 limit=2700 reader status=1
-    local lines snapshot announced gone=""
+    local lines snapshot announced gone="" frames="${log%.log}.frames.txt" marks="${log%.log}.marks.txt" marker poller
     "$ADB" -s "$serial" shell am force-stop $PKG
     "$ADB" -s "$serial" logcat -c
     "$ADB" -s "$serial" logcat -v raw -s "godot:*" > "$log" &
     reader=$!
+    "$ADB" -s "$serial" logcat -v monotonic -s "godot:*" > "$marks" 2>/dev/null & # it warns that dmesg is closed
+    marker=$!
     "$ADB" -s "$serial" shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+    # The frames the screen has shown: SurfaceFlinger keeps the last 127 (1.4 s at 90 FPS), read only.
+    "$ADB" -s "$serial" shell "$(frames_script)" > "$frames" 2>/dev/null &
+    poller=$!
     while [ $waited -lt $limit ]; do
         sleep 5; waited=$((waited+5))
         # One snapshot of the complete lines: rows and GFX_DONE come from the same reading, while the log grows.
@@ -131,8 +149,8 @@ launch() {
             temp=$(celsius "$(temperature "$serial")")
             printf '%s\n' "$snapshot" | grep '^GFX_ROW,' | tail -n +$((seen+1)) | while IFS= read -r row; do
                 row=${row#GFX_ROW,}
-                # battery_c is the last column and still empty; a cold run is tagged in the notes.
-                echo "$row$temp" | awk -F, -v OFS=, -v tag="$tag" 'tag!=""{$20=($20=="" ? tag : $20";"tag)} {print}' >> "$csv"
+                # battery_c (column 23) is still empty; a cold run is tagged in the notes.
+                echo "$row" | awk -F, -v OFS=, -v tag="$tag" -v temp="$temp" 'tag!=""{$20=($20=="" ? tag : $20";"tag)} {$23=temp; print}' >> "$csv"
             done
             seen=$count
         fi
@@ -150,8 +168,10 @@ launch() {
         [ -n "$gone" ] && break
         [ $waited -ge 30 ] && ! "$ADB" -s "$serial" shell pidof $PKG >/dev/null && gone=1
     done
-    kill $reader 2>/dev/null; wait $reader 2>/dev/null
+    kill $reader $marker $poller 2>/dev/null; wait $reader $marker $poller 2>/dev/null
     "$ADB" -s "$serial" shell am force-stop $PKG
+    python3 -I "$REPO/tools/perf/shown.py" "$marks" "$frames" "$csv" "${log%.log}.shown.csv" ||
+        echo "$serial: no shown intervals, see $frames" >&2
     return $status
 }
 
@@ -173,7 +193,7 @@ measure() {
         sleep 15; waited=$((waited+15)); temp=$(temperature "$serial")
     done
     echo "$name: $MODE ${sha:0:7}, battery $(celsius "$temp") C after $waited s of waiting"
-    echo "version,sha,device,os,renderer,resolution,profile,scene,run,frames,p50_ms,p95_ms,p99_ms,over_33_pct,over_50_pct,draw_calls_p95,primitives_p95,memory_mb,first_drive_ms,notes,max_ms,build_world_ms,battery_c" > "$base.csv"
+    echo "version,sha,device,os,renderer,resolution,profile,scene,run,frames,p50_ms,p95_ms,p99_ms,over_33_pct,over_50_pct,draw_calls_p95,primitives_p95,memory_mb,first_drive_ms,notes,max_ms,build_world_ms,battery_c,mean_ms" > "$base.csv"
     if [ "$MODE" = cold ]; then
         "$ADB" -s "$serial" shell pm clear --user 0 $PKG >/dev/null
         launch "$serial" "$base.cold.log" "$base.csv" cold || status=1

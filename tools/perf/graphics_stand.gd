@@ -6,7 +6,7 @@ extends Node
 
 const VIEWS_PATH := "res://tools/perf/graphics_views.json"
 const OPTIONS_PATH := "res://tools/perf/graphics_options.json"
-const HEADER := "version,sha,device,os,renderer,resolution,profile,scene,run,frames,p50_ms,p95_ms,p99_ms,over_33_pct,over_50_pct,draw_calls_p95,primitives_p95,memory_mb,first_drive_ms,notes,max_ms,build_world_ms,battery_c"
+const HEADER := "version,sha,device,os,renderer,resolution,profile,scene,run,frames,p50_ms,p95_ms,p99_ms,over_33_pct,over_50_pct,draw_calls_p95,primitives_p95,memory_mb,first_drive_ms,notes,max_ms,build_world_ms,battery_c,mean_ms"
 const CAMERAS := {"chase":0,"far":1,"hood":2,"orbit":3,"driver":4,"cabin_rear":5}
 const SETTLE_FRAMES := 20 # a settle lasts at least this many frames: a first-use hitch is one long frame
 
@@ -71,6 +71,8 @@ func run(run_options: Dictionary) -> void:
         var csv := FileAccess.open(out.path_join(mode+".csv"),FileAccess.WRITE)
         csv.store_string("\n".join(rows)+"\n")
         csv.close()
+    if OS.has_feature("mobile"):
+        await _secs(1.5) # phone.sh reads the frames of the last window while the game still draws
     print("GFX_DONE,rows=%d,invalid=%d" % [rows.size()-1,invalid])
     get_tree().quit(1 if invalid>0 else 0)
 
@@ -187,6 +189,13 @@ func _sample(span: float) -> Dictionary:
         prims.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
     return {"gaps":gaps,"calls":calls,"prims":prims,"drawn":Engine.get_frames_drawn()-drawn}
 
+## A sample between two marks in the log: phone.sh takes the frames shown between them.
+func _window(scene: String, number: int, span: float) -> Dictionary:
+    print("GFX_WINDOW,%s,%d,begin" % [scene,number])
+    var sample := await _sample(span)
+    print("GFX_WINDOW,%s,%d,end" % [scene,number])
+    return sample
+
 ## One CSV row from the frames of a sample, or from its first `limit` seconds.
 func _row(scene: String, number: int, sample: Dictionary, note: String, limit := 0.0) -> void:
     var gaps: PackedFloat32Array = sample.gaps
@@ -206,7 +215,9 @@ func _row(scene: String, number: int, sample: Dictionary, note: String, limit :=
     prims.sort()
     var over33 := 0
     var over50 := 0
+    var sum := 0.0
     for i in count:
+        sum += gaps[i]
         over33 += int(gaps[i]>33.3)
         over50 += int(gaps[i]>50.0)
     var notes := PackedStringArray([note] if not note.is_empty() else [])
@@ -232,7 +243,7 @@ func _row(scene: String, number: int, sample: Dictionary, note: String, limit :=
         "%.1f" % (over33*100.0/count),"%.1f" % (over50*100.0/count),
         "%d" % _rank(calls,0.95),"%d" % _rank(prims,0.95),
         "%.1f" % (Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.0),
-        str(first_drive_ms),_clean(";".join(notes)),"%.1f" % used[-1],str(build_world_ms),""])
+        str(first_drive_ms),_clean(";".join(notes)),"%.1f" % used[-1],str(build_world_ms),"","%.2f" % (sum/count)]) # battery_c is filled by phone.sh
     rows.append(",".join(row))
     print("GFX_ROW,"+rows[-1])
 
@@ -247,7 +258,7 @@ func _print_gaps(scene: String, number: int, gaps: PackedFloat32Array) -> void:
 
 func _point(scene: String, settle: float, span: float, number: int, note := "") -> void:
     await _secs(settle,SETTLE_FRAMES if settle>0.0 else 0)
-    var sample := await _sample(span)
+    var sample := await _window(scene,number,span)
     _row(scene,number,sample,note)
     _print_gaps(scene,number,sample.gaps)
 
@@ -256,7 +267,7 @@ func _point(scene: String, settle: float, span: float, number: int, note := "") 
 func _full(scene: String, long: bool) -> void:
     await _secs(13.5 if long else 0.5)
     for number in [1,2,3]:
-        var sample := await _sample(60.0 if long else 10.0)
+        var sample := await _window(scene,number,60.0 if long else 10.0)
         _row(scene,number,sample,"window=%d" % (60 if long else 10))
         if long:
             _row(scene,number,sample,"window=20",20.0)
