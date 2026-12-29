@@ -115,6 +115,19 @@ func _fed() -> void:
     limits = feed(Pacer.new(),[95.0,60.0],20.0)
     check(limits.min()==20,"never below 20 (%d)" % limits.min())
 
+    # A climb that starts the swing is given up at once: a swing that has grown takes long to die.
+    pacer = Pacer.new()
+    feed(pacer,[42.0,26.0],1.0)
+    var held: int = pacer.limit
+    for i in 200:
+        if pacer.limit_for(1000.0/pacer.limit) > held:
+            break
+    var frames := 0
+    while pacer.limit > held and frames < 40:
+        pacer.limit_for(26.0 if frames%2==0 else 44.0)
+        frames += 1
+    check(pacer.limit==held and frames<=6,"a step that swings is given up within 6 frames (%d, back to %d)" % [frames,pacer.limit])
+
 func _loop(queue_ms: float) -> void:
     var room := "queue %.0f ms: " % queue_ms
     # The loads of H, A, J and D on the M12 and the limit whose period is 2 % longer than each of them.

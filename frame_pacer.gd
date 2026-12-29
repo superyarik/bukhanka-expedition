@@ -9,7 +9,7 @@ const TOP := 60
 const BOTTOM := 20
 const WINDOW := 16      # frames judged at once, half a second at 30 FPS
 const SWING := 7.0      # ms: a usual difference of neighbouring intervals above this is a swing
-const MARGIN := 0.02    # the period of a new limit is this much longer than the mean frame
+const MARGIN := 0.01    # the period of a new limit is this much longer than the mean frame
 const LONG := 150.0     # ms: a load or a pause, not a part of the rhythm
 const SETTLE := 16      # frames after a change of the limit: a swing needs about 15 to die
 # The way back up: a few frames at each higher limit, and only while the frames follow it.
@@ -40,7 +40,8 @@ func limit_for(gap_ms: float) -> int:
         return limit
     gaps.append(gap_ms)
     if climbing:
-        if gaps.size() >= STEP_FRAMES:
+        # Given up at the first swing: the longer it is fed, the longer it takes to die.
+        if gaps.size() >= STEP_FRAMES or _broken():
             _judge_step()
         return limit
     if gaps.size() < WINDOW:
@@ -65,7 +66,7 @@ func limit_for(gap_ms: float) -> int:
     return limit
 
 func _judge_step() -> void:
-    if not _swings() and _mean() <= 1000.0/limit*FOLLOW:
+    if not _broken() and not _swings() and _mean() <= 1000.0/limit*FOLLOW:
         good = limit
         if limit < TOP:
             _set_limit(_higher(),STEP_SKIP)
@@ -93,6 +94,11 @@ func _higher() -> int:
 
 func _target() -> int:
     return floori(1000.0/(_mean()*(1.0+MARGIN)))
+
+## Two large differences in a row within a step: a long frame, a short one and a long one again.
+func _broken() -> bool:
+    var count := gaps.size()
+    return count >= 3 and absf(gaps[count-1]-gaps[count-2]) > SWING and absf(gaps[count-2]-gaps[count-3]) > SWING
 
 ## The mean without the longest and the shortest frame, so that one hitch does not move it.
 func _mean() -> float:
