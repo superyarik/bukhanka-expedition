@@ -133,6 +133,17 @@ func _fed() -> void:
     feed(pacer,[1000.0/held],0.5)
     check(pacer.limit==held and frames<=6,"a step that swings is given up within 6 frames (%d, back to %d)" % [frames,pacer.limit])
 
+    # A view heavier than the limit, with even frames, is no failed try: the wait does not grow,
+    # so the climb after such a view is not late.
+    pacer = Pacer.new()
+    feed(pacer,[42.0,26.0],1.0)
+    var climbs := 0
+    var last: int = pacer.limit
+    for limit: int in feed(pacer,[65.0],30.0):
+        climbs += int(limit>last)
+        last = limit
+    check(climbs>=10,"a long heavy view with even frames does not put the next climb off (%d climbs in 30 s)" % climbs)
+
 func _loop(queue_ms: float) -> void:
     var room := "queue %.0f ms: " % queue_ms
     # The loads of H, A, J and D on the M12 and the limit whose period is 2 % longer than each of them.

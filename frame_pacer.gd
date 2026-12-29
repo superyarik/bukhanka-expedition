@@ -87,11 +87,14 @@ func _judge_step() -> void:
         var chip := (gaps[-1]+gaps[-2])*0.5
         var swung := _broken() or _swings()
         var to := clampi(_target(chip,MARGIN),climbed_from,maxi(limit-1,climbed_from))
-        _back_off()
         if swung:
+            _back_off()
             _drain_to(to)
-        else: # late but even: nothing to empty
+        else: # late but even: a heavy view, not a failed try, and nothing to empty
+            on_trial = false
             _set_limit(to,SETTLE)
+            climbing = false
+            return
     climbing = false
     on_trial = true
 
