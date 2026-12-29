@@ -41,10 +41,10 @@ static func apply(game: Node3D) -> int:
     for beam: SpotLight3D in game.lamps.fog_beams:
         beam.shadow_enabled = false
         beam.spot_range = minf(beam.spot_range,HEADLIGHT_REACH)
-    # The ground fills half the screen: under headlights its specular and Burley cost the most.
+    # The ground fills half the screen, and its specular under the headlights costs a fifth of a
+    # night frame. Lambert instead of Burley gained nothing measurable and darkened the road.
     var ground: StandardMaterial3D = game.course.ground_material()
     ground.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-    ground.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
     game.lamps.running_tail_pool = false
     game.winter.thin_snow()
     game.flight_far = FLIGHT_FAR
