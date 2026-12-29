@@ -1,0 +1,30 @@
+extends RefCounted
+## What each graphics profile asks for. Pure data: who asks for which profile is lab.gd's business.
+## Only graphics_lighting.gd and the phone settings act on it.
+const MobileQuality = preload("res://mobile_quality.gd")
+
+# Starting values of the PC, to be tuned by eye and by measurement.
+const SSAO_RADIUS := 0.8
+const SSAO_INTENSITY := 1.0
+const GLOW_INTENSITY := 0.65
+const GLOW_BLOOM := 0.08
+const BALANCED_SHADOW_M := 55.0
+const ULTRA_SHADOW_M := 90.0
+
+static func resolve(requested: StringName, handheld: bool, web: bool) -> Dictionary:
+    var id := requested
+    if id not in [&"mobile",&"balanced",&"ultra"]:
+        id = &"mobile" if handheld else &"balanced"
+    if id == &"mobile":
+        return {"id":id,"ssao":false,"glow":false,
+            "shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}
+    # SSAO and glow stay off in a browser: nobody has measured them there, and speed must not suffer.
+    return {"id":id,"ssao":not web,"glow":not web,
+        "shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}
+
+## A group of new effects switched off by --gfx-disable=ao,glow. Read from the command line only.
+static func disabled(group: String) -> bool:
+    for arg in OS.get_cmdline_user_args():
+        if arg.begins_with("--gfx-disable=") and group in arg.trim_prefix("--gfx-disable=").split(","):
+            return true
+    return false

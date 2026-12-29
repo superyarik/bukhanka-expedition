@@ -102,6 +102,7 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot   # Linux: GODOT=godot
 | Грязь, мойка, вода, следы | `mud_wash.gd`, `mud_wash_layout.gd`, `van_grime.gd` и `.gdshader`, `mud_spray.gd`, `wheel_wet_spray.gd`, `grass_tracks.gd` |
 | Погода, лампы, дворники | `winter_weather.gd`, `winter_ground.gdshader`, `day_night.gd`, `vehicle_lamps.gd` (свет и ПТФ; группы линз `tail` — габарит, `stop` — стоп-сигнал, `rear` — один фонарь на оба дела у «Головастика» и прицепов); `art/bukhanka_stock_wipers.glb` |
 | Прицепы и спорткар | `trailer_rig.gd`, `trailer_layout.gd`, `trailer_yard.gd`, `trailer_art.gd`, `trailer_lamps.gd`; `art/sports_car.glb` |
+| Профили графики и свет | `graphics_profile.gd` (что просит профиль `mobile`, `balanced`, `ultra`; `--gfx-profile=`, `--gfx-disable=ao,glow`), `graphics_lighting.gd` (один владелец SSAO, свечения, цветокоррекции и дальности тени солнца); туман, небо и яркости — у `day_night.gd`; тест `tests/gfx_lighting.gd` (обычный запуск, `-- --mobile-quality` и `-- --gfx-disable=ao,glow`) |
 | Графика на телефоне | `mobile_quality.gd` |
 | Заставка и значок | `art/splash.png` (`boot_splash/*` в `project.godot`), `icon.png` (окно, док, панель задач, веб-сборка), `art/icon_android.png` (слой значка Android, `launcher_icons/adaptive_foreground_432x432` в `export_presets.cfg`: лаунчер показывает только середину 2/3, рисунок в слое уменьшен), `art/icon_android_mono.png` (одноцветный силуэт для тематических значков, `launcher_icons/adaptive_monochrome_432x432`) |
 | Android-экспорт | `export_presets.cfg`, `tools/android/repair_legacy_apk.py` |
@@ -118,7 +119,7 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot   # Linux: GODOT=godot
 
 `mobile_quality.gd` включается только при `OS.has_feature("mobile")`, а на ПК — по флагу `-- --mobile-quality`. Он задаёт:
 - масштаб 3D 0.7 и лимит 60 FPS;
-- тень солнца: 2 ступени на 35 м, ближняя ступень — 12,25 м (`SUN_SHADOW_NEAR_SPLIT = 0.35`), фильтр `SOFT_LOW`;
+- тень солнца: 2 ступени на 35 м (саму дальность пишет `graphics_lighting.gd` из профиля `mobile`), ближняя ступень — 12,25 м (`SUN_SHADOW_NEAR_SPLIT = 0.35`), фильтр `SOFT_LOW`;
 - фары без тени, дальностью 70 м;
 - дальность камеры в полёте 300 м;
 - дальность видимости по размеру предмета, мелочь без тени. Предмету, который игра ставит позже, дальность задаёт `MobileQuality.limit_range()`: так сделано с подарками у домов.
@@ -158,7 +159,7 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot   # Linux: GODOT=godot
 ## 4. Как проверять
 
 ```bash
-for test in smoke default_4h automatic_pedals map_orientation taxi_access stock_wipers flight_audio wet_spray mountain_fleet sports_car_carrier trailer_towing trailer_jackknife rail_smoke mobile_quality version_label day_lamps night light_switch trailer_lamps eight_by_eight_lamps eight_by_eight_flight eight_by_eight_wipers eight_by_eight_hitch tilt_control mountain_hangar eight_by_eight_art wheel_spin_after_flight touch_menu hill_climb logbook logbook_game logbook_page clay_trial drift_score bay_trial cardboard_streak site_trials cargo_care cargo_bench notice_queue hauls haul_approach haul_quarry haul_boat_run gift_run bus_routes bus_run bus_stops bus_sharks bus_plate bus bus_exits bus_map bus_page bus_lap bus_bench bus_bench_routes bus_bench_ring bus_lap_routes start_ramp drift grime_flight boot_splash lost_temple axles gfx_hud; do
+for test in smoke default_4h automatic_pedals map_orientation taxi_access stock_wipers flight_audio wet_spray mountain_fleet sports_car_carrier trailer_towing trailer_jackknife rail_smoke mobile_quality version_label day_lamps night light_switch trailer_lamps eight_by_eight_lamps eight_by_eight_flight eight_by_eight_wipers eight_by_eight_hitch tilt_control mountain_hangar eight_by_eight_art wheel_spin_after_flight touch_menu hill_climb logbook logbook_game logbook_page clay_trial drift_score bay_trial cardboard_streak site_trials cargo_care cargo_bench notice_queue hauls haul_approach haul_quarry haul_boat_run gift_run bus_routes bus_run bus_stops bus_sharks bus_plate bus bus_exits bus_map bus_page bus_lap bus_bench bus_bench_routes bus_bench_ring bus_lap_routes start_ramp drift grime_flight boot_splash lost_temple axles gfx_hud gfx_lighting; do
   HOME=$(mktemp -d) "$GODOT" --headless --path . --fixed-fps 120 --script "res://tests/$test.gd" || exit 1
 done
 for test in transmission trailer_towing version_label night day_lamps light_switch mountain_fleet eight_by_eight_flight tilt_control touch_menu logbook_page hauls bus bus_exits bus_map bus_page start_ramp lost_temple; do

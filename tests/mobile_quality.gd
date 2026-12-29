@@ -1,6 +1,8 @@
 extends SceneTree
 ## Phone rendering profile: lighter settings apply only on mobile and keep the game playable.
 const MobileQuality = preload("res://mobile_quality.gd")
+const GraphicsProfile = preload("res://graphics_profile.gd")
+const GraphicsLighting = preload("res://graphics_lighting.gd")
 const SharkBus = preload("res://shark_bus.gd")
 const BusRoutes = preload("res://bus_routes.gd")
 var failures := 0
@@ -40,6 +42,10 @@ func _run() -> void:
     game.lamps.advance(1.0/120.0,1.0,false,false,0.0)
     check(is_equal_approx(game.lamps.beams[0].light_energy,13.5),"desktop headlights keep their energy")
     var changed := MobileQuality.apply(game)
+    # As the game goes on: the owner of the lighting puts the phone's profile over its limits.
+    var env: Environment = (game.find_children("*","WorldEnvironment",true,false)[0] as WorldEnvironment).environment
+    GraphicsLighting.new().apply(env,sun,GraphicsProfile.resolve(&"mobile",true,false))
+    check(not env.ssao_enabled and not env.glow_enabled,"phone: no SSAO, no glow")
     check(ground.specular_mode==BaseMaterial3D.SPECULAR_DISABLED and ground.diffuse_mode==BaseMaterial3D.DIFFUSE_BURLEY,
         "phone ground: no specular, the Burley diffuse stays")
     check(is_equal_approx(viewport.scaling_3d_scale,MobileQuality.SCALE_3D) and viewport.scaling_3d_mode==Viewport.SCALING_3D_MODE_BILINEAR,

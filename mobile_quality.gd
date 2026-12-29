@@ -5,7 +5,7 @@ extends RefCounted
 
 const SCALE_3D := 0.7            # 2400×1080 screen -> about 1680×756 for 3D; HUD stays sharp
 const MAX_FPS := 60              # 120 Hz phone screens otherwise double the GPU work and heat up
-const SUN_SHADOW_DISTANCE := 35.0
+const SUN_SHADOW_DISTANCE := 35.0 # set by graphics_lighting.gd through the mobile profile
 # Share of the shadow distance in the sharp near split: 12.25 m holds the van and its
 # trailer at the default orbit zoom. Godot's default 0.1 (3.5 m) left them in the
 # coarse far split, which made their shadows blocky in 0.25.4.
@@ -33,7 +33,6 @@ static func apply(game: Node3D) -> int:
     Engine.max_fps = MAX_FPS
     for sun: DirectionalLight3D in game.find_children("*","DirectionalLight3D",true,false):
         sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-        sun.directional_shadow_max_distance = SUN_SHADOW_DISTANCE
         sun.directional_shadow_split_1 = SUN_SHADOW_NEAR_SPLIT
     RenderingServer.directional_soft_shadow_filter_set_quality(SHADOW_FILTER)
     for beam: SpotLight3D in game.lamps.beams:

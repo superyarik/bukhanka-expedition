@@ -24,6 +24,8 @@ const AxleArt = preload("res://axle_art.gd")
 const TempleLayout = preload("res://lost_temple_layout.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
+const GraphicsProfile = preload("res://graphics_profile.gd")
+const GraphicsLighting = preload("res://graphics_lighting.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const FullScreen = preload("res://full_screen.gd")
 const Logbook = preload("res://logbook.gd")
@@ -298,7 +300,6 @@ func _ready() -> void:
     sun.rotation_degrees = Vector3(-53,-37,0)
     sun.light_energy = 0.92
     sun.shadow_enabled = true
-    sun.directional_shadow_max_distance = 55.0
     add_child(sun)
     if ResourceLoader.exists(WHEEL_PATH):
         wheel_model = load(WHEEL_PATH) as PackedScene
@@ -406,12 +407,23 @@ func _ready() -> void:
     if MobileQuality.wanted():
         # Deferred so props that modules add with call_deferred are covered too.
         MobileQuality.apply.call_deferred(self)
+    _apply_graphics.call_deferred(world_env.environment,sun) # after the phone limits
     warmup = ShaderWarmup.new()
     warmup.name = "ShaderWarmup"
     add_child(warmup)
     _warm_shaders.call_deferred() # after the phone profile has changed the materials and shadows
     if touch_ui:
         _make_version_label()
+
+## A phone always gets its own profile, stronger than --gfx-profile=.
+func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
+    var asked := &"auto"
+    for arg in OS.get_cmdline_user_args():
+        if arg.begins_with("--gfx-profile="):
+            asked = StringName(arg.trim_prefix("--gfx-profile="))
+    if MobileQuality.wanted():
+        asked = &"mobile"
+    GraphicsLighting.new().apply(env,sun,GraphicsProfile.resolve(asked,MobileQuality.handheld(),OS.has_feature("web")))
 
 func _warm_shaders() -> void:
     # What shows up later: the snow, the spray of the ford and the tyre smoke.
