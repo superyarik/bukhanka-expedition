@@ -1,0 +1,313 @@
+extends Node
+## Measuring stand: puts the van at the control views of graphics_views.json and records frame
+## intervals, draw calls and memory, or saves pictures. On a PC graphics_route.gd creates it;
+## in a phone build made by phone.sh it is the main scene and reads graphics_options.json.
+## Every result is a line "GFX_ROW,<csv>"; the run ends with "GFX_DONE".
+
+const VIEWS_PATH := "res://tools/perf/graphics_views.json"
+const OPTIONS_PATH := "res://tools/perf/graphics_options.json"
+const HEADER := "version,sha,device,os,renderer,resolution,profile,scene,run,frames,p50_ms,p95_ms,p99_ms,over_33_pct,over_50_pct,draw_calls_p95,primitives_p95,memory_mb,first_drive_ms,notes,max_ms,build_world_ms,battery_c"
+const CAMERAS := {"chase":0,"far":1,"hood":2,"orbit":3,"driver":4,"cabin_rear":5}
+const SETTLE_FRAMES := 20 # a settle lasts at least this many frames: a first-use hitch is one long frame
+
+var lab: Node3D
+var options := {}
+var rows := PackedStringArray([HEADER])
+var mode := "quick"
+var out := ""
+var build_world_ms := 0
+var first_drive_ms := 0
+var invalid := 0
+var held: Array[Array] = [] # [body, where it came to rest]
+
+func _ready() -> void:
+    # Only as the main scene of a phone build: on a PC the route calls run() itself.
+    if get_tree().current_scene == self:
+        var file: Variant = JSON.parse_string(FileAccess.get_file_as_string(OPTIONS_PATH))
+        run.call_deferred(file if file is Dictionary else {})
+
+func run(run_options: Dictionary) -> void:
+    options = run_options
+    mode = options.get("mode","quick")
+    out = options.get("out","")
+    if mode not in ["capture","quick","full","still","cold"]:
+        _fail("unknown mode "+mode)
+        return
+    if mode=="capture" and out.is_empty():
+        _fail("capture needs --gfx-out")
+        return
+    if not out.is_empty():
+        DirAccess.make_dir_recursive_absolute(out)
+    var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(VIEWS_PATH))
+    var wanted: String = options.get("views","all")
+    var views: Array = data.views.filter(func(v: Dictionary) -> bool: return wanted=="all" or v.id in wanted.split(","))
+    if views.is_empty():
+        _fail("no such view: "+wanted)
+        return
+    if not OS.has_feature("mobile"):
+        # A covered window stops drawing and freezes the counters.
+        DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP,true)
+        DisplayServer.window_move_to_foreground()
+    var start := Time.get_ticks_msec()
+    lab = load("res://lab.tscn").instantiate()
+    get_tree().root.add_child(lab)
+    build_world_ms = Time.get_ticks_msec()-start
+    await RenderingServer.frame_post_draw
+    first_drive_ms = Time.get_ticks_msec()
+    print("GFX_INFO,build_world_ms=%d,first_drive_ms=%d" % [build_world_ms,first_drive_ms])
+    print("GFX_HEADER,"+HEADER)
+    if mode=="cold":
+        await _cold()
+    else:
+        await _secs(8.0 if OS.has_feature("mobile") else 3.0)
+        for view: Dictionary in views:
+            await _place(view)
+            match mode:
+                "capture": await _capture(view.id)
+                "quick": await _point(view.id,0.0,3.0,1)
+                "still": await _still(view.id)
+                "full": await _full(view.id,view.id in data.long)
+    if mode!="capture" and not out.is_empty():
+        var csv := FileAccess.open(out.path_join(mode+".csv"),FileAccess.WRITE)
+        csv.store_string("\n".join(rows)+"\n")
+        csv.close()
+    print("GFX_DONE,rows=%d,invalid=%d" % [rows.size()-1,invalid])
+    get_tree().quit(1 if invalid>0 else 0)
+
+## A view holds still for the whole measurement: without this the van rolls down a slope.
+## The vehicle solver keeps running, so its price stays in the frame.
+func _physics_process(_dt: float) -> void:
+    for pair in held:
+        var body: RigidBody3D = pair[0]
+        body.global_transform = pair[1]
+        body.linear_velocity = Vector3.ZERO
+        body.angular_velocity = Vector3.ZERO
+
+func _fail(reason: String) -> void:
+    print("GFX_ERROR,"+reason)
+    get_tree().quit(2)
+
+func _frames(n: int) -> void:
+    for i in n:
+        await get_tree().process_frame
+
+func _ticks(n: int) -> void:
+    for i in n:
+        await get_tree().physics_frame
+
+func _secs(s: float, least_frames := 0) -> void:
+    var start := Time.get_ticks_usec()
+    var frame := 0
+    while Time.get_ticks_usec()-start < s*1e6 or frame < least_frames:
+        await get_tree().process_frame
+        frame += 1
+
+func _ground_y(x: float, z: float) -> float:
+    var query := PhysicsRayQueryParameters3D.create(Vector3(x,300,z),Vector3(x,-100,z))
+    query.exclude = [lab.car.get_rid()]
+    var hit := lab.get_world_3d().direct_space_state.intersect_ray(query)
+    return hit.position.y if hit else 0.0
+
+func _weather(night: bool, snow: bool) -> void:
+    if lab.day_night.enabled != night:
+        lab.day_night.toggle()
+    lab.day_night.blend = 1.0 if night else 0.0
+    if lab.winter.enabled != snow:
+        lab.winter.toggle()
+    # The game lays the snow over 20 s; the stand takes the finished winter at once.
+    lab.winter.cover = 1.0 if snow else 0.0
+    lab.winter.haze = lab.winter.cover
+
+## Sets the whole state of a view, so that the views do not depend on their order.
+func _place(view: Dictionary) -> void:
+    held.clear()
+    await _ticks(1)
+    var variant := int(view.get("variant",-1))
+    lab._set_eight_variant(variant)
+    _weather(view.get("night",false),view.get("winter",false))
+    var yaw := deg_to_rad(float(view.yaw))
+    var y: float = view.y if view.has("y") else _ground_y(view.x,view.z)+(0.9 if variant<0 else 1.0)
+    lab._teleport(Vector3(view.x,y,view.z),yaw)
+    for trailer: RigidBody3D in lab.trailer_rig.trailers:
+        lab.trailer_rig.park_home(trailer)
+    lab.grime.set_grime(float(view.get("grime",0.0)))
+    lab.camera_mode = CAMERAS[view.camera]
+    lab.cabin_look = Vector2.ZERO
+    if view.camera=="orbit":
+        lab.orbit_yaw = deg_to_rad(float(view.orbit[0]))
+        lab.orbit_pitch = deg_to_rad(float(view.orbit[1]))
+        lab.orbit_distance = view.orbit[2]
+        lab.orbit_visual_yaw = lab.orbit_yaw
+        lab.orbit_visual_pitch = lab.orbit_pitch
+        lab.orbit_visual_distance = lab.orbit_distance
+    if view.has("trailer"):
+        var trailer: RigidBody3D = lab.trailer_rig.trailers[int(view.trailer)]
+        var turned := Basis(Vector3.UP,yaw+PI)
+        var at: Vector3 = lab.trailer_rig.ball()-turned*(lab.trailer_rig.tongue(trailer)-trailer.global_position)*trailer.global_basis
+        trailer.global_transform = Transform3D(turned,at)
+        PhysicsServer3D.body_set_state(trailer.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,trailer.global_transform)
+        lab.trailer_rig._connect_hitch(trailer)
+    if view.has("climb_ticks"):
+        await _ticks(10)
+        lab.flight.start()
+        await _ticks(60)
+        Input.action_press("flight_up")
+        await _ticks(int(view.climb_ticks))
+        Input.action_release("flight_up")
+    lab.expires = 0.0
+    await _secs(1.5,SETTLE_FRAMES)
+    if not view.has("climb_ticks"): # the hover holds itself
+        held.append([lab.car,lab.car.global_transform])
+        if lab.trailer_rig.attached != null:
+            held.append([lab.trailer_rig.attached,lab.trailer_rig.attached.global_transform])
+
+func _device() -> String:
+    return OS.get_model_name() if OS.has_feature("mobile") else OS.get_processor_name()
+
+static func _clean(text: String) -> String:
+    return text.replace(",",";").replace("\n"," ")
+
+static func _rank(sorted: PackedFloat32Array, share: float) -> float:
+    return sorted[maxi(ceili(share*sorted.size())-1,0)]
+
+## Frame intervals in ms, draw calls and primitives of every frame of `span` seconds.
+func _sample(span: float) -> Dictionary:
+    var gaps := PackedFloat32Array()
+    var calls := PackedFloat32Array()
+    var prims := PackedFloat32Array()
+    var drawn := Engine.get_frames_drawn()
+    var start := Time.get_ticks_usec()
+    var last := start
+    while last-start < span*1e6:
+        await get_tree().process_frame
+        var now := Time.get_ticks_usec()
+        gaps.append((now-last)/1000.0)
+        last = now
+        calls.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+        prims.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+    return {"gaps":gaps,"calls":calls,"prims":prims,"drawn":Engine.get_frames_drawn()-drawn}
+
+## One CSV row from the frames of a sample, or from its first `limit` seconds.
+func _row(scene: String, number: int, sample: Dictionary, note: String, limit := 0.0) -> void:
+    var gaps: PackedFloat32Array = sample.gaps
+    var count := gaps.size()
+    if limit > 0.0:
+        var total := 0.0
+        for i in gaps.size():
+            total += gaps[i]
+            if total >= limit*1000.0:
+                count = i+1
+                break
+    var used := gaps.slice(0,count)
+    var calls: PackedFloat32Array = sample.calls.slice(0,count)
+    var prims: PackedFloat32Array = sample.prims.slice(0,count)
+    used.sort()
+    calls.sort()
+    prims.sort()
+    var over33 := 0
+    var over50 := 0
+    for i in count:
+        over33 += int(gaps[i]>33.3)
+        over50 += int(gaps[i]>50.0)
+    var notes := PackedStringArray([note] if not note.is_empty() else [])
+    if sample.drawn < sample.gaps.size()*0.9:
+        notes.append("INVALID drawn=%d/%d" % [sample.drawn,sample.gaps.size()])
+        invalid += 1
+    notes.append("tex_mb=%.1f" % (Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)/1048576.0))
+    # `disable` and `profile` only label the rows until the graphics modules that read them exist.
+    if options.has("disable"):
+        notes.append("disable="+str(options.disable).replace(",","+"))
+    var viewport := get_viewport()
+    var size := DisplayServer.window_get_size()
+    var row := PackedStringArray([ProjectSettings.get_setting("application/config/version"),
+        str(options.get("sha","")),_clean(_device()),_clean(OS.get_name()+" "+OS.get_version()),
+        _clean(RenderingServer.get_video_adapter_name()+" "+RenderingServer.get_video_adapter_api_version()),
+        "%dx%d@%.2f" % [size.x,size.y,viewport.scaling_3d_scale],
+        str(options.get("profile","mobile" if load("res://mobile_quality.gd").wanted() else "desktop")),
+        scene,str(number),str(count),
+        "%.2f" % _rank(used,0.5),"%.2f" % _rank(used,0.95),"%.2f" % _rank(used,0.99),
+        "%.1f" % (over33*100.0/count),"%.1f" % (over50*100.0/count),
+        "%d" % _rank(calls,0.95),"%d" % _rank(prims,0.95),
+        "%.1f" % (Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)/1048576.0),
+        str(first_drive_ms),_clean(";".join(notes)),"%.1f" % used[-1],str(build_world_ms),""])
+    rows.append(",".join(row))
+    print("GFX_ROW,"+rows[-1])
+
+## The raw intervals of a point, in pieces that fit a logcat line; kept beside the CSV.
+func _print_gaps(scene: String, number: int, gaps: PackedFloat32Array) -> void:
+    var piece := PackedStringArray()
+    for i in gaps.size():
+        piece.append("%.2f" % gaps[i])
+        if piece.size()==300 or i==gaps.size()-1:
+            print("GFX_GAPS,%s,%d,%s" % [scene,number," ".join(piece)])
+            piece.clear()
+
+func _point(scene: String, settle: float, span: float, number: int, note := "") -> void:
+    await _secs(settle,SETTLE_FRAMES if settle>0.0 else 0)
+    var sample := await _sample(span)
+    _row(scene,number,sample,note)
+    _print_gaps(scene,number,sample.gaps)
+
+## Three repeats: 60 s after 15 s of warm-up on the long views (with the first 20 s of each
+## as a second row), 10 s on the others.
+func _full(scene: String, long: bool) -> void:
+    await _secs(13.5 if long else 0.5)
+    for number in [1,2,3]:
+        var sample := await _sample(60.0 if long else 10.0)
+        _row(scene,number,sample,"window=%d" % (60 if long else 10))
+        if long:
+            _row(scene,number,sample,"window=20",20.0)
+        _print_gaps(scene,number,sample.gaps)
+
+## The world is paused and the frame rate has no limit: the price of drawing alone.
+func _still(scene: String) -> void:
+    var limit := Engine.max_fps
+    var vsync := DisplayServer.window_get_vsync_mode()
+    lab.process_mode = Node.PROCESS_MODE_DISABLED
+    Engine.max_fps = 0
+    DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+    await _point(scene,0.5,3.0,1,"still")
+    DisplayServer.window_set_vsync_mode(vsync)
+    Engine.max_fps = limit
+    lab.process_mode = Node.PROCESS_MODE_INHERIT
+
+## The first seconds of a new process: start, first drive, first night, first winter.
+func _cold() -> void:
+    held.clear()
+    await _point("start",0.0,5.0,1)
+    Input.action_press("Throttle")
+    await _point("first_drive",0.0,5.0,1)
+    Input.action_release("Throttle")
+    lab.reset_vehicle()
+    await _secs(2.0)
+    lab.day_night.toggle()
+    await _point("first_night",0.0,5.0,1)
+    lab.day_night.toggle()
+    await _secs(3.0)
+    lab.winter.toggle()
+    await _point("first_winter",0.0,6.0,1)
+
+## A picture with the HUD and one without it.
+func _capture(scene: String) -> void:
+    await _snap(scene)
+    lab.set_process(false) # it shows the minimap again every frame
+    var layers := lab.find_children("*","CanvasLayer",true,false).filter(func(layer: CanvasLayer) -> bool: return layer.visible)
+    for layer: CanvasLayer in layers:
+        layer.hide()
+    await _snap(scene+"_nohud")
+    for layer: CanvasLayer in layers:
+        layer.show()
+    lab.set_process(true)
+
+func _snap(file: String) -> void:
+    await _frames(2)
+    await RenderingServer.frame_post_draw
+    var image := get_viewport().get_texture().get_image()
+    var probe := image.duplicate() as Image
+    probe.resize(16,9)
+    var blank := probe.get_data().count(probe.get_data()[0])==probe.get_data().size()
+    if blank or image.save_png(out.path_join(file+".png"))!=OK:
+        print("GFX_ERROR,no picture for "+file)
+        invalid += 1
+    else:
+        print("GFX_PNG,"+file)

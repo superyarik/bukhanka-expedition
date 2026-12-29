@@ -10,3 +10,25 @@ TPS=120 HOME=/tmp/bukhanka-perf godot --headless --fixed-fps 120 --path . --scri
 ```
 
 Снимки экрана сохраняются в `user://`. Результаты и выводы — в [docs/performance-android.md](../../docs/performance-android.md).
+
+## Стенд графики: кадры и замеры по контрольным точкам
+
+`graphics_stand.gd` ставит машину в точки из `graphics_views.json` (A–J и отдельные ракурсы ночи, храма, ангара) и пишет CSV: интервалы кадров, вызовы отрисовки, память. Во время замера машину держат на месте, расчёт физики продолжается. Базовые числа — в [docs/graphics/baseline.md](../../docs/graphics/baseline.md).
+
+На ПК (режимы `capture`, `quick`, `full`, `still`, `cold`; `--gfx-view=A,F` выбирает точки):
+
+```sh
+HOME=$(mktemp -d) godot --path . --resolution 1600x900 --script res://tools/perf/graphics_route.gd -- --gfx-mode=capture --gfx-out=<папка>
+```
+
+На телефонах, сразу на всех подключённых по `adb` (`PHONE=<модель>` — только на одном):
+
+```sh
+tools/perf/phone.sh quick <коммит>                 # все точки по 3 с
+tools/perf/phone.sh full <база> <кандидат> <база>  # A–B–A, около 20 минут на сборку
+tools/perf/phone.sh cold <коммит>                  # первый и повторный запуск после pm clear
+```
+
+Скрипт собирает `git archive` коммита со стендом из текущего дерева под отдельным пакетом `com.superyarik.bukhankalab.perf`, после замера удаляет его и кладёт CSV и журналы в `../gfx-runs/`. Экран телефона должен быть включён и разблокирован. Строка с пометкой `INVALID` (кадры не рисовались) в сравнение не идёт.
+
+`still` ставит мир на паузу и снимает предел кадров: это цена одной отрисовки.
