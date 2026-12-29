@@ -9,6 +9,7 @@ const SSAO_INTENSITY := 1.0
 const BALANCED_SHADOW_M := 55.0
 const ULTRA_SHADOW_M := 90.0
 
+## `--gfx-profile=mobile` on a PC is not the preview of a phone: the phone's settings come with --mobile-quality.
 static func resolve(requested: StringName, handheld: bool, web: bool) -> Dictionary:
     var id := requested
     if id not in [&"mobile",&"balanced",&"ultra"]:

@@ -85,7 +85,10 @@ func _game_lighting() -> void:
         "sun shadow reaches %.0f m" % sun.directional_shadow_max_distance)
 
 func _snapshot() -> Dictionary:
-    var values := {"nodes":get_node_count(),"env":env.get_instance_id(),"sun":sun.get_instance_id(),
+    # Looked up again each time: a node made anew would not be the one the test holds.
+    var world: WorldEnvironment = game.find_children("*","WorldEnvironment",true,false)[0]
+    var values := {"nodes":get_node_count(),"env":world.environment.get_instance_id(),
+        "sun":game.find_children("*","DirectionalLight3D",true,false)[0].get_instance_id(),
         "sun_shadow":sun.directional_shadow_max_distance,"sun_energy":sun.light_energy,"sun_color":sun.light_color}
     for field: String in OWNED+PAINTED:
         values[field] = env.get(field)
@@ -115,6 +118,10 @@ func _repeat_apply() -> void:
     # Another profile and back: nothing of the first one stays behind.
     lighting.apply(env,sun,GraphicsProfile.resolve(&"ultra",false,false))
     check(is_equal_approx(sun.directional_shadow_max_distance,90.0),"the owner moves the sun shadow to another profile")
+    lighting.apply(env,sun,profile)
+    # Through the phone profile, which takes SSAO away: coming back must bring it again.
+    lighting.apply(env,sun,GraphicsProfile.resolve(&"mobile",false,false))
+    check(not env.ssao_enabled,"the phone profile takes SSAO away")
     lighting.apply(env,sun,profile)
     moved = _moved(before,_snapshot())
     check(moved.is_empty(),"back to the first profile: %s" % [moved])

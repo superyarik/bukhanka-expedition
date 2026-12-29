@@ -217,6 +217,12 @@ func _print_long(frame: int, gap: float, states: Array[Dictionary]) -> void:
     print("GFX_LONG,frame=%d,ms=%.0f,at=%.1f %.1f %.1f,before=%s,then=%s,now=%s" % [frame,gap,at.x,at.y,at.z,
         str(states[0]).replace(",",""),str(states[-2] if states.size()>1 else {}).replace(",",""),str(states[-1]).replace(",","")])
 
+## The graphics profile the game really runs; a commit from before the profiles only knows of phones.
+func _profile() -> String:
+    if load("res://mobile_quality.gd").wanted():
+        return "mobile"
+    return str(lab._graphics_profile().id) if lab.has_method("_graphics_profile") else "desktop"
+
 ## A sample between two marks in the log: phone.sh takes the frames shown between them.
 func _window(scene: String, number: int, span: float) -> Dictionary:
     print("GFX_WINDOW,%s,%d,begin" % [scene,number])
@@ -267,7 +273,7 @@ func _row(scene: String, number: int, sample: Dictionary, note: String, limit :=
     notes.append("nodes=%d" % Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
     if options.has("stand"):
         notes.append("stand="+str(options.stand))
-    # `disable` and `profile` only label the rows until the graphics modules that read them exist.
+    # The game reads --gfx-disable itself; here it only labels the rows.
     if options.has("disable"):
         notes.append("disable="+str(options.disable).replace(",","+"))
     var viewport := get_viewport()
@@ -276,7 +282,7 @@ func _row(scene: String, number: int, sample: Dictionary, note: String, limit :=
         str(options.get("sha","")),_clean(_device()),_clean(OS.get_name()+" "+OS.get_version()),
         _clean(RenderingServer.get_video_adapter_name()+" "+RenderingServer.get_video_adapter_api_version()),
         "%dx%d@%.2f" % [size.x,size.y,viewport.scaling_3d_scale],
-        str(options.get("profile","mobile" if load("res://mobile_quality.gd").wanted() else "desktop")),
+        _profile(),
         scene,str(number),str(count),
         "%.2f" % _rank(used,0.5),"%.2f" % _rank(used,0.95),"%.2f" % _rank(used,0.99),
         "%.1f" % (over33*100.0/count),"%.1f" % (over50*100.0/count),
@@ -311,7 +317,7 @@ func _point(scene: String, settle: float, span: float, number: int, note := "") 
 func _quick(scene: String) -> void:
     var limits: PackedStringArray = str(options.get("limits","")).split(",",false)
     if limits.is_empty():
-        # `settle` gives the frame pacer its time, `span` a longer look.
+        # `settle` gives the view more time before the look, `span` a longer look.
         var span := str(options.get("span","")).to_float()
         await _point(scene,str(options.get("settle","")).to_float(),span if span>0.0 else 3.0,1)
         return

@@ -28,11 +28,21 @@ TMP=$(mktemp -d)
 # From the host's list: PHONE must not send a single command to the other phones.
 model() { "$ADB" devices -l | awk -v serial="$1" '$1==serial { for (i=2;i<=NF;i++) if (sub(/^model:/,"",$i)) print $i }'; }
 temperature() { "$ADB" -s "$1" shell dumpsys battery | awk '/^  temperature:/{print $2+0; exit}'; }
-system_server() { "$ADB" -s "$1" shell pidof system_server | tr -d '\r'; }
-# restarted <serial> <model> <pid before>: a new system_server means that Android restarted on the phone
+system_server() { "$ADB" -s "$1" shell pidof system_server 2>/dev/null | tr -d '\r'; }
+# restarted <serial> <model> <pid before>: true when the phone must be left alone: a new system_server means
+# that Android restarted on it, no answer at all that it cannot be reached. The Android export stops the adb
+# server and the phone may stay offline after that, so a silent phone gets one reconnect and some seconds.
 restarted() {
-    [ "$(system_server "$1")" = "$3" ] && return 1
-    echo "$2: Android restarted" >&2
+    local now waited=0
+    now=$(system_server "$1")
+    if [ -z "$now" ]; then
+        "$ADB" reconnect offline >/dev/null 2>&1
+        while [ -z "$now" ] && [ $waited -lt ${RECONNECT_WAIT:-20} ]; do
+            sleep 1; waited=$((waited+1)); now=$(system_server "$1")
+        done
+    fi
+    [ "$now" = "$3" ] && return 1
+    if [ -z "$now" ]; then echo "$2: not reachable" >&2; else echo "$2: Android restarted" >&2; fi
 }
 celsius() { awk -v t="$1" 'BEGIN{printf "%.1f", t/10}'; }
 remove() { "$ADB" -s "$1" shell pm uninstall --user 0 $PKG >/dev/null 2>&1; }
@@ -50,7 +60,7 @@ done
 PHONES=$SERIALS # for the cleanup; SERIALS loses the phones that the next commit must not use
 JOBS=""         # <pid>=<serial> of the measurements that run now
 
-# A phone on which an install failed or Android restarted: no further command, the cleanup included.
+# A phone on which an install failed, Android restarted or that is gone: no further command, the cleanup included.
 drop() { : > "$TMP/dropped.$1"; }
 
 cleanup() {
