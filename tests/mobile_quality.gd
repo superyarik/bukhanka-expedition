@@ -37,6 +37,8 @@ func _run() -> void:
     var ground: StandardMaterial3D = game.course.ground_material()
     check(ground.specular_mode==BaseMaterial3D.SPECULAR_SCHLICK_GGX and ground.diffuse_mode==BaseMaterial3D.DIFFUSE_BURLEY,
         "desktop keeps the ground specular")
+    game.lamps.advance(1.0/120.0,1.0,false,false,0.0)
+    check(is_equal_approx(game.lamps.beams[0].light_energy,13.5),"desktop headlights keep their energy")
     var changed := MobileQuality.apply(game)
     check(ground.specular_mode==BaseMaterial3D.SPECULAR_DISABLED and ground.diffuse_mode==BaseMaterial3D.DIFFUSE_BURLEY,
         "phone ground: no specular, the Burley diffuse stays")
@@ -55,6 +57,8 @@ func _run() -> void:
         "headlights cast no shadow and reach 50 m on phones")
     check(changed>1000,"far props limited: %d" % changed)
     game.lamps.advance(1.0/120.0,1.0,false,false,0.0)
+    check(is_equal_approx(game.lamps.beams[0].light_energy,13.5*MobileQuality.HEADLIGHT_GAIN) and MobileQuality.HEADLIGHT_GAIN>1.0,
+        "phone: brighter headlights make up for the ground without specular")
     check(not game.lamps.tail_pool.visible and game.lamps.beams[0].visible and game.lamps.energy("tail")>0.0,
         "phone: the tail lamps glow at night, but light no ground without the brake")
     game.lamps.advance(1.0/120.0,1.0,true,false,0.0)

@@ -13,6 +13,7 @@ const SUN_SHADOW_NEAR_SPLIT := 0.35
 # Mobile defaults to hard shadow edges; desktop's default PCF filter hides the stair steps.
 const SHADOW_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW
 const HEADLIGHT_REACH := 50.0
+const HEADLIGHT_GAIN := 1.25     # keeps the lit road as bright as on a PC, whose ground has specular
 const FLIGHT_FAR := 300.0        # instead of 560 m; ground camera keeps 140 m
 const SMALL_PROP := 3.0          # metres: props below this cast no shadow
 const HUGE := 60.0               # terrain strips, MultiMesh sectors, water keep drawing at any range
@@ -46,6 +47,7 @@ static func apply(game: Node3D) -> int:
     var ground: StandardMaterial3D = game.course.ground_material()
     ground.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
     game.lamps.running_tail_pool = false
+    game.lamps.beam_energy *= HEADLIGHT_GAIN
     game.flight_far = FLIGHT_FAR
     if is_instance_valid(game.plush):
         for g: GeometryInstance3D in game.plush.find_children("*","GeometryInstance3D",true,false):
