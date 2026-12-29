@@ -158,5 +158,11 @@ func _run() -> void:
         var seen := _surfaces(game.body_art,not off)
         check(seen[0].is_empty() and seen[1]>=SHADED.size(),"paint %d keeps it: %d surfaces, wrong %s" % [paint,seen[1],seen[0]])
     await _washed(game)
+    # The shower has just sounded. The audio thread lets go of a freed sound on its next mix, in real
+    # time; with --fixed-fps the frames pass faster than that and the sound counts as leaked at exit.
+    game.queue_free()
+    for i in 3:
+        OS.delay_msec(100)
+        await process_frame
     print("GFX_VAN_SHADE failures=",failures)
     quit(1 if failures else 0)

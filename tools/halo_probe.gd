@@ -1,6 +1,6 @@
 extends SceneTree
 ## Windowed check of the lamp halos, pixel by pixel; run it after any change to lights or halos:
-## godot --path . --resolution 320x180 --script res://tools/halo_probe.gd -- --part=road [--out=<dir for pictures>]
+## HOME=$(mktemp -d) godot --path . --resolution 320x180 --script res://tools/halo_probe.gd -- --part=road [--out=<dir for pictures>]
 ## Parts, one run each (under a minute): road, ramp, snow, vehicles (trailer, 8x8, flight).
 ## The window takes no focus and sits in a screen corner; the frames come from a 960x540 SubViewport.
 ## Each halo is shown and hidden in a paused world, in the worst draw order: an opaque box with a
@@ -174,7 +174,11 @@ func _run() -> void:
         lab.flight.start()
         await create_timer(5.0).timeout
         await _look("flight",lab.car,lab.body_art,4.5,0)
-    var failures := 0
+    # A halo that was never looked at must not pass: seven on the van, twenty-two on the other vehicles.
+    var expected := 22 if part == "vehicles" else 7
+    var failures := int(seen.size() != expected)
+    if failures:
+        print("HALO FAIL: %d checks, expected %d" % [seen.size(),expected])
     for key: String in seen:
         var s: Array = seen[key]
         var bad: bool = s[2] > 2.0 or s[0] == INF or s[0] < 8.0 or s[1]-s[0] > 0.1*s[1]
