@@ -13,7 +13,7 @@ TPS=120 HOME=/tmp/bukhanka-perf godot --headless --fixed-fps 120 --path . --scri
 
 ## Стенд графики: кадры и замеры по контрольным точкам
 
-`graphics_stand.gd` ставит машину в точки из `graphics_views.json` (A–J и отдельные ракурсы ночи, храма, ангара) и пишет CSV: интервалы кадров, вызовы отрисовки, память. Во время замера машину держат на месте, расчёт физики продолжается. Базовые числа — в [docs/graphics/baseline.md](../../docs/graphics/baseline.md).
+`graphics_stand.gd` ставит машину в точки из `graphics_views.json` (A–J и отдельные ракурсы ночи, храма, ангара) и пишет CSV: интервалы кадров, вызовы отрисовки, память. Во время замера машину держат на месте, расчёт физики продолжается. В `notes` пишутся число узлов (`nodes=`) и ревизия стенда (`stand=`, короткий хеш его файлов). Базовые числа — в [docs/graphics/baseline.md](../../docs/graphics/baseline.md).
 
 На ПК (режимы `capture`, `quick`, `full`, `still`, `cold`; `--gfx-view=A,F` выбирает точки):
 

@@ -45,9 +45,28 @@ for serial in $("$ADB" devices | awk 'NR>1 && $2=="device"{print $1}'); do
     SERIALS="$SERIALS $serial"
 done
 [ -n "$SERIALS" ] || CODE=2 die "no phone${PHONE:+ $PHONE} in adb devices"
+PHONES=$SERIALS # for the cleanup; SERIALS loses the phones that the next commit must not use
+JOBS=""         # <pid>=<serial> of the measurements that run now
+
+# A phone on which an install failed or Android restarted: no further command, the cleanup included.
+drop() { : > "$TMP/dropped.$1"; }
 
 cleanup() {
-    for serial in $SERIALS; do remove "$serial"; done
+    local job pid serial
+    trap '' INT TERM
+    # An interrupted run: the jobs would go on talking to the phones. Each one is stopped, then ended with its
+    # children (the logcat reader, an install), so that it cannot start another command in between.
+    for job in $JOBS; do
+        pid=${job%%=*}
+        kill -STOP "$pid" && pkill -TERM -P "$pid"
+        kill -TERM "$pid"; kill -CONT "$pid"
+        wait "$pid"
+    done 2>/dev/null
+    for serial in $PHONES; do
+        [ -e "$TMP/dropped.$serial" ] && continue
+        [ -s "$TMP/system.$serial" ] && restarted "$serial" "$(model "$serial")" "$(cat "$TMP/system.$serial")" && continue
+        remove "$serial"
+    done
     rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -60,7 +79,11 @@ build() {
     git -C "$REPO" archive "$sha" | tar -x -C "$copy" || return 1
     mkdir -p "$copy/tools/perf"
     cp "$REPO"/tools/perf/graphics_* "$copy/tools/perf/"
-    printf '{"mode":"%s","sha":"%s","views":"%s"}\n' "$MODE" "$sha" "${PERF_VIEWS:-all}" > "$copy/tools/perf/graphics_options.json"
+    # The revision of the stand, the same hash as graphics_route.gd makes; it shows an uncommitted stand too.
+    local stand
+    stand=$(cd "$copy/tools/perf" && cat graphics_route.gd graphics_stand.gd graphics_stand.tscn graphics_views.json | shasum -a 256 | cut -c1-8)
+    echo "stand $stand"
+    printf '{"mode":"%s","sha":"%s","stand":"%s","views":"%s"}\n' "$MODE" "$sha" "$stand" "${PERF_VIEWS:-all}" > "$copy/tools/perf/graphics_options.json"
     python3 - "$copy" "$PKG" <<'PY' || return 1
 import pathlib, re, sys
 root, package = pathlib.Path(sys.argv[1]), sys.argv[2]
@@ -91,6 +114,7 @@ PY
 # launch <serial> <log> <csv> <tag>: one start of the installed build, rows appended to the CSV
 launch() {
     local serial=$1 log=$2 csv=$3 tag=$4 seen=0 count row temp waited=0 limit=2700 reader status=1
+    local lines snapshot announced gone=""
     "$ADB" -s "$serial" shell am force-stop $PKG
     "$ADB" -s "$serial" logcat -c
     "$ADB" -s "$serial" logcat -v raw -s "godot:*" > "$log" &
@@ -98,20 +122,33 @@ launch() {
     "$ADB" -s "$serial" shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
     while [ $waited -lt $limit ]; do
         sleep 5; waited=$((waited+5))
-        # The temperature of a row is the one read when the row arrives.
-        count=$(grep -c '^GFX_ROW,' "$log")
+        # One snapshot of the complete lines: rows and GFX_DONE come from the same reading, while the log grows.
+        lines=$(wc -l < "$log")
+        snapshot=$(awk -v n="$lines" 'NR<=n' "$log" | tr -d '\r')
+        count=$(printf '%s\n' "$snapshot" | grep -c '^GFX_ROW,')
         if [ "$count" -gt "$seen" ]; then
+            # The temperature of a row is the one read when the row arrives.
             temp=$(celsius "$(temperature "$serial")")
-            grep '^GFX_ROW,' "$log" | tail -n +$((seen+1)) | tr -d '\r' | while IFS= read -r row; do
+            printf '%s\n' "$snapshot" | grep '^GFX_ROW,' | tail -n +$((seen+1)) | while IFS= read -r row; do
                 row=${row#GFX_ROW,}
                 # battery_c is the last column and still empty; a cold run is tagged in the notes.
                 echo "$row$temp" | awk -F, -v OFS=, -v tag="$tag" 'tag!=""{$20=($20=="" ? tag : $20";"tag)} {print}' >> "$csv"
             done
             seen=$count
         fi
-        grep -q '^GFX_DONE' "$log" && { status=0; break; }
-        grep -Eq '^GFX_ERROR|SCRIPT ERROR|SHADER ERROR' "$log" && break
-        [ $waited -ge 30 ] && ! "$ADB" -s "$serial" shell pidof $PKG >/dev/null && break
+        announced=$(printf '%s\n' "$snapshot" | sed -n 's/^GFX_DONE,rows=\([0-9]*\).*/\1/p')
+        if [ -n "$announced" ]; then
+            if [ "$announced" -eq "$seen" ]; then
+                status=0
+            else
+                echo "$serial: $announced rows announced, $seen in $csv" >&2
+            fi
+            break
+        fi
+        printf '%s\n' "$snapshot" | grep -Eq '^GFX_ERROR|SCRIPT ERROR|SHADER ERROR' && break
+        # The app has gone: read the log once more, its last lines may still be on the way.
+        [ -n "$gone" ] && break
+        [ $waited -ge 30 ] && ! "$ADB" -s "$serial" shell pidof $PKG >/dev/null && gone=1
     done
     kill $reader 2>/dev/null; wait $reader 2>/dev/null
     "$ADB" -s "$serial" shell am force-stop $PKG
@@ -125,11 +162,12 @@ measure() {
     [ -n "$name" ] || { echo "a phone does not answer to adb" >&2; return 1; }
     base="$RUNS/$(date +%m%d-%H%M%S)-${sha:0:7}-$MODE-$name"
     system=$(system_server "$serial")
-    [ -n "$system" ] || { echo "$name: no system_server" >&2; return 3; }
+    [ -n "$system" ] || { echo "$name: no system_server" >&2; drop "$serial"; return 3; }
+    echo "$system" > "$TMP/system.$serial"
     remove "$serial"
     "$ADB" -s "$serial" install --no-incremental --user 0 "$TMP/$sha.apk" > "$base.install.log" 2>&1 || status=1
-    restarted "$serial" "$name" "$system" && return 3
-    [ $status -eq 0 ] || { echo "$name: install failed, the phone is left alone for the rest of the run" >&2; cat "$base.install.log" >&2; return 3; }
+    restarted "$serial" "$name" "$system" && { drop "$serial"; return 3; }
+    [ $status -eq 0 ] || { echo "$name: install failed, the phone is left alone for the rest of the run" >&2; cat "$base.install.log" >&2; drop "$serial"; return 3; }
     temp=$(temperature "$serial")
     while [ "$temp" -gt $WARM_LIMIT ] && [ $waited -lt $WARM_WAIT ]; do
         sleep 15; waited=$((waited+15)); temp=$(temperature "$serial")
@@ -139,11 +177,12 @@ measure() {
     if [ "$MODE" = cold ]; then
         "$ADB" -s "$serial" shell pm clear --user 0 $PKG >/dev/null
         launch "$serial" "$base.cold.log" "$base.csv" cold || status=1
+        restarted "$serial" "$name" "$system" && { drop "$serial"; return 3; }
         launch "$serial" "$base.warm.log" "$base.csv" warm || status=1
     else
         launch "$serial" "$base.log" "$base.csv" "" || status=1
     fi
-    restarted "$serial" "$name" "$system" && return 3
+    restarted "$serial" "$name" "$system" && { drop "$serial"; return 3; }
     remove "$serial"
     if [ $status -ne 0 ]; then
         echo "$name: FAILED, see $base*.log" >&2
@@ -160,17 +199,17 @@ for wanted in "$@"; do
     echo "building $sha for $MODE"
     build "$sha" || die "build of $sha failed"
     "$ADB" start-server >/dev/null 2>&1 # the Android export stops the adb server when it ends
-    jobs_list=""
     for serial in $SERIALS; do
         measure "$serial" "$sha" &
-        jobs_list="$jobs_list $!=$serial"
+        JOBS="$JOBS $!=$serial"
     done
-    SERIALS="" # a phone whose install failed gets no further command, the cleanup included
-    for job in $jobs_list; do
+    SERIALS="" # a dropped phone gets no next commit
+    for job in $JOBS; do
         wait "${job%%=*}"; status=$?
         [ $status -eq 0 ] || failed=1
         [ $status -eq 3 ] || SERIALS="$SERIALS ${job#*=}"
     done
+    JOBS=""
     [ -n "$SERIALS" ] || break
 done
 exit $failed

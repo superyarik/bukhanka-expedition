@@ -214,6 +214,9 @@ func _row(scene: String, number: int, sample: Dictionary, note: String, limit :=
         notes.append("INVALID drawn=%d/%d" % [sample.drawn,sample.gaps.size()])
         invalid += 1
     notes.append("tex_mb=%.1f" % (Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)/1048576.0))
+    notes.append("nodes=%d" % Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+    if options.has("stand"):
+        notes.append("stand="+str(options.stand))
     # `disable` and `profile` only label the rows until the graphics modules that read them exist.
     if options.has("disable"):
         notes.append("disable="+str(options.disable).replace(",","+"))

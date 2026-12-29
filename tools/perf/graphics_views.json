@@ -15,6 +15,7 @@
     {"id": "F_night", "x": -375.0, "z": -91.0, "yaw": 180, "camera": "driver", "night": true},
     {"id": "G_hall", "x": 95.0, "z": -412.0, "y": 13.09, "yaw": 0, "camera": "chase"},
     {"id": "H_hangar", "x": 466.0, "z": 341.0, "yaw": -90, "camera": "chase"},
-    {"id": "J_night", "x": 0.0, "z": 4.0, "yaw": 180, "camera": "chase", "winter": true, "night": true, "variant": 0}
+    {"id": "J_night", "x": 0.0, "z": 4.0, "yaw": 180, "camera": "chase", "winter": true, "night": true, "variant": 0},
+    {"id": "B_hood", "x": -344.0, "z": 533.0, "yaw": 180, "camera": "hood"}
   ]
 }
