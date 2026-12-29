@@ -54,6 +54,11 @@ func _run() -> void:
     check(game.lamps.beams.size()>0 and game.lamps.beams.all(func(b: SpotLight3D) -> bool: return not b.shadow_enabled and b.spot_range<=70.0),
         "headlights cast no shadow and reach 70 m on phones")
     check(changed>1000,"far props limited: %d" % changed)
+    game.lamps.advance(1.0/120.0,1.0,false,false,0.0)
+    check(not game.lamps.tail_pool.visible and game.lamps.beams[0].visible and game.lamps.energy("tail")>0.0,
+        "phone: the tail lamps glow at night, but light no ground without the brake")
+    game.lamps.advance(1.0/120.0,1.0,true,false,0.0)
+    check(game.lamps.tail_pool.visible,"phone: braking still lights the ground behind")
 
     # The bus builds its signs after `apply`: a second bus with the phone profile, in the same world.
     var bus: Node3D = SharkBus.new()

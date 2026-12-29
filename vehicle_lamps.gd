@@ -10,6 +10,8 @@ var fog_rear_lens: MeshInstance3D
 ## Round and rectangular glass of each front fog lamp, sharing one material.
 var fog_glass: Array[Array] = []
 var headlights_on := true
+## False on phones: the red pool behind the van lights the ground only while braking.
+var running_tail_pool := true
 var fog_on := false
 ## True while the car hovers: the fog beams stay off so the car keeps within the light budget.
 var airborne := false
@@ -189,5 +191,5 @@ func advance(dt: float, night: float, brake: bool, backing: bool, steer: float) 
         _power(beam,lit*13.5 if headlights_on else 0.0)
     for beam in fog_beams:
         _power(beam,lit*6.0 if fog_on and not airborne else 0.0)
-    _power(tail_pool,lit*(1.9 if brake else 0.26*base))
+    _power(tail_pool,lit*(1.9 if brake else (0.26*base if running_tail_pool else 0.0)))
     _power(reverse_pool,lit*2.35 if backing else 0.0)
