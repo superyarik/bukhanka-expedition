@@ -435,7 +435,6 @@ func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
         halos.name = "LampHalos"
         add_child(halos)
         halos.setup(lamps,body_art,big_body_art,trailer_rig.trailer_lamps)
-        warmup.add(halos.entries[0].material,halos.mesh) # one shader for all of them
 
 func _warm_shaders() -> void:
     # What shows up later: the snow, the spray of the ford and the tyre smoke.

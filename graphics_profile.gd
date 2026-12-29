@@ -18,8 +18,10 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
         return {"id":id,"ssao":false,"glow":false,"van_shade":true,
             "shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}
     # "glow" is the halo of the lamps (lamp_halos.gd), not the engine's glow, which stays off.
-    # SSAO and glow stay off in a browser: nobody has measured them there, and speed must not suffer.
-    return {"id":id,"ssao":not web,"glow":not web,"van_shade":true,
+    # SSAO is off everywhere: on snow it drew a grey fringe round fence posts and rails, and on the van
+    # the baked shade does the visible work. --gfx-disable=ao and the constants wait for another try.
+    # The halos stay off in a browser: nobody has measured them there, and speed must not suffer.
+    return {"id":id,"ssao":false,"glow":not web,"van_shade":true,
         "shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}
 
 ## A group of new effects switched off by --gfx-disable=ao,glow. Read from the command line only.

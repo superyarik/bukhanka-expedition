@@ -42,10 +42,10 @@ func _profile_defaults() -> void:
     check(phone.id==&"mobile" and not phone.ssao and not phone.glow and is_equal_approx(phone.scale_3d,0.7)
         and is_equal_approx(phone.shadow_m,MobileQuality.SUN_SHADOW_DISTANCE),"a phone gets the mobile profile: %s" % phone)
     var pc := GraphicsProfile.resolve(&"auto",false,false)
-    check(pc.id==&"balanced" and pc.ssao and pc.glow and is_equal_approx(pc.shadow_m,55.0) and is_equal_approx(pc.scale_3d,1.0),
+    check(pc.id==&"balanced" and not pc.ssao and pc.glow and is_equal_approx(pc.shadow_m,55.0) and is_equal_approx(pc.scale_3d,1.0),
         "a PC gets the balanced profile: %s" % pc)
     var ultra := GraphicsProfile.resolve(&"ultra",true,false)
-    check(ultra.id==&"ultra" and ultra.ssao and ultra.glow and is_equal_approx(ultra.shadow_m,90.0) and is_equal_approx(ultra.scale_3d,1.0),
+    check(ultra.id==&"ultra" and not ultra.ssao and ultra.glow and is_equal_approx(ultra.shadow_m,90.0) and is_equal_approx(ultra.scale_3d,1.0),
         "a named profile is taken as asked: %s" % ultra)
     check(GraphicsProfile.resolve(&"mobile",false,false)==phone,"mobile can be asked for on a PC")
     check(GraphicsProfile.resolve(&"balanced",true,false)==pc,"balanced can be asked for on a phone")
@@ -76,8 +76,6 @@ func _game_lighting() -> void:
     check(env.ssao_enabled==(profile.ssao and not "ao" in off),"%s: SSAO %s" % [profile.id,env.ssao_enabled])
     # Switching the engine's glow on alone moves half the pixels of a night frame, so no profile does.
     check(not env.glow_enabled,"%s: the engine's glow stays off" % profile.id)
-    if env.ssao_enabled:
-        check(is_equal_approx(env.ssao_radius,0.8) and is_equal_approx(env.ssao_intensity,1.0),"SSAO radius 0.8, intensity 1.0")
     check(not env.adjustment_enabled and is_equal_approx(env.adjustment_brightness,1.0)
         and is_equal_approx(env.adjustment_contrast,1.0) and is_equal_approx(env.adjustment_saturation,1.0),
         "colour adjustments are neutral and off")
@@ -119,7 +117,12 @@ func _repeat_apply() -> void:
     lighting.apply(env,sun,GraphicsProfile.resolve(&"ultra",false,false))
     check(is_equal_approx(sun.directional_shadow_max_distance,90.0),"the owner moves the sun shadow to another profile")
     lighting.apply(env,sun,profile)
-    # Through the phone profile, which takes SSAO away: coming back must bring it again.
+    # No profile asks for SSAO today, but the owner must still switch it on for one that does, and off again.
+    var asking := GraphicsProfile.resolve(&"ultra",false,false)
+    asking.ssao = true
+    lighting.apply(env,sun,asking)
+    check(env.ssao_enabled==(not "ao" in _asked().off) and is_equal_approx(env.ssao_radius,0.8)
+        and is_equal_approx(env.ssao_intensity,1.0),"a profile that asks gets SSAO, radius 0.8, intensity 1.0")
     lighting.apply(env,sun,GraphicsProfile.resolve(&"mobile",false,false))
     check(not env.ssao_enabled,"the phone profile takes SSAO away")
     lighting.apply(env,sun,profile)
