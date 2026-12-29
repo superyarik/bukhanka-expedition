@@ -1,5 +1,5 @@
 extends SceneTree
-## Shader warm-up: every material that the game may draw first later is registered, and the warm-up
+## Shader warm-up: the materials of the effects that show up later are registered, and the warm-up
 ## leaves no trace. Headless has no renderer: the run must end here without waiting for frames.
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
