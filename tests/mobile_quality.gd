@@ -51,8 +51,8 @@ func _run() -> void:
     check(sun.directional_shadow_split_1*sun.directional_shadow_max_distance>=farthest_van,
         "near shadow split covers the van and trailer: %.1f m >= %.1f m" % [sun.directional_shadow_split_1*sun.directional_shadow_max_distance,farthest_van])
     check(MobileQuality.SHADOW_FILTER==RenderingServer.SHADOW_QUALITY_SOFT_LOW,"phone shadows are filtered, not hard-edged")
-    check(game.lamps.beams.size()>0 and game.lamps.beams.all(func(b: SpotLight3D) -> bool: return not b.shadow_enabled and b.spot_range<=70.0),
-        "headlights cast no shadow and reach 70 m on phones")
+    check(game.lamps.beams.size()>0 and game.lamps.beams.all(func(b: SpotLight3D) -> bool: return not b.shadow_enabled and b.spot_range<=50.0),
+        "headlights cast no shadow and reach 50 m on phones")
     check(changed>1000,"far props limited: %d" % changed)
     game.lamps.advance(1.0/120.0,1.0,false,false,0.0)
     check(not game.lamps.tail_pool.visible and game.lamps.beams[0].visible and game.lamps.energy("tail")>0.0,

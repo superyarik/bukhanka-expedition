@@ -12,7 +12,7 @@ const SUN_SHADOW_DISTANCE := 35.0
 const SUN_SHADOW_NEAR_SPLIT := 0.35
 # Mobile defaults to hard shadow edges; desktop's default PCF filter hides the stair steps.
 const SHADOW_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW
-const HEADLIGHT_REACH := 70.0
+const HEADLIGHT_REACH := 50.0
 const FLIGHT_FAR := 300.0        # instead of 560 m; ground camera keeps 140 m
 const SMALL_PROP := 3.0          # metres: props below this cast no shadow
 const HUGE := 60.0               # terrain strips, MultiMesh sectors, water keep drawing at any range
