@@ -88,9 +88,11 @@ func _drop_mesh(is_mud: bool) -> SphereMesh:
     mesh.rings = 2
     var mat := StandardMaterial3D.new()
     mat.vertex_color_use_as_albedo = true
-    mat.vertex_color_is_srgb = true
     mat.roughness = 0.83 if is_mud else 0.29
     if not is_mud:
+        # Not for the clods: Compatibility shows them the same without it, and without it they
+        # share the shader of the dry clods of mud_spray.gd.
+        mat.vertex_color_is_srgb = true
         mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
         mat.render_priority = 2
         mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL

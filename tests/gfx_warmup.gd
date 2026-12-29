@@ -22,7 +22,7 @@ func _run() -> void:
     current_scene = game
     await ticks(20)
     var warmup: Node = game.warmup
-    check(warmup.count>=8,"the game warms its materials at the start: %d samples" % warmup.count)
+    check(warmup.count>=7,"the game warms its materials at the start: %d samples" % warmup.count)
     check(warmup.done==MobileQuality.wanted(),"only a phone profile draws the warm-up: a PC start is not delayed")
     check(not paused and warmup.get_child_count()==0,"the warm-up is over: the tree runs, no samples or cover left")
     check(warmup.has(game.winter.snow.mesh.material),"snow flakes are registered")
@@ -34,6 +34,14 @@ func _run() -> void:
     check(warmup.has(game.mud_fx.multimesh.mesh.surface_get_material(0)),"mud clods are registered")
     check(game.day_night.blend==0.0 and not game.day_night.enabled and game.winter.cover==0.0 and not game.winter.enabled,
         "the day and the summer are untouched")
+
+    var clods := ShaderWarmup.new()
+    game.add_child(clods)
+    var wet: Mesh = game.wet_fx.get_node("WetMudClods").multimesh.mesh
+    clods.add(game.mud_fx.multimesh.mesh.surface_get_material(0),game.mud_fx.multimesh.mesh)
+    clods.add(wet.surface_get_material(0),wet)
+    check(clods.count==1,"wet and dry mud clods share one shader")
+    clods.free()
 
     var second := ShaderWarmup.new()
     game.add_child(second)
