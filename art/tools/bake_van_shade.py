@@ -1,0 +1,184 @@
+"""Bake a soft shade of arches, seams and the underside into the van body's vertex colours.
+Only `COLOR_0` accessors are appended to the GLB: every other accessor, material, node and surface
+stays byte for byte, which the script checks before it writes.
+Usage: blender --background --factory-startup --python bake_van_shade.py -- body.glb [out.glb]
+(Blender only for its ray casts; `out.glb` defaults to the input.)"""
+from copy import deepcopy
+import json
+import math
+from pathlib import Path
+import struct
+import sys
+
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+SHADED = {'olive', 'olive trim', 'underside', 'mud flap', 'roof olive', 'rubber', 'steel dark',
+          'steel', 'seam', 'bumper', 'black cavity', 'grille mesh'}
+# Glass lets the light in; lamps, plate and mirrors are small and would leave blots on the panels.
+NO_SHADOW = {'Clear glazing', 'red', 'amber', 'white lens', 'lamp fluting', 'lens rib', 'plate',
+             'reflector', 'mirror'}
+RAYS = 96
+REACH = 0.45          # metres: how far a surface can shade another
+GROUND_Y = -0.62      # the ground under the van, in the body's own frame
+UNDER_Y = 0.45        # below this, what looks down sees little light
+DEPTH = 0.65          # the darkest shade is 1 - DEPTH
+OPEN, CLOSED = 0.10, 0.70   # share of blocked rays where the shade begins and where it is full
+INSET = 0.02          # metres from the vertex towards its faces, off the shared edge
+LIFT = 0.012          # metres a ray starts above the surface
+# Full up to the arches, gone above the sills: on the large upper panels a shade reads as dirt.
+FADE_FROM, FADE_TO = 0.40, 0.75
+SIZE = {5121: 'B', 5123: 'H', 5125: 'I', 5126: 'f'}
+
+
+def read(path):
+    data = path.read_bytes()
+    size = struct.unpack('<I', data[12:16])[0]
+    return json.loads(data[20:20 + size]), data[28 + size:]
+
+
+def values(doc, blob, index, width):
+    accessor = doc['accessors'][index]
+    view = doc['bufferViews'][accessor['bufferView']]
+    kind = SIZE[accessor['componentType']]
+    item = struct.calcsize(kind) * width
+    start = view.get('byteOffset', 0) + accessor.get('byteOffset', 0)
+    step = view.get('byteStride', item)
+    return [struct.unpack_from(f'<{width}{kind}', blob, start + i * step) for i in range(accessor['count'])]
+
+
+def hemisphere():
+    """The same cosine-weighted directions for every vertex: a shade without noise."""
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    for i in range(RAYS):
+        radius = math.sqrt((i + 0.5) / RAYS)
+        yield Vector((radius * math.cos(golden * i), radius * math.sin(golden * i),
+                      math.sqrt(1.0 - radius * radius)))
+
+
+DIRECTIONS = list(hemisphere())
+
+
+def shade(tree, point, normal):
+    frame = normal.to_track_quat('Z', 'Y')
+    blocked = 0.0
+    for direction in DIRECTIONS:
+        hit = tree.ray_cast(point + normal * LIFT, frame @ direction, REACH)
+        if hit[0] is not None:
+            blocked += 1.0 - (hit[3] / REACH) ** 2
+    blocked /= RAYS
+    if point.y < UNDER_Y:
+        blocked = max(blocked, CLOSED * max(-normal.y, 0.0))
+    t = min(max((blocked - OPEN) / (CLOSED - OPEN), 0.0), 1.0)
+    high = min(max((point.y - FADE_FROM) / (FADE_TO - FADE_FROM), 0.0), 1.0)
+    return 1.0 - DEPTH * (1.0 - high * high * (3.0 - 2.0 * high)) * t * t * (3.0 - 2.0 * t)
+
+
+def bake(doc, blob):
+    """One colour list per POSITION accessor of the shaded surfaces."""
+    points, faces, shaded = [], [], {}
+    for mesh in doc['meshes']:
+        for part in mesh['primitives']:
+            name = doc['materials'][part['material']]['name']
+            position = part['attributes']['POSITION']
+            own = [Vector(p) for p in values(doc, blob, position, 3)]
+            indices = [i[0] for i in values(doc, blob, part['indices'], 1)]
+            triangles = [indices[k:k + 3] for k in range(0, len(indices), 3)]
+            if name not in NO_SHADOW and not name.startswith('vanlamp_'):
+                base = len(points)
+                points += own
+                faces += [[base + i for i in t] for t in triangles]
+            if name in SHADED:
+                entry = shaded.setdefault(position, {'points': own, 'triangles': [],
+                                                     'normals': values(doc, blob, part['attributes']['NORMAL'], 3)})
+                assert entry['normals'] and len(entry['points']) == len(own)
+                entry['triangles'] += triangles
+    base = len(points)
+    points += [Vector((x, GROUND_Y, z)) for x, z in ((-6, -6), (6, -6), (6, 6), (-6, 6))]
+    faces.append([base, base + 1, base + 2, base + 3])
+    tree = BVHTree.FromPolygons(points, faces)
+    colours = {}
+    for position, entry in shaded.items():
+        own = entry['points']
+        inward = [Vector() for _ in own]
+        for triangle in entry['triangles']:
+            centre = sum((own[i] for i in triangle), Vector()) / 3.0
+            for i in triangle:
+                inward[i] += centre - own[i]
+        row = []
+        for i, point in enumerate(own):
+            normal = Vector(entry['normals'][i]).normalized()
+            # Along the surface only: on a rounded edge a step towards the faces would go under it.
+            step = inward[i] - normal * inward[i].dot(normal)
+            if step.length > INSET:
+                step *= INSET / step.length
+            row.append(shade(tree, point + step, normal))
+        colours[position] = row
+    return colours
+
+
+def append(doc, blob, colours):
+    out = deepcopy(doc)
+    buf = bytearray(blob[:doc['buffers'][0]['byteLength']])
+    made = {}
+    for position, row in colours.items():
+        while len(buf) % 4:
+            buf.append(0)
+        offset = len(buf)
+        for value in row:
+            grey = round(value * 255)
+            buf.extend((grey, grey, grey, 255))
+        out['bufferViews'].append(dict(buffer=0, byteOffset=offset, byteLength=4 * len(row), target=34962))
+        made[position] = len(out['accessors'])
+        out['accessors'].append(dict(bufferView=len(out['bufferViews']) - 1, componentType=5121,
+                                     normalized=True, count=len(row), type='VEC4'))
+    for mesh in out['meshes']:
+        for part in mesh['primitives']:
+            if out['materials'][part['material']]['name'] in SHADED:
+                part['attributes']['COLOR_0'] = made[part['attributes']['POSITION']]
+    out['buffers'][0]['byteLength'] = len(buf)
+    return out, bytes(buf)
+
+
+def check(old, old_blob, new, new_blob):
+    """What is left of the new file without the colours must be the old file."""
+    bare = deepcopy(new)
+    added = set()
+    for mesh in bare['meshes']:
+        for part in mesh['primitives']:
+            if 'COLOR_0' in part['attributes']:
+                added.add(part['attributes'].pop('COLOR_0'))
+    assert added == set(range(len(old['accessors']), len(new['accessors']))), 'foreign accessors'
+    bare['accessors'] = bare['accessors'][:len(old['accessors'])]
+    bare['bufferViews'] = bare['bufferViews'][:len(old['bufferViews'])]
+    bare['buffers'][0]['byteLength'] = old['buffers'][0]['byteLength']
+    assert bare == old, 'something besides COLOR_0 changed in the JSON'
+    kept = old['buffers'][0]['byteLength']
+    assert new_blob[:kept] == old_blob[:kept], 'old binary data changed'
+    print(f"unchanged: {len(old['accessors'])} accessors, {len(old['materials'])} materials, "
+          f"{len(old['nodes'])} nodes, {sum(len(m['primitives']) for m in old['meshes'])} surfaces, "
+          f"{kept} bytes of data byte for byte; added {len(added)} COLOR_0 accessors")
+
+
+def main():
+    args = sys.argv[sys.argv.index('--') + 1:]
+    source, target = Path(args[0]), Path(args[-1])
+    before = source.stat().st_size
+    doc, blob = read(source)
+    assert not any('COLOR_0' in p['attributes'] for m in doc['meshes'] for p in m['primitives']), \
+        'already shaded: start from the unshaded file'
+    colours = bake(doc, blob)
+    new, new_blob = append(doc, blob, colours)
+    check(doc, blob, new, new_blob)
+    chunk = json.dumps(new, separators=(',', ':'), ensure_ascii=False).encode()
+    chunk += b' ' * (-len(chunk) % 4)
+    new_blob += b'\x00' * (-len(new_blob) % 4)
+    target.write_bytes(struct.pack('<III', 0x46546C67, 2, 28 + len(chunk) + len(new_blob))
+                       + struct.pack('<II', len(chunk), 0x4E4F534A) + chunk
+                       + struct.pack('<II', len(new_blob), 0x004E4942) + new_blob)
+    everything = [v for row in colours.values() for v in row]
+    print(f"{len(everything)} vertices, shade {min(everything):.2f}..{max(everything):.2f}, "
+          f"{sum(v < 0.9 for v in everything)} darker than 0.9; {before} -> {target.stat().st_size} bytes")
+
+
+main()

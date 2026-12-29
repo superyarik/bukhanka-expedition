@@ -67,8 +67,8 @@ static func _paint_mesh(node: MeshInstance3D, variant: int, is_wheel: bool) -> v
         elif variant == 3:
             paint.albedo_color = Color.WHITE
             paint.albedo_texture = _mint_texture()
-            # A baked two-color edge cannot bleed from lower to upper paint.
-            paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+            # The stock filter stays: a filter of its own is a shader of its own, seconds on a weak phone
+            # for each body it paints. The texture has no mipmaps, so the two colours meet within 8 mm.
             paint.roughness = 0.37
         else:
             paint.albedo_color = TINT[variant]

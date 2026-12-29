@@ -14,11 +14,11 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     if id not in [&"mobile",&"balanced",&"ultra"]:
         id = &"mobile" if handheld else &"balanced"
     if id == &"mobile":
-        return {"id":id,"ssao":false,"glow":false,
+        return {"id":id,"ssao":false,"glow":false,"van_shade":true,
             "shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}
     # "glow" is the halo of the lamps (lamp_halos.gd), not the engine's glow, which stays off.
     # SSAO and glow stay off in a browser: nobody has measured them there, and speed must not suffer.
-    return {"id":id,"ssao":not web,"glow":not web,
+    return {"id":id,"ssao":not web,"glow":not web,"van_shade":true,
         "shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}
 
 ## A group of new effects switched off by --gfx-disable=ao,glow. Read from the command line only.

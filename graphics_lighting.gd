@@ -16,3 +16,13 @@ func apply(env: Environment, sun: DirectionalLight3D, profile: Dictionary) -> vo
     env.adjustment_contrast = 1.0
     env.adjustment_saturation = 1.0
     sun.directional_shadow_max_distance = profile.shadow_m
+
+## Shows the shade baked into the van body's vertex colours (art/tools/bake_van_shade.py), or the
+## plain paint. The materials belong to the imported body, so every van that uses it follows. Call it
+## before a van's paint is copied.
+static func shade_van(body: Node3D, on: bool) -> void:
+    for part: MeshInstance3D in body.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count():
+            var material := part.mesh.surface_get_material(i) as StandardMaterial3D
+            if material!=null and (part.mesh as ArrayMesh).surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR:
+                material.vertex_color_use_as_albedo = on

@@ -418,14 +418,17 @@ func _ready() -> void:
         _make_version_label()
 
 ## A phone always gets its own profile, stronger than --gfx-profile=.
-func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
+func _graphics_profile() -> Dictionary:
     var asked := &"auto"
     for arg in OS.get_cmdline_user_args():
         if arg.begins_with("--gfx-profile="):
             asked = StringName(arg.trim_prefix("--gfx-profile="))
     if MobileQuality.wanted():
         asked = &"mobile"
-    var profile := GraphicsProfile.resolve(asked,MobileQuality.handheld(),OS.has_feature("web"))
+    return GraphicsProfile.resolve(asked,MobileQuality.handheld(),OS.has_feature("web"))
+
+func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
+    var profile := _graphics_profile()
     GraphicsLighting.new().apply(env,sun,profile)
     if profile.glow and not GraphicsProfile.disabled("glow"):
         halos = LampHalos.new()
@@ -537,6 +540,7 @@ func _make_car() -> void:
         car.add_child(graphic)
         body_art = graphic
         _apply_cabin_glass(graphic)
+        GraphicsLighting.shade_van(graphic,_graphics_profile().van_shade and not GraphicsProfile.disabled("van_shade"))
         if ResourceLoader.exists(SHARK_PATH):
             var toy_model: PackedScene = load(SHARK_PATH)
             plush = CabinPlush.new()
