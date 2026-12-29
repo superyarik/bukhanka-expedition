@@ -3,7 +3,8 @@
 # Each commit is built from `git archive` with the stand of the current tree on top, under the
 # package com.superyarik.bukhankalab.perf, installed, run and removed again. CSV and logs go to
 # ../gfx-runs/ beside the repository. PHONE=<model> picks one phone; PERF_VIEWS=A,F the views;
-# PERF_LIMITS=60,30,60 makes a quick run measure every view at each of these frame limits.
+# PERF_LIMITS=60,30,60 makes a quick run measure every view at each of these frame limits;
+# PERF_SETTLE and PERF_SPAN are the seconds before and of a quick measurement (0 and 3).
 # A phone that is off or locked ends the run with code 2: the script never unlocks it.
 set -u
 ADB="${ADB:-$HOME/Library/Android/sdk/platform-tools/adb}"
@@ -84,7 +85,7 @@ build() {
     local stand
     stand=$(cd "$copy/tools/perf" && cat graphics_route.gd graphics_stand.gd graphics_stand.tscn graphics_views.json | shasum -a 256 | cut -c1-8)
     echo "stand $stand"
-    printf '{"mode":"%s","sha":"%s","stand":"%s","views":"%s","limits":"%s"}\n' "$MODE" "$sha" "$stand" "${PERF_VIEWS:-all}" "${PERF_LIMITS:-}" > "$copy/tools/perf/graphics_options.json"
+    printf '{"mode":"%s","sha":"%s","stand":"%s","views":"%s","limits":"%s","settle":"%s","span":"%s"}\n' "$MODE" "$sha" "$stand" "${PERF_VIEWS:-all}" "${PERF_LIMITS:-}" "${PERF_SETTLE:-}" "${PERF_SPAN:-}" > "$copy/tools/perf/graphics_options.json"
     python3 - "$copy" "$PKG" <<'PY' || return 1
 import pathlib, re, sys
 root, package = pathlib.Path(sys.argv[1]), sys.argv[2]

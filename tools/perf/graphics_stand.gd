@@ -299,13 +299,20 @@ func _point(scene: String, settle: float, span: float, number: int, note := "") 
     var sample := await _window(scene,number,span)
     _row(scene,number,sample,note)
     _print_gaps(scene,number,sample.gaps)
+    # The limit of every frame, only when the game moved it during the sample.
+    var caps: PackedInt32Array = sample.caps
+    if Array(caps).any(func(cap: int) -> bool: return cap!=caps[0]):
+        for at in range(0,caps.size(),300):
+            print("GFX_CAPS,%s,%d,%s" % [scene,number," ".join(Array(caps.slice(at,at+300)).map(str))])
 
 ## Every view once. With the `limits` option (a probe) every view is measured once per frame limit,
 ## all in one start of the game: the run number is the place of the limit in the list.
 func _quick(scene: String) -> void:
     var limits: PackedStringArray = str(options.get("limits","")).split(",",false)
     if limits.is_empty():
-        await _point(scene,0.0,3.0,1)
+        # `settle` gives the frame pacer its time, `span` a longer look.
+        var span := str(options.get("span","")).to_float()
+        await _point(scene,str(options.get("settle","")).to_float(),span if span>0.0 else 3.0,1)
         return
     var before := Engine.max_fps
     for i in limits.size():
