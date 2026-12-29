@@ -4,6 +4,8 @@ extends SceneTree
 ## Run plain, with -- --mobile-quality and with -- --gfx-disable=van_shade. Run with --fixed-fps 120.
 const Variants = preload("res://van_variants.gd")
 const BODY = preload("res://art/bukhanka_body.glb")
+const WashLayout = preload("res://mud_wash_layout.gd")
+const PAINTED := ["olive","olive trim","roof olive"]
 const SHADED := ["olive","olive trim","underside","mud flap","roof olive","rubber","steel dark","steel",
     "seam","bumper","black cavity","grille mesh"]
 var failures := 0
@@ -45,7 +47,81 @@ func _model() -> void:
     check(darkest>=0.34 and darkest<0.55 and lightest<=1.0 and tinted==0,"a grey shade from %.2f to %.2f" % [darkest,lightest])
     # Above the arches a shade on the large panels reads as dirt.
     check(upper>0.95,"nothing is shaded above the sills: %.2f" % upper)
+    # On the doors, the rear corners and the nose a few dark vertices smear over big triangles.
+    var ends := _darkest_of_the_ends(mesh)
+    check(ends[0]>0.98 and ends[1]>0,"painted panels that face back or front are clean: %.2f on %d triangles" % [ends[0],ends[1]])
+    var sides := _darkest_of_the_sides(mesh)
+    check(sides<0.6,"arches and sills keep their shade: %.2f" % sides)
     body.free()
+
+## The darkest corner of the painted triangles at the rear and the nose that look along the van,
+## and how many there are. The arches end at 1.6 m from the middle.
+func _darkest_of_the_ends(mesh: Mesh) -> Array:
+    var darkest := 1.0
+    var count := 0
+    for i in mesh.get_surface_count():
+        if not mesh.surface_get_material(i).resource_name in PAINTED:
+            continue
+        var arrays := mesh.surface_get_arrays(i)
+        var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+        var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+        var colours := _colours(mesh,i)
+        for k in range(0,index.size(),3):
+            var a := points[index[k]]
+            var b := points[index[k+1]]
+            var c := points[index[k+2]]
+            var face := (b-a).cross(c-a).normalized()
+            if absf(face.z)<0.5 or absf(a.z+b.z+c.z)/3.0<1.7:
+                continue
+            count += 1
+            for n in 3:
+                darkest = minf(darkest,colours[index[k+n]].r)
+    return [darkest,count]
+
+## The darkest paint between the ends.
+func _darkest_of_the_sides(mesh: Mesh) -> float:
+    var darkest := 1.0
+    for i in mesh.get_surface_count():
+        if not mesh.surface_get_material(i).resource_name in PAINTED:
+            continue
+        var points: PackedVector3Array = mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+        var colours := _colours(mesh,i)
+        for v in colours.size():
+            if absf(points[v].z)<1.6:
+                darkest = minf(darkest,colours[v].r)
+    return darkest
+
+## What the player sees of each body surface's paint.
+func _paint(body: Node3D) -> Array:
+    var seen := []
+    for part: MeshInstance3D in body.find_children("*","MeshInstance3D",true,false):
+        if not part.mesh is ArrayMesh:
+            continue
+        for i in part.mesh.get_surface_count():
+            var material := part.get_active_material(i) as StandardMaterial3D
+            if material!=null and material.resource_name in SHADED:
+                seen.append([material.resource_name,material.vertex_color_use_as_albedo,material.albedo_color,
+                    material.next_pass==null,_colours(part.mesh,i)])
+    return seen
+
+## A dirty van that went through the wash looks exactly as before the mud.
+func _washed(game: Node3D) -> void:
+    var clean := _paint(game.body_art)
+    game.grime.set_grime(1.0)
+    check(_paint(game.body_art)!=clean,"the mud coat is on")
+    var x := WashLayout.PARK.get_center().x
+    var z := WashLayout.PARK.get_center().y
+    game._teleport(Vector3(x,game.course.sample(x,z)+0.63,z),PI)
+    var wash: Node3D = game.local_wash
+    var done: int = wash.completed
+    Input.action_press("Brakes")
+    for i in 1200:
+        await physics_frame
+        if wash.completed>done:
+            break
+    Input.action_release("Brakes")
+    check(wash.completed==done+1 and game.grime.level==0.0,"the wash ran its cycle")
+    check(_paint(game.body_art)==clean,"a washed van has the shade of a clean one, on %d surfaces" % clean.size())
 
 ## Body surfaces under `root` whose material does not do what is asked, and how many have colours.
 func _surfaces(root_node: Node, shown: bool) -> Array:
@@ -81,5 +157,6 @@ func _run() -> void:
         Variants.decorate(game.body_art,game.garage.wheels,game.taxi.door_art,paint)
         var seen := _surfaces(game.body_art,not off)
         check(seen[0].is_empty() and seen[1]>=SHADED.size(),"paint %d keeps it: %d surfaces, wrong %s" % [paint,seen[1],seen[0]])
+    await _washed(game)
     print("GFX_VAN_SHADE failures=",failures)
     quit(1 if failures else 0)

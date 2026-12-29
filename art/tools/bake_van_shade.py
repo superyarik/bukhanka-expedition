@@ -1,7 +1,8 @@
 """Bake a soft shade of arches, seams and the underside into the van body's vertex colours.
 Only `COLOR_0` accessors are appended to the GLB: every other accessor, material, node and surface
 stays byte for byte, which the script checks before it writes.
-Usage: blender --background --factory-startup --python bake_van_shade.py -- body.glb [out.glb]
+Usage: blender --background --factory-startup --python bake_van_shade.py -- [--rebake] body.glb [out.glb]
+`--rebake` takes a file that is shaded already (after a geometry tool): the old colours go first.
 (Blender only for its ray casts; `out.glb` defaults to the input.)"""
 from copy import deepcopy
 import json
@@ -26,6 +27,10 @@ DEPTH = 0.65          # the darkest shade is 1 - DEPTH
 OPEN, CLOSED = 0.10, 0.70   # share of blocked rays where the shade begins and where it is full
 INSET = 0.02          # metres from the vertex towards its faces, off the shared edge
 LIFT = 0.012          # metres a ray starts above the surface
+# Paint that faces back or front at the ends has too few vertices for a shade: one dark corner
+# smears over a whole door and reads as dirt. The arches end before END_Z.
+PAINTED = {'olive', 'olive trim', 'roof olive'}
+END_Z, END_FACING = 1.7, 0.35
 # Full up to the arches, gone above the sills: on the large upper panels a shade reads as dirt.
 FADE_FROM, FADE_TO = 0.40, 0.75
 SIZE = {5121: 'B', 5123: 'H', 5125: 'I', 5126: 'f'}
@@ -89,10 +94,16 @@ def bake(doc, blob):
                 points += own
                 faces += [[base + i for i in t] for t in triangles]
             if name in SHADED:
-                entry = shaded.setdefault(position, {'points': own, 'triangles': [],
+                entry = shaded.setdefault(position, {'points': own, 'triangles': [], 'clean': set(),
                                                      'normals': values(doc, blob, part['attributes']['NORMAL'], 3)})
                 assert entry['normals'] and len(entry['points']) == len(own)
                 entry['triangles'] += triangles
+                if name in PAINTED:
+                    for triangle in triangles:
+                        a, b, c = (own[i] for i in triangle)
+                        face = (b - a).cross(c - a)
+                        if abs((a.z + b.z + c.z) / 3.0) > END_Z and abs(face.z) > END_FACING * face.length:
+                            entry['clean'].update(triangle)
     base = len(points)
     points += [Vector((x, GROUND_Y, z)) for x, z in ((-6, -6), (6, -6), (6, 6), (-6, 6))]
     faces.append([base, base + 1, base + 2, base + 3])
@@ -112,7 +123,7 @@ def bake(doc, blob):
             step = inward[i] - normal * inward[i].dot(normal)
             if step.length > INSET:
                 step *= INSET / step.length
-            row.append(shade(tree, point + step, normal))
+            row.append(1.0 if i in entry['clean'] else shade(tree, point + step, normal))
         colours[position] = row
     return colours
 
@@ -140,6 +151,34 @@ def append(doc, blob, colours):
     return out, bytes(buf)
 
 
+def strip(doc, blob):
+    """The file without the colours. A later tool may have appended data behind them."""
+    out = deepcopy(doc)
+    colours = {part['attributes'].pop('COLOR_0') for mesh in out['meshes'] for part in mesh['primitives']
+               if 'COLOR_0' in part['attributes']}
+    gone = {out['accessors'][a]['bufferView'] for a in colours}
+    assert not any(a['bufferView'] in gone for i, a in enumerate(out['accessors']) if i not in colours)
+    assert not any(image.get('bufferView') is not None for image in out.get('images', [])), 'images are not handled'
+    buf = bytearray(blob[:out['buffers'][0]['byteLength']])
+    for index in sorted(gone, key=lambda v: -out['bufferViews'][v]['byteOffset']):
+        start, length = out['bufferViews'][index]['byteOffset'], out['bufferViews'][index]['byteLength']
+        del buf[start:start + length]
+        for view in out['bufferViews']:
+            if view.get('byteOffset', 0) > start:
+                view['byteOffset'] -= length
+    views = [v for v in range(len(out['bufferViews'])) if v not in gone]
+    kept = [a for a in range(len(out['accessors'])) if a not in colours]
+    out['bufferViews'] = [out['bufferViews'][v] for v in views]
+    out['accessors'] = [dict(out['accessors'][a], bufferView=views.index(out['accessors'][a]['bufferView']))
+                        for a in kept]
+    for mesh in out['meshes']:
+        for part in mesh['primitives']:
+            part['attributes'] = {name: kept.index(a) for name, a in part['attributes'].items()}
+            part['indices'] = kept.index(part['indices'])
+    out['buffers'][0]['byteLength'] = len(buf)
+    return out, bytes(buf)
+
+
 def check(old, old_blob, new, new_blob):
     """What is left of the new file without the colours must be the old file."""
     bare = deepcopy(new)
@@ -162,11 +201,15 @@ def check(old, old_blob, new, new_blob):
 
 def main():
     args = sys.argv[sys.argv.index('--') + 1:]
+    rebake = '--rebake' in args
+    args = [a for a in args if a != '--rebake']
     source, target = Path(args[0]), Path(args[-1])
     before = source.stat().st_size
     doc, blob = read(source)
+    if rebake:
+        doc, blob = strip(doc, blob)
     assert not any('COLOR_0' in p['attributes'] for m in doc['meshes'] for p in m['primitives']), \
-        'already shaded: start from the unshaded file'
+        'already shaded: pass --rebake'
     colours = bake(doc, blob)
     new, new_blob = append(doc, blob, colours)
     check(doc, blob, new, new_blob)

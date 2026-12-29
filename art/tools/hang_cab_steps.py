@@ -80,6 +80,8 @@ def box(low, high):
 
 done = False
 for part in doc['meshes'][0]['primitives']:
+    part['attributes'].pop('COLOR_0', None)   # the new plates have no shade: run bake_van_shade.py after this
+for part in doc['meshes'][0]['primitives']:
     if names[part['material']] != MATERIAL:
         continue
     assert set(part['attributes']) == {'POSITION', 'NORMAL', 'TEXCOORD_0'}, part['attributes']

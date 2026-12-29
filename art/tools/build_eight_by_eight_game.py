@@ -133,6 +133,8 @@ def build_body(cab):
     # Exact same front as the normal play vehicle (the end of the cab is shortened).
     shell = next(o for o in imported("bukhanka_body") if o.type=="MESH")
     shell.name = "CabShell" if cab else "VanShell"
+    for name in [a.name for a in shell.data.color_attributes]:   # the van's baked shade stays with the van
+        shell.data.color_attributes.remove(shell.data.color_attributes[name])
     trim(shell, .31, -.52 if cab else None)
     if not cab:
         door = next(o for o in imported("bukhanka_taxi_door") if o.type=="MESH")
