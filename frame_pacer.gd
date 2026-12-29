@@ -15,8 +15,7 @@ const SETTLE := 16      # frames after a change of the limit: a swing needs abou
 # A swing fills the queue of frames, and just below the chip it empties for seconds. A few frames
 # far below the chip empty it at once.
 const DRAIN := 0.8      # of the limit that comes after
-const DRAIN_FRAMES := 6
-const BACK_MARGIN := 0.03 # after a failed climb: two frames of a swing tell the chip only roughly
+const DRAIN_FRAMES := 4
 # The way back up: a few frames at each higher limit, and only while the frames follow it.
 const CLIMB := 1.12     # the next limit of a climb
 const STEP_SKIP := 2    # frames that still have the pace of the limit before
@@ -87,7 +86,7 @@ func _judge_step() -> void:
         # The last two frames tell its pace: the first ones still had the pace of the limit.
         var chip := (gaps[-1]+gaps[-2])*0.5
         var swung := _broken() or _swings()
-        var to := clampi(_target(chip,BACK_MARGIN),climbed_from,maxi(limit-1,climbed_from))
+        var to := clampi(_target(chip,MARGIN),climbed_from,maxi(limit-1,climbed_from))
         _back_off()
         if swung:
             _drain_to(to)
