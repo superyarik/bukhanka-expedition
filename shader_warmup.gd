@@ -15,6 +15,8 @@ const DISTANCE := 3.0   # metres in front of the camera: inside the sun shadow a
 var count := 0
 var running := false # the cover is up and the tree is paused
 var done := false
+var draws := DisplayServer.get_name()!="headless" # no renderer: there is no frame to wait for
+var frame_drawn: Signal = RenderingServer.frame_post_draw # a test without a renderer gives its own
 var _samples: Array[Dictionary] = []
 var _keys := {}
 var _shaders := {}
@@ -66,7 +68,6 @@ func run(camera: Camera3D) -> void:
     finished.emit()
 
 func _draw(camera: Camera3D) -> void:
-    var draws := DisplayServer.get_name()!="headless" # no renderer: there is no frame to wait for
     var was_paused := get_tree().paused
     var mode := process_mode
     process_mode = Node.PROCESS_MODE_ALWAYS
@@ -93,7 +94,7 @@ func _draw(camera: Camera3D) -> void:
             for i in range(first,mini(first+PER_FRAME,nodes.size())):
                 nodes[i].visible = true
             if draws:
-                await RenderingServer.frame_post_draw
+                await frame_drawn
             for i in range(first,mini(first+PER_FRAME,nodes.size())):
                 nodes[i].visible = false
     for node: Node in nodes+lamps:

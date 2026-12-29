@@ -54,12 +54,30 @@ func _run() -> void:
     second.add(StandardMaterial3D.new(),BoxMesh.new())
     check(second.count==1,"the same shader on the same kind of mesh is one sample: %d" % second.count)
     var before := Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
+    var finished := [0]
+    second.finished.connect(func() -> void: finished[0] += 1)
     second.run(game.chase)
-    check(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)==before,"run leaves the number of nodes as it was")
+    check(finished[0]==1 and Performance.get_monitor(Performance.OBJECT_NODE_COUNT)==before,"run finishes and leaves the number of nodes as it was")
     var other := ShaderMaterial.new()
     other.shader = Shader.new()
     other.shader.code = "shader_type spatial;"
     second.add(other)
     second.run(game.chase)
-    check(second.count==2 and Performance.get_monitor(Performance.OBJECT_NODE_COUNT)==before and not paused,"a second run does nothing")
+    check(finished[0]==1,"a second run does nothing")
+
+    # As with a renderer, but the frames are the tree's: the warm-up pauses, then gives back what it found.
+    for was_paused: bool in [false,true]:
+        var drawn := ShaderWarmup.new()
+        game.add_child(drawn)
+        drawn.draws = true
+        drawn.frame_drawn = process_frame
+        drawn.add(material,BoxMesh.new())
+        paused = was_paused
+        drawn.run(game.chase)
+        check(drawn.running and paused,"the tree is paused while the warm-up draws (before: %s)" % was_paused)
+        if drawn.running:
+            await drawn.finished
+        check(paused==was_paused,"after the warm-up the pause is as it was: %s" % was_paused)
+        paused = false
+        drawn.queue_free() # still emitting finished here
     quit(int(failures!=0))
