@@ -214,6 +214,10 @@ static func _ground_color(x: float,z: float) -> Color:
     return DriftLayout.tint(p,WashLayout.tint(p,ClayClimb.tint(p,Layout.terrain_tint(p,tint.lerp(comp,wide)))))
 
 
+## Shared by the ground strips and the flat props beside them; MobileQuality cheapens it.
+func ground_material() -> StandardMaterial3D:
+    return _ground_mat
+
 func _ready() -> void:
     _rng.seed=452281
     _ground_mat=StandardMaterial3D.new()

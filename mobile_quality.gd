@@ -41,6 +41,10 @@ static func apply(game: Node3D) -> int:
     for beam: SpotLight3D in game.lamps.fog_beams:
         beam.shadow_enabled = false
         beam.spot_range = minf(beam.spot_range,HEADLIGHT_REACH)
+    # The ground fills half the screen: under headlights its specular and Burley cost the most.
+    var ground: StandardMaterial3D = game.course.ground_material()
+    ground.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    ground.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
     game.flight_far = FLIGHT_FAR
     if is_instance_valid(game.plush):
         for g: GeometryInstance3D in game.plush.find_children("*","GeometryInstance3D",true,false):
