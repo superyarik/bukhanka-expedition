@@ -219,8 +219,6 @@ var tach_rpm := 0.0
 const INSTRUMENT_STEP := 1.0/15.0 # s between writes of the speed and of the tach
 var instrument_clock := INSTRUMENT_STEP
 var info_shown: Array = [] # the numbers the line under the clock was written from
-var hint_measured := "" # the long hint the font of the hint line was chosen for, and its room
-var hint_measured_room := 0.0
 const TACH_WIDTH := 62.0
 var previous_pos := Vector3.ZERO
 var route_map: Control
@@ -1475,25 +1473,25 @@ func _process(dt: float) -> void:
             grass_tracks.sample_wheels(dt)
         else:
             grass_tracks.cut_paths()
-    var help_text := ("Свайп — обзор   ·   щипок — зум" if touch_ui else
+    # The lines below are assigned more than once a frame on purpose: see docs/graphics/baseline.md, «F на M12».
+    camera_help.text = ("Свайп — обзор   ·   щипок — зум" if touch_ui else
         ("H — посадка  ·  Y — выкл. двигатели  ·  Space / Shift — высота" if flight.active else
          "H — взлёт   ·   тяни — обзор   ·   прокрутка / + / − — зум   ·   V — камера сзади"))
     var eight_ground := not touch_ui and car.eight_by_eight_variant>=0 and not flight.active
     if eight_ground:
-        help_text = "H — взлёт   ·   A/D — поворот бортами   ·   K — карта   ·   U — пересесть в ангаре   ·   Q — свет · O — ПТФ"
+        camera_help.text = "H — взлёт   ·   A/D — поворот бортами   ·   K — карта   ·   U — пересесть в ангаре   ·   Q — свет · O — ПТФ"
     elif not touch_ui and free_mode and not flight.active:
-        help_text += "   ·   T — сойти с маршрута" if bus.active() else "   ·   T — такси"
+        camera_help.text += "   ·   T — сойти с маршрута" if bus.active() else "   ·   T — такси"
     if _inside_camera():
-        help_text = ("Свайп — оглядеться  ·  ☰ → ВИД — сменить ракурс" if touch_ui else
+        camera_help.text = ("Свайп — оглядеться  ·  ☰ → ВИД — сменить ракурс" if touch_ui else
                             "Тяни мышью — оглядеться  ·  C — сменить ракурс  ·  V — вид сзади")
     if not touch_ui:
-        help_text += "   ·   J — зима   ·   L — ночь"
+        camera_help.text += "   ·   J — зима   ·   L — ночь"
         if not eight_ground:
-            help_text += "   ·   Q — свет · O — ПТФ"
+            camera_help.text += "   ·   Q — свет · O — ПТФ"
         if can_fullscreen and not bus.active(): # with the bus hint the line is already as wide as the screen
-            help_text += " · Enter — экран"
-    camera_help.text = help_text # once: a label is shaped again after every change
-    if touch_ui and is_instance_valid(winter_button_label):
+            camera_help.text += " · Enter — экран"
+    elif is_instance_valid(winter_button_label):
         winter_button_label.text = "МЕТЕЛЬ" if winter.enabled else "ЗИМА"
         night_button_label.text = "ДЕНЬ" if day_night.enabled else "НОЧЬ"
         light_button_label.text = "СВЕТ ✓" if lamps.headlights_on else "СВЕТ"
@@ -1534,16 +1532,15 @@ func _process(dt: float) -> void:
         gear_plus_button.visible = manual_transmission and not flight.active
         gear_mode_label.text = "РУЧН." if manual_transmission else "АВТО"
         (gear_mode_label.get_parent() as CanvasItem).visible = touch_menu_open and not flight.active
-    var clock_text := "СВОБОДНАЯ ЕЗДА" if free_mode else ("%s    •    %d/%d" % [_clock(run.total()),run.done,STAGES.size()] if not practice else "ТРЕНИРОВКА")
+    timer.text = "СВОБОДНАЯ ЕЗДА" if free_mode else ("%s    •    %d/%d" % [_clock(run.total()),run.done,STAGES.size()] if not practice else "ТРЕНИРОВКА")
     if car.eight_by_eight_variant>=0 and free_mode:
-        clock_text = MountainFleet.NAMES[car.eight_by_eight_variant].to_upper()
+        timer.text = MountainFleet.NAMES[car.eight_by_eight_variant].to_upper()
     if drift.active and not flight.active:
-        clock_text = "ДРИФТ" if drift.blend > 0.98 else "ДРИФТ-ПАКЕТ"
+        timer.text = "ДРИФТ" if drift.blend > 0.98 else "ДРИФТ-ПАКЕТ"
     tach_fill.visible = not flight.active
     tach_text.visible = not flight.active
     if flight.active:
-        clock_text = "СТАБИЛИЗАЦИЯ" if flight.drop_flare else ("СВОБОДНОЕ ПАДЕНИЕ" if flight.engine_cut else ("ПОСАДКА" if flight.landing else _flight_name(true)))
-    timer.text = clock_text
+        timer.text = "СТАБИЛИЗАЦИЯ" if flight.drop_flare else ("СВОБОДНОЕ ПАДЕНИЕ" if flight.engine_cut else ("ПОСАДКА" if flight.landing else _flight_name(true)))
     _write_info()
     if touch_ui:
         taxi_button.visible = touch_menu_open and free_mode and not flight.active and car.eight_by_eight_variant<0
@@ -1558,49 +1555,46 @@ func _process(dt: float) -> void:
     if not practice and not run.is_finished():
         stage_hint = "Створ пропущен  ·  вернись" if z > target + 1.5 else stage_name + ("   ·   створ в %d м" % maxi(0,roundi(target-z)))
     var bus_hint := bus.hud() if free_mode and not taxi.enabled else ""
-    var words := (taxi.hud() if taxi.enabled else (_nearest_place() if bus_hint.is_empty() else bus_hint)) if free_mode else stage_hint
+    hint.text = (taxi.hud() if taxi.enabled else (_nearest_place() if bus_hint.is_empty() else bus_hint)) if free_mode else stage_hint
     var hangar_target := mountain_fleet.candidate(car.global_position) if free_mode and not flight.active and not bus.active() else -1
     var garage_target := garage.candidate(car.global_position) if free_mode and not flight.active and not bus.active() and car.eight_by_eight_variant<0 else -1
     if hangar_target>=0 and not is_instance_valid(taxi.passenger):
         var target_name := mountain_fleet.target_name(hangar_target)
-        words = ("АНГАР · Остановись напротив: " if car.linear_velocity.length()>YAW_LIMIT else
+        hint.text = ("АНГАР · Остановись напротив: " if car.linear_velocity.length()>YAW_LIMIT else
             ("АНГАР · ПЕРЕСЕСТЬ: " if touch_ui else "АНГАР · U — пересесть: ")) + target_name
     elif garage_target >= 0 and not is_instance_valid(taxi.passenger):
         var trim: String = GarageFleet.TRIM_NAMES[garage.slots[garage_target%3]]
         if car.linear_velocity.length()>YAW_LIMIT:
-            words = "ГАРАЖ · Остановись напротив: "+trim
+            hint.text = "ГАРАЖ · Остановись напротив: "+trim
         else:
-            words = ("ГАРАЖ · ПЕРЕСЕСТЬ: " if touch_ui else "ГАРАЖ · U — пересесть: ")+trim
+            hint.text = ("ГАРАЖ · ПЕРЕСЕСТЬ: " if touch_ui else "ГАРАЖ · U — пересесть: ")+trim
     if touch_ui and is_instance_valid(garage_button):
         garage_button.visible = (garage_target>=0 or hangar_target>=0) and car.linear_velocity.length()<=YAW_LIMIT and not is_instance_valid(taxi.passenger)
     var can_tow := free_mode and not flight.active
     trailer_rig.tow_bar.visible = not flight.active
     var tow_status := trailer_rig.status(touch_ui) if can_tow else ""
     var hint_font := HINT_FONT
-    var long_hint := bus_hint if words==bus_hint else ""
+    var long_hint := bus_hint if hint.text==bus_hint else ""
     var folded := car.current_gear<0 and trailer_rig.reverse_blocked()
     if (bus_hint.is_empty() or bus.elsewhere() or folded) and not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
         var bay_hint := trials.bay_hint()
-        words = tow_status if bay_hint.is_empty() else bay_hint
+        hint.text = tow_status if bay_hint.is_empty() else bay_hint
         long_hint = bay_hint
     # The long hints of the bay and of the bus get a smaller font.
     var hint_room := BUS_HINT_WIDTH if long_hint==bus_hint else HINT_WIDTH
-    if long_hint!=hint_measured or hint_room!=hint_measured_room: # measuring a line shapes it
-        hint_measured = long_hint
-        hint_measured_room = hint_room
-        while not long_hint.is_empty() and hint_font>10 and hint.get_theme_font("font").get_string_size(long_hint,HORIZONTAL_ALIGNMENT_LEFT,-1,hint_font).x>hint_room:
-            hint_font -= 1
-        if hint.get_theme_font_size("font_size")!=hint_font:
-            hint.add_theme_font_size_override("font_size",hint_font)
+    while not long_hint.is_empty() and hint_font>10 and hint.get_theme_font("font").get_string_size(long_hint,HORIZONTAL_ALIGNMENT_LEFT,-1,hint_font).x>hint_room:
+        hint_font -= 1
+    if hint.get_theme_font_size("font_size")!=hint_font:
+        hint.add_theme_font_size_override("font_size",hint_font)
     var trial_hint := trials.hud()
     if not trial_hint.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0 and tow_status.is_empty():
-        words = trial_hint
-    hint.text = words
+        hint.text = trial_hint
     if is_instance_valid(trailer_button):
         trailer_button.visible = can_tow and not full_map and not tow_status.is_empty() and not bus.active()
         trailer_label.text = "ОТЦЕПИТЬ" if trailer_rig.attached != null else "СЦЕПКА"
-    var cargo_line := hauls.hud()
-    haul_label.text = bus.status() if cargo_line.is_empty() else cargo_line
+    haul_label.text = hauls.hud()
+    if haul_label.text.is_empty():
+        haul_label.text = bus.status()
     haul_label.visible = not haul_label.text.is_empty() and not full_map
     free_map.set_haul(hauls.target())
     expanded_map.set_haul(hauls.target())
