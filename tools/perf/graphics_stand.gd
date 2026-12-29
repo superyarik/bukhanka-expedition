@@ -8,6 +8,7 @@ const VIEWS_PATH := "res://tools/perf/graphics_views.json"
 const OPTIONS_PATH := "res://tools/perf/graphics_options.json"
 const HEADER := "version,sha,device,os,renderer,resolution,profile,scene,run,frames,p50_ms,p95_ms,p99_ms,over_33_pct,over_50_pct,draw_calls_p95,primitives_p95,memory_mb,first_drive_ms,notes,max_ms,build_world_ms,battery_c,mean_ms"
 const CAMERAS := {"chase":0,"far":1,"hood":2,"orbit":3,"driver":4,"cabin_rear":5}
+const LOG_PIECE := 120 # intervals in one log line: logcat cuts a line at 1 KB, "123.45 " takes 7 bytes
 const SETTLE_FRAMES := 20 # a settle lasts at least this many frames: a first-use hitch is one long frame
 
 var lab: Node3D
@@ -285,12 +286,12 @@ func _row(scene: String, number: int, sample: Dictionary, note: String, limit :=
     rows.append(",".join(row))
     print("GFX_ROW,"+rows[-1])
 
-## The raw intervals of a point, in pieces that fit a logcat line; kept beside the CSV.
+## The raw intervals of a point, in pieces that fit a logcat line (about 1 KB); kept beside the CSV.
 func _print_gaps(scene: String, number: int, gaps: PackedFloat32Array) -> void:
     var piece := PackedStringArray()
     for i in gaps.size():
         piece.append("%.2f" % gaps[i])
-        if piece.size()==300 or i==gaps.size()-1:
+        if piece.size()==LOG_PIECE or i==gaps.size()-1:
             print("GFX_GAPS,%s,%d,%s" % [scene,number," ".join(piece)])
             piece.clear()
 
@@ -302,8 +303,8 @@ func _point(scene: String, settle: float, span: float, number: int, note := "") 
     # The limit of every frame, only when the game moved it during the sample.
     var caps: PackedInt32Array = sample.caps
     if Array(caps).any(func(cap: int) -> bool: return cap!=caps[0]):
-        for at in range(0,caps.size(),300):
-            print("GFX_CAPS,%s,%d,%s" % [scene,number," ".join(Array(caps.slice(at,at+300)).map(str))])
+        for at in range(0,caps.size(),LOG_PIECE):
+            print("GFX_CAPS,%s,%d,%s" % [scene,number," ".join(Array(caps.slice(at,at+LOG_PIECE)).map(str))])
 
 ## Every view once. With the `limits` option (a probe) every view is measured once per frame limit,
 ## all in one start of the game: the run number is the place of the limit in the list.
