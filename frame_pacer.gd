@@ -27,7 +27,6 @@ var since := 0.0       # ms since the limit changed
 var wait := WAIT
 var climbing := false
 var climbed_from := TOP
-var good := TOP        # the last limit of a climb that the frames followed
 var on_trial := false  # a climb has ended and the frames have not yet stayed even after it
 
 func limit_for(gap_ms: float) -> int:
@@ -52,7 +51,7 @@ func limit_for(gap_ms: float) -> int:
         if on_trial: # the climb went too far: the queue of frames had hidden it
             _back_off()
         # The largest limit below the load; one lower when the frames still swing at it.
-        _set_limit(mini(_target(),limit-1),SETTLE)
+        _set_limit(mini(_target(_mean()),limit-1),SETTLE)
     elif since >= wait:
         if on_trial:
             on_trial = false
@@ -61,21 +60,22 @@ func limit_for(gap_ms: float) -> int:
         if limit < TOP:
             climbing = true
             climbed_from = limit
-            good = limit
             _set_limit(_higher(),STEP_SKIP)
     return limit
 
 func _judge_step() -> void:
     if not _broken() and not _swings() and _mean() <= 1000.0/limit*FOLLOW:
-        good = limit
         if limit < TOP:
             _set_limit(_higher(),STEP_SKIP)
             return
         _set_limit(TOP,0)
     else:
-        # Where the climb began, or higher if the chip has shown that it is faster now.
+        # What the chip has shown in this step, between where the climb began and the limit that failed:
+        # the steps are wide, and the right limit is often between the last good one and this one.
+        # The last two frames tell its pace: the first ones still had the pace of the limit.
+        var chip := (gaps[-1]+gaps[-2])*0.5
         _back_off()
-        _set_limit(clampi(_target(),climbed_from,good),SETTLE)
+        _set_limit(clampi(_target(chip),climbed_from,maxi(limit-1,climbed_from)),SETTLE)
     climbing = false
     on_trial = true
 
@@ -92,8 +92,8 @@ func _set_limit(to: int, settle: int) -> void:
 func _higher() -> int:
     return mini(ceili(limit*CLIMB),TOP)
 
-func _target() -> int:
-    return floori(1000.0/(_mean()*(1.0+MARGIN)))
+func _target(frame_ms: float) -> int:
+    return floori(1000.0/(frame_ms*(1.0+MARGIN)))
 
 ## Two large differences in a row within a step: a long frame, a short one and a long one again.
 func _broken() -> bool:

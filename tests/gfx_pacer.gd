@@ -144,6 +144,19 @@ func _loop(queue_ms: float) -> void:
         check(absi(held-case[1])<=2 and 1000.0/held>=case[0]*1.009,"%sload %.1f ms holds a limit near %d, below the chip (%d)" % [room,case[0],case[1],held])
         check(result.alt<=5.0 and result.share<0.1,"%sload %.1f ms stays even over 10 s (alternation %.1f ms, swinging %.0f %% of the time)" % [room,case[0],result.alt,result.share*100.0])
 
+    # A load that falls a little: the climb passes over the right limit and must end on it, not below.
+    for case: Array in [[43.0,33.4,29],[45.0,37.7,26]]:
+        var falling := Phone.new()
+        falling.load_ms = case[0]
+        falling.queue_ms = queue_ms
+        var climber: RefCounted = Pacer.new()
+        drive(climber,falling,10.0)
+        falling.load_ms = case[1]
+        drive(climber,falling,15.0)
+        var held: Array = drive(climber,falling,10.0).limits
+        held.sort()
+        check(absi(held[held.size()/2]-case[2])<=1,"%sload %.0f then %.1f ms ends near %d (%d)" % [room,case[0],case[1],case[2],held[held.size()/2]])
+
     var first := []
     var late := []
     for i in 10: # the first climb begins about 1.6 s after the start
