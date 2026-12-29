@@ -1,9 +1,10 @@
 extends Node
 ## A shader is compiled when something is first drawn with it, on a phone for seconds. At the
-## start this node draws every registered material once, by day and with the lamps on, under a
-## copy of the splash with the tree paused, and removes what it made. Register every new material
-## of an effect or of the start area: with `add`, or let `add_tree` find it on a node. A shader that
-## is only seen far from the start is left to its first visit: each costs seconds of the start.
+## start this node draws the start view and every registered material, by day and with the lamps on,
+## under a copy of the splash with the tree paused, and removes what it made. What the start view
+## shows needs no registration; register the material of every new effect that can show up later,
+## with `add` or with `add_tree`. Each new shader costs seconds of a first start on a weak phone, so
+## what lies elsewhere in the world is left to its first visit.
 signal finished
 
 const SPLASH = preload("res://art/splash.png")
@@ -27,17 +28,12 @@ var _lamps: Array[Light3D] = []
 func add(material: Material, mesh: Mesh = null) -> void:
     _register(material,mesh,false,false,true)
 
-## Registers what `root` and the nodes under it draw: meshes, MultiMeshes, particles and 3D
-## labels. With a `reach`, only the nodes whose box comes that close to `around`.
-func add_tree(root: Node, around := Vector3.ZERO, reach := INF) -> void:
+## Registers what `root` and the nodes under it draw: meshes, MultiMeshes, particles and 3D labels.
+func add_tree(root: Node) -> void:
     var nodes := root.find_children("*","GeometryInstance3D",true,false)
     if root is GeometryInstance3D:
         nodes.append(root)
     for node: GeometryInstance3D in nodes:
-        if reach<INF:
-            var box := node.global_transform*node.get_aabb()
-            if around.distance_to(around.clamp(box.position,box.end))>reach:
-                continue
         var shadow := node.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         var overlay := node.material_overlay
         var mesh: Mesh = null
