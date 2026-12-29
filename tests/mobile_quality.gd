@@ -37,11 +37,7 @@ func _run() -> void:
     var ground: StandardMaterial3D = game.course.ground_material()
     check(ground.specular_mode==BaseMaterial3D.SPECULAR_SCHLICK_GGX and ground.diffuse_mode==BaseMaterial3D.DIFFUSE_BURLEY,
         "desktop keeps the ground specular")
-    var flake := game.winter.snow.mesh as QuadMesh
-    var flake_size: Vector2 = flake.size
-    check(game.winter.snow.amount==1400,"desktop keeps 1400 snow flakes")
     var changed := MobileQuality.apply(game)
-    check(game.winter.snow.amount==600 and flake.size.is_equal_approx(flake_size*1.3),"phone: 600 snow flakes, 1.3 times larger")
     check(ground.specular_mode==BaseMaterial3D.SPECULAR_DISABLED and ground.diffuse_mode==BaseMaterial3D.DIFFUSE_BURLEY,
         "phone ground: no specular, the Burley diffuse stays")
     check(is_equal_approx(viewport.scaling_3d_scale,MobileQuality.SCALE_3D) and viewport.scaling_3d_mode==Viewport.SCALING_3D_MODE_BILINEAR,

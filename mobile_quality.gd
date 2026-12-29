@@ -46,7 +46,6 @@ static func apply(game: Node3D) -> int:
     var ground: StandardMaterial3D = game.course.ground_material()
     ground.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
     game.lamps.running_tail_pool = false
-    game.winter.thin_snow()
     game.flight_far = FLIGHT_FAR
     if is_instance_valid(game.plush):
         for g: GeometryInstance3D in game.plush.find_children("*","GeometryInstance3D",true,false):

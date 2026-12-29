@@ -4,8 +4,6 @@ const Tracks = preload("res://grass_tracks.gd")
 const GROUND = preload("res://winter_ground.gdshader")
 const STOCK_WIPERS = preload("res://art/bukhanka_stock_wipers.glb")
 const WIPER_SWEEP := 0.71
-const PHONE_FLAKES := 600        # instead of 1400: each is a blended quad in front of the camera
-const PHONE_FLAKE_GROWTH := 1.3  # larger, so that the blizzard stays as thick to the eye
 var enabled := false
 var cover := 0.0
 var haze := 0.0
@@ -77,11 +75,6 @@ func _make_snow(camera: Camera3D) -> void:
     snow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     camera.add_child(snow)
     snow.position = Vector3(-3.1,4.0,-11.0)
-
-## The phone's snowfall, for MobileQuality.
-func thin_snow() -> void:
-    snow.amount = PHONE_FLAKES
-    (snow.mesh as QuadMesh).size *= PHONE_FLAKE_GROWTH
 
 func _make_wipers(body: Node3D) -> void:
     add_wipers(body,Transform3D.IDENTITY)
