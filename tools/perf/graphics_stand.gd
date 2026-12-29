@@ -185,14 +185,34 @@ func _sample(span: float, over := Callable()) -> Dictionary:
     var drawn := Engine.get_frames_drawn()
     var start := Time.get_ticks_usec()
     var last := start
+    var states: Array[Dictionary] = []
     while last-start < span*1e6 and not (over.is_valid() and over.call()):
         await get_tree().process_frame
         var now := Time.get_ticks_usec()
         gaps.append((now-last)/1000.0)
         last = now
+        if mode=="cold":
+            states.append(_state())
+            if states.size()>3:
+                states.pop_front()
+            if gaps[-1]>200.0:
+                _print_long(gaps.size(),gaps[-1],states)
         calls.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
         prims.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
     return {"gaps":gaps,"calls":calls,"prims":prims,"drawn":Engine.get_frames_drawn()-drawn}
+
+## What a cold start may draw for the first time.
+func _state() -> Dictionary:
+    return {"drops":lab.wet_fx.total_water,"clods":lab.wet_fx.total_mud,"mud":lab.mud_fx.total_spawned,"foam":lab.wet_fx.foam_count,
+        "grass":lab.grass_tracks.segment_count,"ruts":lab.winter.tracks.segment_count,
+        "smoke":lab.drift_smoke.puffs.filter(func(puff: CPUParticles3D) -> bool: return puff.emitting).size(),
+        "snow":int(lab.winter.snow.visible),"night":int(lab.day_night.enabled)}
+
+## A frame of seconds: where the van was and what appeared in the two frames before it.
+func _print_long(frame: int, gap: float, states: Array[Dictionary]) -> void:
+    var at: Vector3 = lab.car.global_position
+    print("GFX_LONG,frame=%d,ms=%.0f,at=%.1f %.1f %.1f,before=%s,then=%s,now=%s" % [frame,gap,at.x,at.y,at.z,
+        str(states[0]).replace(",",""),str(states[-2] if states.size()>1 else {}).replace(",",""),str(states[-1]).replace(",","")])
 
 ## A sample between two marks in the log: phone.sh takes the frames shown between them.
 func _window(scene: String, number: int, span: float) -> Dictionary:
@@ -297,8 +317,8 @@ func _still(scene: String) -> void:
     Engine.max_fps = limit
     lab.process_mode = Node.PROCESS_MODE_INHERIT
 
-## The first seconds of a new process: start, first drive, first night, first winter, first water
-## and wet clay, first tyre smoke.
+## The first seconds of a new process: start, first drive, first night, first winter, first tracks in
+## grass and snow, first water and wet clay, first tyre smoke, first drive of a snowy night.
 func _cold() -> void:
     held.clear()
     await _point("start",0.0,5.0,1)
@@ -315,14 +335,35 @@ func _cold() -> void:
     await _point("first_winter",0.0,6.0,1)
     lab.winter.toggle()
     await _secs(4.0) # the snow melts in about a second
+    await _first_tracks("first_grass_tracks",false)
+    await _first_tracks("first_snow_tracks",true)
     await _first_ford()
     await _first_smoke()
+    await _first_tracks("first_winter_night",true,true)
 
 ## Puts the van at rest on the ground and lets it settle: what the place itself brings is drawn
 ## before the measurement starts.
 func _park(x: float, z: float, yaw: float) -> void:
     lab._teleport(Vector3(x,_ground_y(x,z)+0.64,z),yaw)
     await _secs(5.0,SETTLE_FRAMES)
+
+## Drives over a meadow, so that the wheels leave their first ribbons: in the grass, then in the snow.
+func _first_tracks(scene: String, snow: bool, night := false) -> void:
+    _weather(night,snow)
+    await _park(-18.0,-18.0,PI)
+    var tracks: Node = lab.winter.tracks if snow else lab.grass_tracks
+    var before: int = tracks.segment_count
+    lab.set_mode(2,false)
+    Input.action_press("Throttle")
+    print("GFX_WINDOW,%s,1,begin" % scene)
+    var sample := await _sample(6.0,func() -> bool: return lab.car.global_position.z>18.0)
+    print("GFX_WINDOW,%s,1,end" % scene)
+    Input.action_release("Throttle")
+    _row(scene,1,sample,"segments=%d" % (tracks.segment_count-before))
+    _print_gaps(scene,1,sample.gaps)
+    if snow:
+        _weather(false,false)
+        await _secs(4.0)
 
 ## Drives through the ford from its dry bank, then into the wet clay: drops, foam and clods.
 func _first_ford() -> void:
