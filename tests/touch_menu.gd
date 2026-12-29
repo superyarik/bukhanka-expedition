@@ -30,7 +30,7 @@ func rect_of(b: TouchScreenButton) -> Rect2:
     return Rect2(b.position-b.shape.size*0.5,b.shape.size)
 
 func fill_alpha(b: TouchScreenButton) -> float:
-    return (b.get_child(0) as Polygon2D).color.a
+    return (b.get_child(0) as ColorRect).color.a
 
 func label_alpha(b: TouchScreenButton) -> float:
     var l := b.get_child(1) as Label
