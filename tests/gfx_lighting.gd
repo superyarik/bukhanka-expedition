@@ -41,18 +41,20 @@ func _profile_defaults() -> void:
     var phone := GraphicsProfile.resolve(&"auto",true,false)
     check(phone.id==&"mobile" and not phone.ssao and not phone.glow and is_equal_approx(phone.scale_3d,0.7)
         and is_equal_approx(phone.shadow_m,MobileQuality.SUN_SHADOW_DISTANCE),"a phone gets the mobile profile: %s" % phone)
+    check(not phone.van_shade,"no baked van shade on a phone")
     var pc := GraphicsProfile.resolve(&"auto",false,false)
     check(pc.id==&"balanced" and not pc.ssao and pc.glow and is_equal_approx(pc.shadow_m,55.0) and is_equal_approx(pc.scale_3d,1.0),
         "a PC gets the balanced profile: %s" % pc)
     var ultra := GraphicsProfile.resolve(&"ultra",true,false)
     check(ultra.id==&"ultra" and not ultra.ssao and ultra.glow and is_equal_approx(ultra.shadow_m,90.0) and is_equal_approx(ultra.scale_3d,1.0),
         "a named profile is taken as asked: %s" % ultra)
+    check(pc.van_shade and ultra.van_shade,"a PC keeps the van shade")
     check(GraphicsProfile.resolve(&"mobile",false,false)==phone,"mobile can be asked for on a PC")
     check(GraphicsProfile.resolve(&"balanced",true,false)==pc,"balanced can be asked for on a phone")
     check(GraphicsProfile.resolve(&"best",true,false)==phone and GraphicsProfile.resolve(&"",false,false)==pc,"an unknown name is auto")
     for asked: StringName in [&"auto",&"balanced",&"ultra"]:
         var web := GraphicsProfile.resolve(asked,false,true)
-        check(web.id!=&"mobile" and not web.ssao and not web.glow,"desktop browser, %s: no SSAO, no glow" % asked)
+        check(web.id!=&"mobile" and not web.ssao and not web.glow and web.van_shade,"desktop browser, %s: no SSAO, no glow, the van shade" % asked)
 
 ## What the command line asks for, read here again so that the game's reading is checked against it.
 func _asked() -> Dictionary:

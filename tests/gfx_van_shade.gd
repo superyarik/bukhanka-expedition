@@ -1,9 +1,11 @@
 extends SceneTree
 ## The baked shade of the van body (art/tools/bake_van_shade.py): which surfaces carry vertex colours,
-## how dark they are, and that every body in the game shows them or, with --gfx-disable=van_shade, none.
+## how dark they are, and that every body in the game shows them or, on a phone profile and with
+## --gfx-disable=van_shade, none.
 ## Run plain, with -- --mobile-quality and with -- --gfx-disable=van_shade. Run with --fixed-fps 120.
 const Variants = preload("res://van_variants.gd")
 const BODY = preload("res://art/bukhanka_body.glb")
+const MobileQuality = preload("res://mobile_quality.gd")
 const WashLayout = preload("res://mud_wash_layout.gd")
 const PAINTED := ["olive","olive trim","roof olive"]
 const SHADED := ["olive","olive trim","underside","mud flap","roof olive","rubber","steel dark","steel",
@@ -141,7 +143,7 @@ func _surfaces(root_node: Node, shown: bool) -> Array:
 
 func _run() -> void:
     _model()
-    var off := false
+    var off := MobileQuality.wanted() # as 0.39.0: the paint without its vertex colours
     for arg in OS.get_cmdline_user_args():
         off = off or (arg.begins_with("--gfx-disable=") and "van_shade" in arg.trim_prefix("--gfx-disable=").split(","))
     var game: Node3D = load("res://lab.tscn").instantiate()

@@ -3,6 +3,7 @@ extends SceneTree
 ## leaves no trace. Headless has no renderer: the run must end here without waiting for frames.
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
+const VanVariants = preload("res://van_variants.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -15,6 +16,15 @@ func check(ok: bool, label: String) -> void:
 func ticks(n: int) -> void:
     for i in n:
         await physics_frame
+
+## The shaders of the body surfaces that carry vertex colours, as the warm-up tells them apart.
+func _paint_shaders(body: Node3D) -> Dictionary:
+    var shaders := {}
+    for part: MeshInstance3D in body.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count() if part.mesh is ArrayMesh else 0:
+            if part.mesh.surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR:
+                shaders[ShaderWarmup._shader_of(part.get_active_material(i))] = true
+    return shaders
 
 func _run() -> void:
     var game: Node3D = load("res://lab.tscn").instantiate()
@@ -33,6 +43,25 @@ func _run() -> void:
         check(warmup.has(spray.surface_get_material(0)),"ford spray is registered: "+part)
     check(warmup.has(game.drift_smoke.puffs[0].mesh.surface_get_material(0)),"tyre smoke is registered")
     check(warmup.has(game.grime.coat),"the mud on the van is registered")
+    # The van is not registered: the warm-up draws the start view, so its paint is compiled there.
+    # Every other van and paint must then ask for the same shaders, on a phone without the baked shade.
+    var start := _paint_shaders(game.body_art)
+    check(game.body_art.is_visible_in_tree() and not start.is_empty(),"the van stands in the start view: %d paint shaders" % start.size())
+    var bodies: Array = [game.garage.parked[0],game.mountain_fleet.stock_art]
+    for body: Node3D in bodies:
+        check(_paint_shaders(body).keys().all(func(shader: Variant) -> bool: return start.has(shader)),
+            "%s needs no shader of its own" % body.name)
+    for paint in 4:
+        VanVariants.decorate(game.body_art,game.garage.wheels,game.taxi.door_art,paint)
+        check(_paint_shaders(game.body_art).keys().all(func(shader: Variant) -> bool: return start.has(shader)),
+            "paint %d needs no shader of its own" % paint)
+    var shaded := 0
+    for part: MeshInstance3D in game.body_art.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count() if part.mesh is ArrayMesh else 0:
+            var material := part.get_active_material(i) as StandardMaterial3D
+            shaded += int(material!=null and part.mesh.surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR!=0 and material.vertex_color_use_as_albedo)
+    check((shaded==0)==MobileQuality.wanted(),"the shade is on only off a phone: %d surfaces" % shaded)
+    VanVariants.decorate(game.body_art,game.garage.wheels,game.taxi.door_art,0)
     # A sample out of reach of the cabin lamp compiles another shader than the mesh by the van.
     var lamp: OmniLight3D = warmup.beside
     check(lamp!=null and lamp.visible and lamp.global_position.distance_to(game.car.global_position)<lamp.omni_range,

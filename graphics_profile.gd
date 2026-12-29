@@ -15,7 +15,8 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     if id not in [&"mobile",&"balanced",&"ultra"]:
         id = &"mobile" if handheld else &"balanced"
     if id == &"mobile":
-        return {"id":id,"ssao":false,"glow":false,"van_shade":true,
+        # No baked van shade on a phone: on a hot Galaxy M12 it cost 0.8-2.35 ms (views C, E, G, G_hall).
+        return {"id":id,"ssao":false,"glow":false,"van_shade":false,
             "shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}
     # "glow" is the halo of the lamps (lamp_halos.gd), not the engine's glow, which stays off.
     # SSAO is off everywhere: on snow it drew a grey fringe round fence posts and rails, and on the van
