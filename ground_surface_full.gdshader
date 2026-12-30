@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://ground_surface.gdshaderinc"
 
+uniform sampler2D maps : repeat_enable, filter_linear_mipmap_anisotropic;
 // The slope of the grit: R = -dh/du, G = -dh/dv.
 uniform sampler2D relief : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 

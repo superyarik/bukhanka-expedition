@@ -1,6 +1,6 @@
 // What both ground shaders share: the colour of the vertex stays the base, the maps vary it around 1.
 // UV2.x is the wetness and UV2.y the rock of the ground mesh (expedition_terrain.gd).
-uniform sampler2D maps : repeat_enable, filter_linear_mipmap_anisotropic;
+// Each shader declares the sampler of the maps itself: their filters differ.
 // How much snow lies (winter_weather.gd through ground_visuals.gd).
 uniform float snow_cover : hint_range(0.0, 1.0) = 0.0;
 

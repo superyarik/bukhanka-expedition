@@ -264,7 +264,7 @@ func winter_roundtrip(game: Node3D,meshes: Array[MeshInstance3D]) -> void:
         expect.call(winter.cover==0.0 and shows.call(changed,0.0),"the thaw")
         if new_ground:
             game.course.dress_ground(game.ground_visuals.material_for(own))
-        expect.call(game.ground_visuals.material_for(own)==start if new_ground else true,"the first material again")
+            expect.call(game.ground_visuals.material_for(own)==start,"the first material again")
         expect.call(shows.call(start,0.0),"the summer")
     check(wrong.is_empty(),"winter_roundtrip: %d rounds, wrong %s" % [rounds,wrong])
     check(meshes.all(func(part: MeshInstance3D) -> bool: return part.material_override==null and part.mesh.surface_get_material(0)==start)
