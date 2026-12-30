@@ -141,7 +141,7 @@ launch() {
     local serial=$1 log=$2 csv=$3 tag=$4 seen=0 count row temp waited=0 limit=2700 reader status=1
     local lines snapshot announced gone="" frames="${log%.log}.frames.txt" marks="${log%.log}.marks.txt" marker poller
     "$ADB" -s "$serial" shell am force-stop $PKG
-    "$ADB" -s "$serial" logcat -c
+    "$ADB" -s "$serial" shell logcat -c # unlike `adb logcat`, a shell command never waits for a gone phone
     "$ADB" -s "$serial" logcat -v raw -s "godot:*" > "$log" &
     reader=$!
     "$ADB" -s "$serial" logcat -v monotonic -s "godot:*" > "$marks" 2>/dev/null & # it warns that dmesg is closed
@@ -201,9 +201,10 @@ measure() {
     restarted "$serial" "$name" "$system" && { drop "$serial"; return 3; }
     [ $status -eq 0 ] || { echo "$name: install failed, the phone is left alone for the rest of the run" >&2; cat "$base.install.log" >&2; drop "$serial"; return 3; }
     temp=$(temperature "$serial")
-    while [ "$temp" -gt $WARM_LIMIT ] && [ $waited -lt $WARM_WAIT ]; do
+    while [ -n "$temp" ] && [ "$temp" -gt $WARM_LIMIT ] && [ $waited -lt $WARM_WAIT ]; do
         sleep 15; waited=$((waited+15)); temp=$(temperature "$serial")
     done
+    [ -n "$temp" ] || { echo "$name: not reachable" >&2; drop "$serial"; return 3; }
     echo "$name: $MODE ${sha:0:7}, battery $(celsius "$temp") C after $waited s of waiting"
     echo "version,sha,device,os,renderer,resolution,profile,scene,run,frames,p50_ms,p95_ms,p99_ms,over_33_pct,over_50_pct,draw_calls_p95,primitives_p95,memory_mb,first_drive_ms,notes,max_ms,build_world_ms,battery_c,mean_ms" > "$base.csv"
     if [ "$MODE" = cold ]; then
