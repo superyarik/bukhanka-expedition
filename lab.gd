@@ -25,6 +25,7 @@ const TempleLayout = preload("res://lost_temple_layout.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
+const GroundVisuals = preload("res://ground_visuals.gd")
 const GraphicsLighting = preload("res://graphics_lighting.gd")
 const LampHalos = preload("res://lamp_halos.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
@@ -115,6 +116,7 @@ var grass_tracks: GrassTracks
 var winter: WinterWeather
 var day_night: DayNight
 var warmup: ShaderWarmup
+var ground_visuals := GroundVisuals.new()
 var lamps: VehicleLamps
 var halos: LampHalos # only where the profile has them
 var night_button_label: Label
@@ -430,6 +432,8 @@ func _graphics_profile() -> Dictionary:
 func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
     var profile := _graphics_profile()
     GraphicsLighting.new().apply(env,sun,profile)
+    if not GraphicsProfile.disabled("ground"):
+        course.dress_ground(ground_visuals.material_for(profile))
     if profile.glow and not GraphicsProfile.disabled("glow"):
         halos = LampHalos.new()
         halos.name = "LampHalos"
@@ -442,6 +446,8 @@ func _warm_shaders() -> void:
         warmup.add_tree(effect)
     # Not on any node yet: the winter ground, the tyre tracks and the mud on the van.
     warmup.add(winter.snow_mat,winter.layers[0].mesh)
+    # The ground in its own format (COLOR and UV2), not only as the start view shows it.
+    warmup.add(winter.layers[0].mesh.surface_get_material(0),winter.layers[0].mesh)
     for tracks in [grass_tracks,winter.tracks]:
         warmup.add(tracks.mat,tracks.probe_mesh())
     warmup.add(grime.coat)

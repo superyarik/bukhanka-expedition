@@ -1,7 +1,7 @@
 extends SceneTree
 ## Writes tests/fixtures/gfx_ground.json, the reference for tests/gfx_ground.gd. Not a test: run it
 ## by hand, on a copy of the commit whose ground is the reference (the first one: 1f77cbb, 0.39.0).
-## The test only reads the file.
+## The test only reads the file. An existing reference is replaced only with -- --overwrite.
 const Terrain = preload("res://expedition_terrain.gd")
 const PATH := "res://tests/fixtures/gfx_ground.json"
 
@@ -16,6 +16,10 @@ const PLACES := {
 }
 
 func _initialize() -> void:
+    if FileAccess.file_exists(PATH) and "--overwrite" not in OS.get_cmdline_user_args():
+        print("%s exists and is left as it is; -- --overwrite replaces it" % PATH)
+        quit(1)
+        return
     var places := PLACES.duplicate(true)
     # Both sides of the seams: between the strips, between the chunks and between the strips and the outer ground.
     var seams: Array = []

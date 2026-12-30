@@ -1,7 +1,11 @@
 extends SceneTree
 ## The ground keeps its heights, tyre surfaces, water and colour (tests/fixtures/gfx_ground.json, taken
 ## once by tests/gfx_ground_fixture.gd), and its meshes carry the wetness and rock masks in UV2.
+## In the game only those meshes are dressed in the ground material of the profile.
+## Run plain, with -- --mobile-quality and with -- --gfx-disable=ground.
 const Terrain = preload("res://expedition_terrain.gd")
+const GraphicsProfile = preload("res://graphics_profile.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
 const PATH := "res://tests/fixtures/gfx_ground.json"
 var failures := 0
 var course: Node3D
@@ -20,6 +24,9 @@ func _run() -> void:
     height_and_surface_unchanged()
     masks_are_continuous()
     masks_follow_the_ground()
+    course.free()
+    materials_per_profile()
+    await only_ground_uses_it()
     print("FAILURES ",failures)
     quit(mini(failures,1))
 
@@ -139,3 +146,75 @@ func masks_follow_the_ground() -> void:
                 steep += int(normal_y<0.7 and held.y>0.99)
     check(off==0,"the meshes hold these masks (%d sampled vertices differ)" % off)
     check(steep>0,"steep ground is rock (%d sampled vertices)" % steep)
+
+func materials_per_profile() -> void:
+    var phone := GraphicsProfile.resolve(&"mobile",true,false)
+    var pc := GraphicsProfile.resolve(&"balanced",false,false)
+    check(phone.get("ground_detail")==false and pc.get("ground_detail")==true
+        and GraphicsProfile.resolve(&"ultra",false,false).get("ground_detail")==true
+        and GraphicsProfile.resolve(&"balanced",false,true).get("ground_detail")==false,
+        "ground_detail: the full shader on a PC, the phone shader on phones and in a browser")
+    if not ResourceLoader.exists("res://ground_visuals.gd"):
+        check(false,"there is no ground_visuals.gd")
+        return
+    var visuals: RefCounted = load("res://ground_visuals.gd").new()
+    var light: ShaderMaterial = visuals.material_for(phone)
+    var full: ShaderMaterial = visuals.material_for(pc)
+    check(light==visuals.material_for(phone) and full==visuals.material_for(pc) and light!=full,"one material per profile")
+    check(light.shader.resource_path=="res://ground_surface.gdshader" and full.shader.resource_path=="res://ground_surface_full.gdshader",
+        "ground_detail chooses the shader")
+    visuals.set_snow(0.4)
+    check(is_equal_approx(light.get_shader_parameter("snow_cover"),0.4) and is_equal_approx(full.get_shader_parameter("snow_cover"),0.4),
+        "set_snow reaches every material")
+    # A data map read as a colour would be bent by the sRGB curve, and without mipmaps it shimmers.
+    for material: ShaderMaterial in [light,full]:
+        for uniform: Dictionary in material.shader.get_shader_uniform_list():
+            var texture := material.get_shader_parameter(uniform.name) as Texture2D
+            if uniform.type!=TYPE_OBJECT: continue
+            var image: Image = texture.get_image() if texture!=null else null
+            check(image!=null and image.is_compressed() and image.has_mipmaps(),"%s of %s is compressed and has mipmaps" % [uniform.name,material.shader.resource_path.get_file()])
+    check(light.get_shader_parameter("maps").get_width()==512 and full.get_shader_parameter("maps").get_width()==1024,"512 on a phone, 1024 on a PC")
+
+func only_ground_uses_it() -> void:
+    var game: Node3D = load("res://lab.tscn").instantiate()
+    root.add_child(game)
+    current_scene = game
+    for i in 20:
+        await physics_frame
+    course = game.course
+    var meshes: Array[MeshInstance3D] = []
+    for body: Node in course.get_children():
+        if body is StaticBody3D and body.has_meta("winter_ground"):
+            meshes.append_array(body.find_children("*","MeshInstance3D",false,false))
+    var used := {}
+    for part in meshes:
+        used[part.get_active_material(0)] = true
+    check(meshes.size()>25 and used.size()==1,"only_ground_uses_it: %d ground meshes share %d material" % [meshes.size(),used.size()])
+    var ground: Material = meshes[0].get_active_material(0)
+    var old: Material = course.ground_material()
+    if GraphicsProfile.disabled("ground"):
+        check(ground==old,"--gfx-disable=ground: the ground keeps the old material")
+    else:
+        var shader := "res://ground_surface.gdshader" if MobileQuality.wanted() else "res://ground_surface_full.gdshader"
+        check(ground is ShaderMaterial and ground.shader.resource_path==shader,"only_ground_uses_it: the ground is dressed in %s" % shader.get_file())
+        check(game.warmup.has(ground),"the ground material is warmed up")
+    var ford := course.get_node("ShallowFord") as MeshInstance3D
+    var many: Array[Node] = course.find_children("*","MultiMeshInstance3D",false,false)
+    check(ford.material_override==old and many.size()>50 and many.all(func(n: MultiMeshInstance3D) -> bool: return n.material_override==old),
+        "only_ground_uses_it: ShallowFord and %d MultiMeshes keep the old material" % many.size())
+    var strangers := 0
+    for node: MeshInstance3D in game.find_children("*","MeshInstance3D",true,false):
+        if ground==old or node in meshes or node.mesh==null: continue
+        for i in node.mesh.get_surface_count():
+            strangers += int(node.get_active_material(i)==ground)
+    check(strangers==0,"only_ground_uses_it: nothing else wears the ground material (%d)" % strangers)
+    # The winter still covers the ground with its own material and gives this one back.
+    game.winter.toggle()
+    for i in 10:
+        await physics_frame
+    check(meshes.all(func(part: MeshInstance3D) -> bool: return part.get_active_material(0)==game.winter.snow_mat),"winter covers the ground")
+    game.winter.toggle()
+    for i in 240:
+        await physics_frame
+    check(meshes.all(func(part: MeshInstance3D) -> bool: return part.material_override==null and part.get_active_material(0)==ground),
+        "after the thaw the ground wears the same material again")

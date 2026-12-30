@@ -248,9 +248,18 @@ static func _ground_masks(x: float,z: float,up := 1.0) -> Vector2:
         wet=maxf(wet,(1.0-smoothstep(7.0,13.8,absf(z-Layout.flood_axis(x))))*(1.0-smoothstep(64.0,86.0,ford)))
     return Vector2(wet,rock)
 
-## Shared by the ground strips and the flat props beside them; MobileQuality cheapens it.
+## Shared by the flat props beside the ground, and by the ground itself until it is dressed;
+## MobileQuality cheapens it.
 func ground_material() -> StandardMaterial3D:
     return _ground_mat
+
+## Puts `material` on the ground meshes only (ground_visuals.gd). On the mesh, not as an override:
+## the winter puts its own override over it and takes it off again.
+func dress_ground(material: Material) -> void:
+    for body: Node in get_children():
+        if body is StaticBody3D and body.has_meta("winter_ground"):
+            for part: MeshInstance3D in body.find_children("*","MeshInstance3D",false,false):
+                part.mesh.surface_set_material(0,material)
 
 func _ready() -> void:
     _rng.seed=452281
