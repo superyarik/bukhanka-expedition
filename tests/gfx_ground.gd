@@ -19,6 +19,12 @@ func check(ok: bool, label: String) -> void:
     failures += int(not ok)
 
 func _run() -> void:
+    if "--print-profile" in OS.get_cmdline_user_args():
+        var lab: Node = load("res://lab.gd").new()
+        print("PROFILE %s" % lab._graphics_profile().id)
+        lab.free()
+        quit()
+        return
     course = Terrain.new()
     root.add_child(course)
     await process_frame
@@ -28,6 +34,7 @@ func _run() -> void:
     course.free()
     materials_per_profile()
     packages_without_pc_maps()
+    a_phone_keeps_its_own_profile()
     phone_ground_samples()
     await only_ground_uses_it()
     print("FAILURES ",failures)
@@ -208,6 +215,16 @@ func packages_without_pc_maps() -> void:
     if GraphicsProfile.resolve(&"",true,false).ground_detail:
         full.append("handheld default")
     check(full.is_empty(),"no full ground shader where its maps are not packed %s" % [full])
+
+## Android packs no 1024 maps, so no --gfx-profile= may take a phone off its profile. The flags are
+## read from the command line, so the game is asked in a process of its own.
+func a_phone_keeps_its_own_profile() -> void:
+    for case: Array in [[["--gfx-profile=ultra"],"ultra"],[["--mobile-quality","--gfx-profile=ultra"],"mobile"]]:
+        var out: Array = []
+        var args := ["--headless","--path",ProjectSettings.globalize_path("res://"),"--script","res://tests/gfx_ground.gd","--","--print-profile"]
+        OS.execute(OS.get_executable_path(),args+case[0],out,true)
+        var line := "PROFILE %s" % case[1]
+        check(line in str(out).replace("\\n","\n"),"the game with %s takes the %s profile" % [" ".join(case[0]),case[1]])
 
 ## A weak phone pays for every sample of a pixel: in summer the 97 m patches are read at the vertices and
 ## only the 13 m pattern and the grit are left to the pixels. The winter can afford more: the snow reads
