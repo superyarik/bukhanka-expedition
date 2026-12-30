@@ -27,6 +27,7 @@ func _run() -> void:
     masks_follow_the_ground()
     course.free()
     materials_per_profile()
+    packages_without_pc_maps()
     phone_ground_samples()
     await only_ground_uses_it()
     print("FAILURES ",failures)
@@ -183,6 +184,30 @@ func materials_per_profile() -> void:
             var image: Image = texture.get_image() if texture!=null else null
             check(image!=null and image.is_compressed() and image.has_mipmaps(),"%s of %s is compressed and has mipmaps" % [uniform.name,material.shader.resource_path.get_file()])
     check(light.get_shader_parameter("maps").get_width()==512 and full.get_shader_parameter("maps").get_width()==1024,"512 on a phone, 1024 on a PC")
+
+## A phone and a browser never get the full ground shader, so their packages leave its two maps out.
+func packages_without_pc_maps() -> void:
+    var presets := ConfigFile.new()
+    presets.load("res://export_presets.cfg")
+    var maps := Array(DirAccess.get_files_at("res://art/ground")).filter(func(file: String) -> bool: return file.ends_with(".png"))
+    var pc_only := ["ground_1024.png","ground_normal_1024.png"]
+    var wanted := {"Android":pc_only,"Web":pc_only,"Web Offline":pc_only,"Windows Desktop":[],"macOS":[]}
+    var found := {}
+    for section: String in presets.get_sections():
+        if not presets.has_section_key(section,"exclude_filter"): continue
+        var filters := str(presets.get_value(section,"exclude_filter")).split(",",false)
+        found[presets.get_value(section,"name")] = maps.filter(func(file: String) -> bool:
+            return Array(filters).any(func(filter: String) -> bool: return ("art/ground/"+file).matchn(filter.strip_edges())))
+    for name: String in wanted:
+        check(found.get(name)==wanted[name],"the %s package leaves out %s of the ground maps: %s" % [name,wanted[name],found.get(name)])
+    var full: Array[String] = []
+    for requested: StringName in [&"",&"mobile",&"balanced",&"ultra"]:
+        for handheld: bool in [false,true]:
+            if GraphicsProfile.resolve(requested,handheld,true).ground_detail:
+                full.append("web %s handheld=%s" % [requested,handheld])
+    if GraphicsProfile.resolve(&"",true,false).ground_detail:
+        full.append("handheld default")
+    check(full.is_empty(),"no full ground shader where its maps are not packed %s" % [full])
 
 ## A weak phone pays for every sample of a pixel: in summer the 97 m patches are read at the vertices and
 ## only the 13 m pattern and the grit are left to the pixels. The winter can afford more: the snow reads

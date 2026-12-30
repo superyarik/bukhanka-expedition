@@ -23,6 +23,7 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     # the baked shade does the visible work. --gfx-disable=ao and the constants wait for another try.
     # The halos stay off in a browser: nobody has measured them there, and speed must not suffer.
     # "ground_detail" is the full ground shader; nobody has measured it in a browser.
+    # Its two 1024 maps are not in the Android and web packages (exclude_filter of Android, Web, Web Offline).
     return {"id":id,"ssao":false,"glow":not web,"van_shade":true,"ground_detail":not web,
         "shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}
 
