@@ -184,14 +184,23 @@ func materials_per_profile() -> void:
             check(image!=null and image.is_compressed() and image.has_mipmaps(),"%s of %s is compressed and has mipmaps" % [uniform.name,material.shader.resource_path.get_file()])
     check(light.get_shader_parameter("maps").get_width()==512 and full.get_shader_parameter("maps").get_width()==1024,"512 on a phone, 1024 on a PC")
 
-## A weak phone pays for every sample of a pixel: the 97 m patches are read at the vertices, and only
-## the 13 m pattern and the grit are left to the pixels.
+## A weak phone pays for every sample of a pixel: in summer the 97 m patches are read at the vertices and
+## only the 13 m pattern and the grit are left to the pixels. The winter can afford more: the snow reads
+## the patches and the bent pattern at every pixel, or its drifts line up in a lattice on large triangles.
 func phone_ground_samples() -> void:
     var code: String = load("res://ground_surface.gdshader").code
     code = RegEx.create_from_string("//[^\n]*").sub(code,"",true)
     var vertex := body_of(code,"void vertex()")
-    var fragment := body_of(code,"void fragment()")
-    check(samples(fragment)==["texture","texture"],"the phone ground: two samples a pixel %s" % [samples(fragment)])
+    var summer := body_of(code,"void fragment()")
+    var winter := ""
+    # A branch on a uniform is the same for every pixel: a sample inside it costs the summer nothing.
+    while summer.contains("if (snow_cover > 0.0)"):
+        var branch := body_of(summer,"if (snow_cover > 0.0)")
+        winter += branch
+        var from := summer.find("if (snow_cover > 0.0)")
+        summer = summer.erase(from,summer.find(branch,from)+branch.length()-from)
+    check(samples(summer)==["texture","texture"],"the phone ground: two samples a pixel in summer %s" % [samples(summer)])
+    check(samples(winter)==["texture","texture"],"the phone ground: the snow reads its patches and pattern %s" % [samples(winter)])
     check(samples(vertex)==["textureLod"],"the phone ground: the patches at the vertices %s" % [samples(vertex)])
 
 ## The braces after `head`, with what they hold.
