@@ -23,15 +23,27 @@ float ground_wet(float wetness, float damp) {
 }
 
 // Water darkens pale soil much and dark mud little.
-float wet_tone(float wet, vec3 soil) {
-    return mix(1.0, mix(WET_DARK, WET_PALE, smoothstep(0.25, 0.55, soil.r)), wet);
+float soaked_tone(vec3 soil) {
+    return mix(WET_DARK, WET_PALE, smoothstep(0.25, 0.55, soil.r));
 }
 
-// near: 1 up close, 0 from 30 m on.
+float wet_tone(float wet, vec3 soil) {
+    return mix(1.0, soaked_tone(soil), wet);
+}
+
+// The tone by the patches alone, and how much damp and grit vary it (x and y): more on broken rock.
+float patch_tone(float patches, float rock) {
+    return 1.0 + (patches - 0.5) * mix(0.16, 0.26, rock);
+}
+
+vec2 fine_gains(float rock) {
+    return vec2(mix(0.16, 0.22, rock), mix(0.24, 0.30, rock));
+}
+
+// tex: patches, damp and grit. near: 1 up close, 0 from 30 m on.
 float ground_tone(vec3 tex, float rock, float near) {
-    return 1.0 + (tex.r - 0.5) * mix(0.16, 0.26, rock)
-        + (tex.g - 0.5) * mix(0.16, 0.22, rock)
-        + (tex.b - 0.5) * mix(0.24, 0.30, rock) * near;
+    vec2 gains = fine_gains(rock);
+    return patch_tone(tex.r, rock) + (tex.g - 0.5) * gains.x + (tex.b - 0.5) * gains.y * near;
 }
 
 // Snow lies as in winter_ground.gdshader, but its two noises come from the maps already sampled:

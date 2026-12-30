@@ -27,6 +27,7 @@ func _run() -> void:
     masks_follow_the_ground()
     course.free()
     materials_per_profile()
+    phone_ground_samples()
     await only_ground_uses_it()
     print("FAILURES ",failures)
     quit(mini(failures,1))
@@ -182,6 +183,30 @@ func materials_per_profile() -> void:
             var image: Image = texture.get_image() if texture!=null else null
             check(image!=null and image.is_compressed() and image.has_mipmaps(),"%s of %s is compressed and has mipmaps" % [uniform.name,material.shader.resource_path.get_file()])
     check(light.get_shader_parameter("maps").get_width()==512 and full.get_shader_parameter("maps").get_width()==1024,"512 on a phone, 1024 on a PC")
+
+## A weak phone pays for every sample of a pixel: the 97 m patches are read at the vertices, and only
+## the 13 m pattern and the grit are left to the pixels.
+func phone_ground_samples() -> void:
+    var code: String = load("res://ground_surface.gdshader").code
+    code = RegEx.create_from_string("//[^\n]*").sub(code,"",true)
+    var vertex := body_of(code,"void vertex()")
+    var fragment := body_of(code,"void fragment()")
+    check(samples(fragment)==["texture","texture"],"the phone ground: two samples a pixel %s" % [samples(fragment)])
+    check(samples(vertex)==["textureLod"],"the phone ground: the patches at the vertices %s" % [samples(vertex)])
+
+## The braces after `head`, with what they hold.
+func body_of(code: String,head: String) -> String:
+    var from := code.find("{",code.find(head))
+    var depth := 0
+    for i in range(from,code.length()):
+        depth += int(code[i]=="{")-int(code[i]=="}")
+        if depth==0: return code.substr(from,i-from+1)
+    return ""
+
+## The names of the texture reads in a piece of shader code, in their order.
+func samples(code: String) -> Array:
+    return RegEx.create_from_string("\\b(texture\\w*|texelFetch)\\s*\\(").search_all(code).map(
+        func(found: RegExMatch) -> String: return found.get_string(1))
 
 func only_ground_uses_it() -> void:
     var game: Node3D = load("res://lab.tscn").instantiate()
