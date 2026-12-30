@@ -181,6 +181,12 @@ static func grass_coverage(x: float,z: float) -> float:
     var pond := pow((x+126.0)/69.0,2.0)+pow((z+339.0)/43.0,2.0)
     return lerpf(inner,smoothstep(4.0,12.0,dist)*smoothstep(0.62,1.19,pond),wide)*path_mask
 
+static func _clay_band(z: float) -> float:
+    return _band(z,76.0,87.0,125.0,135.0)
+
+static func _wheel_mark(off: float,z: float) -> float:
+    return exp(-pow((off-0.79-0.09*sin(z*0.42))/0.42,2.0))
+
 static func track_tint(x: float,z: float) -> Color:
     return _ground_color(x,z).darkened(0.48).lerp(Color("#4b4130"),0.16)
 
@@ -189,8 +195,8 @@ static func _ground_color(x: float,z: float) -> Color:
     var pat: float = 0.48+0.24*sin(z*1.91+x*2.26)+0.11*cos(z*3.13-x*0.87)+0.12*cos(x*0.31-z*0.21)
     var meadow: Color = Color("#405438").lerp(Color("#798346"),clampf(pat*0.95,0.0,1.0))
     var dirt: Color = Color("#635348").lerp(Color("#ad906a"),clampf(pat,0.0,1.0))
-    var clay: float = _band(z,76.0,87.0,125.0,135.0)
-    var wheel: float = exp(-pow((off-0.79-0.09*sin(z*0.42))/0.42,2.0))
+    var clay: float = _clay_band(z)
+    var wheel: float = _wheel_mark(off,z)
     dirt=dirt.darkened(wheel*(0.16+clay*0.20))
     dirt=dirt.lightened(0.06*_band(z,23.0,31.0,60.0,68.0))
     var gravel: float = _band(z,151.0,161.0,192.0,201.0)
@@ -213,6 +219,34 @@ static func _ground_color(x: float,z: float) -> Color:
     var wide: float = maxf(smoothstep(0.0,36.0,_outer_distance(x,z)),1.0-smoothstep(4.0,9.0,dist))
     return DriftLayout.tint(p,WashLayout.tint(p,ClayClimb.tint(p,Layout.terrain_tint(p,tint.lerp(comp,wide)))))
 
+
+## Masks for the ground material, stored in UV2 of the ground meshes: x wetness, y rock, both 0..1.
+## They come from the same places as the colour and are smooth in the world. up is the y of the vertex
+## normal: ground steeper than about 30 degrees turns to rock, fully at 44.
+## Runs for every ground vertex: each source is skipped by one comparison where it is zero anyway.
+static func _ground_masks(x: float,z: float,up := 1.0) -> Vector2:
+    var wet := 0.0
+    var rock := 1.0-smoothstep(76.0,103.0,Vector2(x,z).distance_to(Layout.QUARRY))
+    var slope := 1.0-smoothstep(0.72,0.87,up)
+    if slope>0.0:
+        # None on the edge of the strips: the normals of the two sides differ there.
+        rock=maxf(rock,slope*smoothstep(0.0,3.0,absf(_outer_distance(x,z))))
+    if absf(x-WashLayout.MUD.x)<18.0:
+        wet=WashLayout.wetness(Vector2(x,z))
+    var u := x-ClayClimb.X
+    if absf(u)<8.0:
+        wet=maxf(wet,ClayClimb.ruts(Vector2(x,z)))
+        # The stone shoulder of the climb.
+        rock=maxf(rock,smoothstep(4.2,5.1,u)*(1.0-smoothstep(6.7,7.8,u))*_band(z,548.0,552.0,567.0,571.0))
+    if z>76.0 and z<135.0:
+        wet=maxf(wet,0.8*_clay_band(z)*_wheel_mark(absf(x-center_x(z)),z))
+    # The mill stream, up to where the outer ground covers its colour.
+    if z>220.0 and z<260.0 and absf(x)<96.0:
+        wet=maxf(wet,(1.0-smoothstep(2.45,5.4,absf(z-_stream_z(x))))*(1.0-smoothstep(78.0,96.0,absf(x))))
+    var ford := absf(x-Layout.FORD.x)
+    if ford<86.0: # the banks of the stone ford
+        wet=maxf(wet,(1.0-smoothstep(7.0,13.8,absf(z-Layout.flood_axis(x))))*(1.0-smoothstep(64.0,86.0,ford)))
+    return Vector2(wet,rock)
 
 ## Shared by the ground strips and the flat props beside them; MobileQuality cheapens it.
 func ground_material() -> StandardMaterial3D:
@@ -277,6 +311,7 @@ func _ground_strip(lo: int,hi: int,offsets: PackedFloat32Array,group: String) ->
     var vertices := PackedVector3Array()
     var colors := PackedColorArray()
     var normals := PackedVector3Array()
+    var masks := PackedVector2Array()
     var idx := PackedInt32Array()
     var cols: int = offsets.size()
     for row: int in range(2*(hi-lo)+1):
@@ -286,7 +321,9 @@ func _ground_strip(lo: int,hi: int,offsets: PackedFloat32Array,group: String) ->
             var x: float = center+off
             vertices.append(Vector3(x,sample(x,z),z))
             colors.append(_ground_color(x,z))
-            normals.append(Vector3(sample(x-0.2,z)-sample(x+0.2,z),0.4,sample(x,z-0.2)-sample(x,z+0.2)).normalized())
+            var normal := Vector3(sample(x-0.2,z)-sample(x+0.2,z),0.4,sample(x,z-0.2)-sample(x,z+0.2)).normalized()
+            normals.append(normal)
+            masks.append(_ground_masks(x,z,normal.y))
         if row != 0:
             var a: int = (row-1)*cols
             for col: int in range(cols-1):
@@ -298,6 +335,7 @@ func _ground_strip(lo: int,hi: int,offsets: PackedFloat32Array,group: String) ->
     arrays[Mesh.ARRAY_VERTEX] = vertices
     arrays[Mesh.ARRAY_NORMAL] = normals
     arrays[Mesh.ARRAY_COLOR] = colors
+    arrays[Mesh.ARRAY_TEX_UV2] = masks
     arrays[Mesh.ARRAY_INDEX] = idx
     var mesh := ArrayMesh.new()
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -746,15 +784,19 @@ func _stitch(rows: PackedFloat32Array,side: int) -> void:
 func _outer_body(vertices: PackedVector3Array,tri: PackedInt32Array) -> void:
     var normals := PackedVector3Array()
     var colors := PackedColorArray()
+    var masks := PackedVector2Array()
     for p: Vector3 in vertices:
         var e: float=0.21 if ClayClimb.footprint(Vector2(p.x,p.z)) else 0.5
-        normals.append(Vector3(sample(p.x-e,p.z)-sample(p.x+e,p.z),2.0*e,sample(p.x,p.z-e)-sample(p.x,p.z+e)).normalized())
+        var normal := Vector3(sample(p.x-e,p.z)-sample(p.x+e,p.z),2.0*e,sample(p.x,p.z-e)-sample(p.x,p.z+e)).normalized()
+        normals.append(normal)
+        masks.append(_ground_masks(p.x,p.z,normal.y))
         colors.append(_ground_color(p.x,p.z))
     var arrays: Array=[]
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX]=vertices
     arrays[Mesh.ARRAY_NORMAL]=normals
     arrays[Mesh.ARRAY_COLOR]=colors
+    arrays[Mesh.ARRAY_TEX_UV2]=masks
     arrays[Mesh.ARRAY_INDEX]=tri
     var m:=ArrayMesh.new()
     m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)

@@ -1,0 +1,141 @@
+extends SceneTree
+## The ground keeps its heights, tyre surfaces, water and colour (tests/fixtures/gfx_ground.json, taken
+## once by tests/gfx_ground_fixture.gd), and its meshes carry the wetness and rock masks in UV2.
+const Terrain = preload("res://expedition_terrain.gd")
+const PATH := "res://tests/fixtures/gfx_ground.json"
+var failures := 0
+var course: Node3D
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(ok: bool, label: String) -> void:
+    print(("PASS " if ok else "FAIL ") + label)
+    failures += int(not ok)
+
+func _run() -> void:
+    course = Terrain.new()
+    root.add_child(course)
+    await process_frame
+    height_and_surface_unchanged()
+    masks_are_continuous()
+    masks_follow_the_ground()
+    print("FAILURES ",failures)
+    quit(mini(failures,1))
+
+func height_and_surface_unchanged() -> void:
+    var points: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH)) if FileAccess.file_exists(PATH) else null
+    if not points is Array or points.is_empty():
+        check(false,"reference %s is missing or unreadable (see tests/gfx_ground_fixture.gd)" % PATH)
+        return
+    var ground := RefCounted.new()
+    ground.set_meta("expedition_terrain_surface",true)
+    var wrong := {"height":[],"surface":[],"water":[],"colour":[]}
+    for point: Dictionary in points:
+        var x: float = point.x
+        var z: float = point.z
+        var y := Terrain.sample(x,z)
+        var at := "%s (%.2f, %.2f)" % [point.zone,x,z]
+        if absf(y-float(point.height))>0.001: wrong.height.append(at)
+        # The reference height, so that a moved ground does not also change the answers below.
+        var contact := Vector3(x,point.height,z)
+        if course.tire_surface(contact,ground,"base")!=point.surface: wrong.surface.append(at)
+        var water: float = course.water_y_at_contact(contact)
+        var was: Variant = point.water
+        if is_finite(water)!=(was!=null) or (was!=null and absf(water-float(was))>0.001): wrong.water.append(at)
+        var colour: Color = Terrain._ground_color(x,z)
+        for i in 3:
+            if absf(colour[i]-float(point.color[i]))>0.000001:
+                wrong.colour.append(at)
+                break
+    for kind: String in wrong:
+        check(wrong[kind].is_empty(),"height_and_surface_unchanged: %s at %d points %s" % [kind,points.size(),", ".join(wrong[kind].slice(0,4))])
+
+## Vertices at the same place in two ground meshes must carry the same masks.
+func masks_are_continuous() -> void:
+    var seen := {} # millimetres -> [masks, mesh]
+    var bare := 0
+    var meshes := 0
+    var shared := 0
+    var outside := 0
+    var step := 0.0
+    var where := Vector2.ZERO
+    for body: Node in course.get_children():
+        if not (body is StaticBody3D and body.has_meta("winter_ground")): continue
+        for part: MeshInstance3D in body.find_children("*","MeshInstance3D",false,false):
+            meshes += 1
+            var arrays := part.mesh.surface_get_arrays(0)
+            var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+            if arrays[Mesh.ARRAY_TEX_UV2]==null or arrays[Mesh.ARRAY_TEX_UV2].size()!=vertices.size():
+                bare += 1
+                continue
+            var masks: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+            for i in vertices.size():
+                var m := masks[i]
+                outside += int(m.x<0.0 or m.x>1.0 or m.y<0.0 or m.y>1.0)
+                var key := Vector2i(roundi(vertices[i].x*1000.0),roundi(vertices[i].z*1000.0))
+                if not seen.has(key):
+                    seen[key] = [m,meshes]
+                elif seen[key][1]!=meshes:
+                    shared += 1
+                    var apart := maxf(absf(m.x-seen[key][0].x),absf(m.y-seen[key][0].y))
+                    if apart>step:
+                        step = apart
+                        where = Vector2(vertices[i].x,vertices[i].z)
+    check(meshes>0 and bare==0,"masks_are_continuous: every ground mesh carries masks (%d of %d without)" % [bare,meshes])
+    check(shared>1000 and step<=0.001,"masks_are_continuous: %d shared vertices, largest difference %.5f at (%.2f, %.2f)" % [shared,step,where.x,where.y])
+    check(bare==0 and outside==0,"masks stay within 0..1 (%d vertices outside)" % outside)
+
+func masks(x: float,z: float) -> Vector2:
+    return course.call("_ground_masks",x,z)
+
+func masks_follow_the_ground() -> void:
+    if not course.has_method("_ground_masks"):
+        check(false,"the ground has no _ground_masks")
+        return
+    var rut := -344.0+sin((550.0-538.0)*0.115)*0.17
+    var wet := {"the mud pit":Vector2(228,-199),"a rut of the clay climb":Vector2(rut+0.79,550),
+        "a rut of the clay track":Vector2(Terrain.center_x(105.0)+0.79+0.09*sin(105.0*0.42),105),
+        "the mill ford":Vector2(-6.2,238.9),"the stone ford":Vector2(468,65)}
+    for place: String in wet:
+        var at: Vector2 = wet[place]
+        check(masks(at.x,at.y).x>0.75,"wet: %s %.2f" % [place,masks(at.x,at.y).x])
+    var dry := {"between the ruts":Vector2(rut,550),"beside the climb":Vector2(rut+2.6,550),"the start":Vector2(8,-23),
+        "the quarry floor":Vector2(-418,430),"the wash bay":Vector2(253,-196),"the meadow far from the mill ford":Vector2(140,240)}
+    for place: String in dry:
+        var at: Vector2 = dry[place]
+        check(masks(at.x,at.y).x<0.05,"dry: %s %.2f" % [place,masks(at.x,at.y).x])
+    check(masks(-418,430).y>0.99 and masks(-418,488).y>0.99,"rock: the quarry")
+    check(masks(-344+5.9,558).y>0.9,"rock: the stone shoulder of the climb")
+    check(masks(8,-23).y<0.01 and masks(228,-199).y<0.01,"no rock at the start or in the mud")
+    # No steps: 5 cm apart the masks differ little, across every source and its borders.
+    var lines := [[Vector2(-356,550),Vector2(-332,550)],[Vector2(-338,512),Vector2(-338,580)],[Vector2(200,-199),Vector2(262,-199)],
+        [Vector2(-6,225),Vector2(-6,253)],[Vector2(70,239),Vector2(110,247)],[Vector2(-10,105),Vector2(5,105)],[Vector2(-4,70),Vector2(-4,140)],
+        [Vector2(468,40),Vector2(468,90)],[Vector2(375,66),Vector2(560,66)],[Vector2(-418,300),Vector2(-418,560)]]
+    var step := 0.0
+    for line: Array in lines:
+        var count := ceili(line[0].distance_to(line[1])/0.05)
+        var last := masks(line[0].x,line[0].y)
+        for i in range(1,count+1):
+            var p: Vector2 = line[0].lerp(line[1],float(i)/count)
+            var m := masks(p.x,p.y)
+            step = maxf(step,maxf(absf(m.x-last.x),absf(m.y-last.y)))
+            last = m
+    check(step<0.25,"no steps in the masks: %.3f at most per 5 cm" % step)
+    # The mesh holds what the function says; the slope can only add rock.
+    var off := 0
+    var steep := 0
+    for body: Node in course.get_children():
+        if not (body is StaticBody3D and body.has_meta("winter_ground")): continue
+        for part: MeshInstance3D in body.find_children("*","MeshInstance3D",false,false):
+            var arrays := part.mesh.surface_get_arrays(0)
+            if arrays[Mesh.ARRAY_TEX_UV2]==null: continue
+            var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+            for i in range(0,vertices.size(),23):
+                var held: Vector2 = arrays[Mesh.ARRAY_TEX_UV2][i]
+                var place := masks(vertices[i].x,vertices[i].z)
+                var normal_y: float = arrays[Mesh.ARRAY_NORMAL][i].y
+                off += int(absf(held.x-place.x)>0.001 or held.y<place.y-0.001 or (normal_y>0.9 and held.y>place.y+0.001))
+                steep += int(normal_y<0.7 and held.y>0.99)
+    check(off==0,"the meshes hold these masks (%d sampled vertices differ)" % off)
+    check(steep>0,"steep ground is rock (%d sampled vertices)" % steep)
