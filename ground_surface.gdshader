@@ -1,6 +1,6 @@
 // The ground of a phone and of the browser: seen from above (XZ) only, three samples, no specular
 // and no normal map. Wetness reads by its tone alone. The summer skips the snow.
-// No anisotropy either: on a Galaxy M12 the filtering of the three samples is time the ground has not.
+// No anisotropy: a cheaper filter for weak phones.
 shader_type spatial;
 render_mode diffuse_burley, specular_disabled;
 #include "res://ground_surface.gdshaderinc"
