@@ -339,7 +339,7 @@ func _ready() -> void:
     winter = WinterWeather.new()
     winter.name = "WinterWeather"
     add_child(winter)
-    winter.setup(course,car,body_art,chase)
+    winter.setup(course,car,body_art,chase,ground_visuals)
     day_night = DayNight.new()
     day_night.name = "DayNight"
     add_child(day_night)
@@ -444,8 +444,10 @@ func _warm_shaders() -> void:
     # What shows up later: the snow, the spray of the ford and the tyre smoke.
     for effect: Node in [winter.snow,wet_fx.get_node("WaterDrops"),wet_fx.get_node("FoamRipples"),drift_smoke]:
         warmup.add_tree(effect)
-    # Not on any node yet: the winter ground, the tyre tracks and the mud on the van.
-    warmup.add(winter.snow_mat,winter.layers[0].mesh)
+    # Not on any node yet: the tyre tracks, the mud on the van and, without the new ground, the
+    # material that the winter lays over it. The new ground shows its snow with its own shader.
+    if GraphicsProfile.disabled("ground"):
+        warmup.add(winter.snow_mat,winter.layers[0].mesh)
     # The ground in its own format (COLOR and UV2), not only as the start view shows it.
     warmup.add(winter.layers[0].mesh.surface_get_material(0),winter.layers[0].mesh)
     for tracks in [grass_tracks,winter.tracks]:

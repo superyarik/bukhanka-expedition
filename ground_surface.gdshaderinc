@@ -1,6 +1,8 @@
 // What both ground shaders share: the colour of the vertex stays the base, the maps vary it around 1.
 // UV2.x is the wetness and UV2.y the rock of the ground mesh (expedition_terrain.gd).
 uniform sampler2D maps : repeat_enable, filter_linear_mipmap_anisotropic;
+// How much snow lies (winter_weather.gd through ground_visuals.gd).
+uniform float snow_cover : hint_range(0.0, 1.0) = 0.0;
 
 // Turned and divided by the size of its tile, so that the three grids never line up with each other
 // or with the road: 97 m of patches, 13 m of the main pattern, 1.7 m of grit.
@@ -12,6 +14,8 @@ const float WET_PALE = 0.68;  // the tone of soaked pale clay
 const float WET_DARK = 0.90;  // of mud whose colour is dark already: the place keeps its average
 const float DRY_ROUGH = 0.90;
 const float WET_ROUGH = 0.45;
+const float SNOW_ROUGH = 0.85;
+const float SNOW_RISE = 0.023; // metres of rendered powder, the wheel physics unchanged
 
 // Wet ground with ragged edges; dry ground stays dry.
 float ground_wet(float wetness, float damp) {
@@ -28,4 +32,15 @@ float ground_tone(vec3 tex, float rock, float near) {
     return 1.0 + (tex.r - 0.5) * mix(0.16, 0.26, rock)
         + (tex.g - 0.5) * mix(0.16, 0.22, rock)
         + (tex.b - 0.5) * mix(0.24, 0.30, rock) * near;
+}
+
+// Snow lies as in winter_ground.gdshader, but its two noises come from the maps already sampled:
+// drifts of about 3 and 24 m from damp and patches, powder from grit, both spread as that noise was.
+// Returns the colour of the snow and, in a, how much of the place it covers: less on slopes.
+vec4 ground_snow(float patches, float damp, float grit, float upward) {
+    float drifts = clamp(0.5 + (damp - 0.5) + (patches - 0.5) * 0.75, 0.0, 1.0);
+    float powder = clamp(0.5 + (grit - 0.5) * 1.25, 0.0, 1.0);
+    float threshold = 0.20 + 0.37 * drifts + 0.17 * powder + 0.16 * (1.0 - upward);
+    return vec4(mix(vec3(0.66, 0.74, 0.78), vec3(0.92, 0.96, 0.98), 0.31 + drifts * 0.52 + powder * 0.12),
+        smoothstep(threshold - 0.17, threshold + 0.17, snow_cover));
 }

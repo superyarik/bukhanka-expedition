@@ -1,7 +1,8 @@
 extends SceneTree
 ## The ground keeps its heights, tyre surfaces, water and colour (tests/fixtures/gfx_ground.json, taken
 ## once by tests/gfx_ground_fixture.gd), and its meshes carry the wetness and rock masks in UV2.
-## In the game only those meshes are dressed in the ground material of the profile.
+## In the game only those meshes are dressed in the ground material of the profile, and the winter
+## lays its snow in that material: no override, the same objects after the thaw.
 ## Run plain, with -- --mobile-quality and with -- --gfx-disable=ground.
 const Terrain = preload("res://expedition_terrain.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
@@ -164,13 +165,20 @@ func materials_per_profile() -> void:
     check(light.shader.resource_path=="res://ground_surface.gdshader" and full.shader.resource_path=="res://ground_surface_full.gdshader",
         "ground_detail chooses the shader")
     visuals.set_snow(0.4)
-    check(is_equal_approx(light.get_shader_parameter("snow_cover"),0.4) and is_equal_approx(full.get_shader_parameter("snow_cover"),0.4),
-        "set_snow reaches every material")
+    check(is_equal_approx(snow_of(light),0.4) and is_equal_approx(snow_of(full),0.4),"set_snow reaches every material")
+    var web := GraphicsProfile.resolve(&"balanced",false,true)
+    var plain: ShaderMaterial = visuals.material_for(web)
+    check(plain!=full and plain.shader==light.shader,"the material follows ground_detail, not only the profile id")
+    check(is_equal_approx(snow_of(plain),0.4),"a material made later has the snow that lies")
+    for material: ShaderMaterial in [light,full]:
+        check(material.shader.get_shader_uniform_list().any(func(uniform: Dictionary) -> bool: return uniform.name=="snow_cover"),
+            "%s reads snow_cover" % material.shader.resource_path.get_file())
+    visuals.set_snow(0.0)
     # A data map read as a colour would be bent by the sRGB curve, and without mipmaps it shimmers.
     for material: ShaderMaterial in [light,full]:
         for uniform: Dictionary in material.shader.get_shader_uniform_list():
-            var texture := material.get_shader_parameter(uniform.name) as Texture2D
             if uniform.type!=TYPE_OBJECT: continue
+            var texture := material.get_shader_parameter(uniform.name) as Texture2D
             var image: Image = texture.get_image() if texture!=null else null
             check(image!=null and image.is_compressed() and image.has_mipmaps(),"%s of %s is compressed and has mipmaps" % [uniform.name,material.shader.resource_path.get_file()])
     check(light.get_shader_parameter("maps").get_width()==512 and full.get_shader_parameter("maps").get_width()==1024,"512 on a phone, 1024 on a PC")
@@ -208,13 +216,57 @@ func only_ground_uses_it() -> void:
         for i in node.mesh.get_surface_count():
             strangers += int(node.get_active_material(i)==ground)
     check(strangers==0,"only_ground_uses_it: nothing else wears the ground material (%d)" % strangers)
-    # The winter still covers the ground with its own material and gives this one back.
-    game.winter.toggle()
-    for i in 10:
-        await physics_frame
-    check(meshes.all(func(part: MeshInstance3D) -> bool: return part.get_active_material(0)==game.winter.snow_mat),"winter covers the ground")
-    game.winter.toggle()
-    for i in 240:
-        await physics_frame
-    check(meshes.all(func(part: MeshInstance3D) -> bool: return part.material_override==null and part.get_active_material(0)==ground),
-        "after the thaw the ground wears the same material again")
+    winter_roundtrip(game,meshes)
+
+func snow_of(material: Material) -> float:
+    var amount: Variant = material.get_shader_parameter("snow_cover")
+    return -1.0 if amount==null else float(amount)
+
+## Summer, half, winter, another quality, summer, 20 times. The winter is advanced by hand in the
+## steps of its own rates: 10 s give half of the cover, 1 s of thaw takes it all.
+func winter_roundtrip(game: Node3D,meshes: Array[MeshInstance3D]) -> void:
+    var winter: Node3D = game.winter
+    var new_ground := not GraphicsProfile.disabled("ground")
+    var own := GraphicsProfile.resolve(&"mobile" if MobileQuality.wanted() else &"balanced",MobileQuality.wanted(),false)
+    var other := GraphicsProfile.resolve(&"balanced" if MobileQuality.wanted() else &"mobile",not MobileQuality.wanted(),false)
+    var start: Material = meshes[0].get_active_material(0)
+    var second: Material = null
+    var wrong := {}
+    var rounds := 20
+    var expect := func(ok: bool,what: String) -> void:
+        if not ok: wrong[what] = int(wrong.get(what,0))+1
+    ## Every ground mesh shows `material` itself and `amount` of snow: in it, or with --gfx-disable=ground
+    ## in the winter material laid over it.
+    var shows := func(material: Material,amount: float) -> bool:
+        if new_ground:
+            return is_equal_approx(snow_of(material),amount) and meshes.all(func(part: MeshInstance3D) -> bool:
+                return part.material_override==null and part.get_active_material(0)==material)
+        if amount==0.0:
+            return meshes.all(func(part: MeshInstance3D) -> bool: return part.material_override==null and part.get_active_material(0)==material)
+        return is_equal_approx(snow_of(winter.snow_mat),amount) and meshes.all(func(part: MeshInstance3D) -> bool:
+            return part.material_override==winter.snow_mat and part.mesh.surface_get_material(0)==material)
+    for i in rounds:
+        winter.toggle()
+        winter.advance(10.0,false)
+        expect.call(shows.call(start,0.5),"half of the snow")
+        winter.advance(10.0,false)
+        expect.call(shows.call(start,1.0),"the full winter")
+        var changed := start
+        if new_ground:
+            changed = game.ground_visuals.material_for(other)
+            game.course.dress_ground(changed)
+            if i==0: second = changed
+            expect.call(changed==second and changed!=start,"one material of the other quality")
+        # No step of the winter between the change and the look: the snow is there at once.
+        expect.call(shows.call(changed,1.0),"the change of quality in the winter")
+        winter.toggle()
+        winter.advance(1.0,false)
+        expect.call(winter.cover==0.0 and shows.call(changed,0.0),"the thaw")
+        if new_ground:
+            game.course.dress_ground(game.ground_visuals.material_for(own))
+        expect.call(game.ground_visuals.material_for(own)==start if new_ground else true,"the first material again")
+        expect.call(shows.call(start,0.0),"the summer")
+    check(wrong.is_empty(),"winter_roundtrip: %d rounds, wrong %s" % [rounds,wrong])
+    check(meshes.all(func(part: MeshInstance3D) -> bool: return part.material_override==null and part.mesh.surface_get_material(0)==start)
+        and (not new_ground or (snow_of(start)==0.0 and snow_of(second)==0.0)),
+        "winter_roundtrip: the same material objects, snow_cover 0 after the thaw")

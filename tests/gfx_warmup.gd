@@ -4,6 +4,7 @@ extends SceneTree
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const VanVariants = preload("res://van_variants.gd")
+const GraphicsProfile = preload("res://graphics_profile.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -36,7 +37,8 @@ func _run() -> void:
     check(warmup.done==MobileQuality.wanted(),"only a phone profile draws the warm-up: a PC start is not delayed")
     check(not paused and warmup.get_child_count()==0,"the warm-up is over: the tree runs, no samples or cover left")
     check(warmup.has(game.winter.snow.mesh.material),"snow flakes are registered")
-    check(warmup.has(game.winter.snow_mat),"winter ground is registered")
+    check(warmup.has(game.winter.snow_mat)==GraphicsProfile.disabled("ground"),
+        "the winter ground material is warmed up only without the new ground, which shows the snow itself")
     check(warmup.has(game.winter.tracks.mat) and warmup.has(game.grass_tracks.mat),"snow ruts and grass tracks are registered")
     for part: String in ["WaterDrops","FoamRipples"]:
         var spray: Mesh = game.wet_fx.get_node(part).multimesh.mesh

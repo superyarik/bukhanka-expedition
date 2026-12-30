@@ -1,6 +1,7 @@
 extends Node3D
 ## Cosmetic weather: no changes to terrain collision, traction or camera distances.
 const Tracks = preload("res://grass_tracks.gd")
+const GroundVisuals = preload("res://ground_visuals.gd")
 const GROUND = preload("res://winter_ground.gdshader")
 const STOCK_WIPERS = preload("res://art/bukhanka_stock_wipers.glb")
 const WIPER_SWEEP := 0.71
@@ -12,12 +13,14 @@ var tracks: Tracks
 var wiper_rigs: Array[Node3D] = []
 var wiper_rest: Array[Basis] = []
 var layers: Array[MeshInstance3D] = []
-var snow_mat: ShaderMaterial
+var snow_mat: ShaderMaterial # covers the ground that is not dressed (--gfx-disable=ground)
+var ground_visuals: GroundVisuals
 var phase := 0.0
 var sweep := 0.0
 var surface_active := false
 
-func setup(course: Node3D, car: Vehicle, body: Node3D, camera: Camera3D) -> void:
+func setup(course: Node3D, car: Vehicle, body: Node3D, camera: Camera3D, visuals: GroundVisuals) -> void:
+    ground_visuals = visuals
     snow_mat = ShaderMaterial.new()
     snow_mat.shader = GROUND
     for part in course.get_children():
@@ -116,7 +119,9 @@ func toggle() -> void:
     snow.emitting = enabled
     if enabled and not surface_active:
         for mesh in layers:
-            mesh.material_override = snow_mat
+            # A dressed mesh shows the snow in its own material: its override stays untouched.
+            if not ground_visuals.owns(mesh.mesh.surface_get_material(0)):
+                mesh.material_override = snow_mat
         surface_active = true
     tracks.cut_paths()
 
@@ -127,11 +132,13 @@ func advance(dt: float, airborne: bool) -> void:
     haze = move_toward(haze,1.0 if enabled else 0.0,dt*0.93)
     if surface_active:
         snow_mat.set_shader_parameter("snow_cover",cover)
+        ground_visuals.set_snow(cover)
         tracks.snow_cover = cover
         tracks.mat.albedo_color.a = smoothstep(0.12,0.37,cover)
         if not enabled and cover == 0.0:
             for mesh in layers:
-                mesh.material_override = null
+                if mesh.material_override == snow_mat:
+                    mesh.material_override = null
             surface_active = false
             tracks.clear_all()
     if enabled:

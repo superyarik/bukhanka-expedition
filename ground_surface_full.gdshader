@@ -10,9 +10,13 @@ uniform sampler2D relief : hint_normal, repeat_enable, filter_linear_mipmap_anis
 varying vec3 world;
 varying vec3 world_up;
 
+const float SNOW_SMOOTH = 0.75; // share of the relief that full snow takes away
+const float SNOW_SPECULAR = 0.28;
+
 void vertex() {
     world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     world_up = MODEL_NORMAL_MATRIX * NORMAL;
+    VERTEX.y += SNOW_RISE * snow_cover * clamp(world_up.y, 0.0, 1.0);
 }
 
 // The maps on one plane: patches, damp and grit, and in slope the tilt of the surface along the plane.
@@ -51,9 +55,12 @@ void fragment() {
         tilt = mix(tilt, vec3(0.0, along_x.y, along_x.x) * side.x + vec3(along_z, 0.0) * side.y, steep);
     }
     float wet = ground_wet(UV2.x, tex.g);
+    vec4 snow = snow_cover > 0.0 ? ground_snow(tex.r, tex.g, tex.b, clamp(up.y, 0.0, 1.0)) : vec4(0.0);
     // Water fills the hollows: wet ground is smoother, and it must not turn into a mirror.
-    NORMAL = normalize((VIEW_MATRIX * vec4(normalize(up + tilt * (1.0 - 0.6 * wet)), 0.0)).xyz);
-    SPECULAR = mix(0.5, 0.2, wet);
-    ALBEDO = COLOR.rgb * ground_tone(tex, UV2.y, near) * wet_tone(wet, COLOR.rgb);
-    ROUGHNESS = mix(DRY_ROUGH, WET_ROUGH, wet);
+    // Snow fills them too, and hides the water and the stone under it.
+    float relief_left = (1.0 - 0.6 * wet) * (1.0 - SNOW_SMOOTH * snow.a);
+    NORMAL = normalize((VIEW_MATRIX * vec4(normalize(up + tilt * relief_left), 0.0)).xyz);
+    SPECULAR = mix(mix(0.5, 0.2, wet), SNOW_SPECULAR, snow.a);
+    ALBEDO = mix(COLOR.rgb * ground_tone(tex, UV2.y, near) * wet_tone(wet, COLOR.rgb), snow.rgb, snow.a);
+    ROUGHNESS = mix(mix(DRY_ROUGH, WET_ROUGH, wet), SNOW_ROUGH, snow.a);
 }
