@@ -6,7 +6,8 @@
 // UV2   x the wind, 0 at the root .. 1 at the tips, -1 in a far tree;
 //       y how well the place holds snow: the fraction / 0.99 here, the whole hundredths on the far tree.
 shader_type spatial;
-render_mode cull_back, diffuse_burley, specular_disabled;
+// No shadows: asking for the sun's at every fragment cost a weak phone 0.7 ms of a frame full of trees.
+render_mode cull_back, diffuse_burley, specular_disabled, shadows_disabled;
 #include "res://foliage.gdshaderinc"
 
 const float DRAW_IN = 8.0; // the last metres in which a near tree takes the outline of the far one
