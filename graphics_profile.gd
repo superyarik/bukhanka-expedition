@@ -24,6 +24,12 @@ const FOREST_FAR_PC_M := 150.0
 # squares for the other levels save little and cost calls.
 const FOREST_CELL_M := 48.0
 const FOREST_CELL_PC_M := 24.0
+# Grass and ferns (undergrowth.gd): the share of the plants, and metres from the camera to the last of them.
+const GRASS_RATIO := 0.25
+const GRASS_RATIO_BALANCED := 0.6
+const GRASS_TO_M := 25.0
+const GRASS_TO_BALANCED_M := 45.0
+const GRASS_TO_ULTRA_M := 60.0
 
 ## `--gfx-profile=mobile` on a PC is not the preview of a phone: the phone's settings come with --mobile-quality.
 static func resolve(requested: StringName, handheld: bool, web: bool) -> Dictionary:
@@ -33,7 +39,7 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     if id == &"mobile":
         # No baked van shade on a phone: on a hot Galaxy M12 it cost 0.8-2.35 ms (views C, E, G, G_hall).
         return {"id":id,"ssao":false,"glow":false,"van_shade":false,"ground_detail":false,
-            "shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}.merged(_forest(false))
+            "shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}.merged(_forest(false)).merged(_grass(id,web))
     # "glow" is the halo of the lamps (lamp_halos.gd), not the engine's glow, which stays off.
     # SSAO is off everywhere: on snow it drew a grey fringe round fence posts and rails, and on the van
     # the baked shade does the visible work. --gfx-disable=ao and the constants wait for another try.
@@ -42,7 +48,7 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     # Its two 1024 maps are not in the Android and web packages (exclude_filter of Android, Web, Web Offline).
     # A browser has the trees of a phone, for the same reasons.
     return {"id":id,"ssao":false,"glow":not web,"van_shade":true,"ground_detail":not web,
-        "shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}.merged(_forest(not web))
+        "shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}.merged(_forest(not web)).merged(_grass(id,web))
 
 ## "forest_detail" is the trees of cards near the camera. Their meshes and atlas are not in the Android and
 ## web packages either: without it only the two opaque levels are there, handed over at "lod_near_m".
@@ -51,6 +57,13 @@ static func _forest(detail: bool) -> Dictionary:
         return {"forest_detail":false,"forest_sector_m":FOREST_SECTOR_M,"forest_cell_m":FOREST_CELL_M,"lod_near_m":FOREST_NEAR_M}
     return {"forest_detail":true,"forest_sector_m":FOREST_SECTOR_M,"forest_cell_m":FOREST_CELL_PC_M,
         "lod_near_m":FOREST_NEAR_PC_M,"lod_mid_m":FOREST_MID_PC_M,"lod_far_m":FOREST_FAR_PC_M}
+
+static func _grass(id: StringName, web: bool) -> Dictionary:
+    if id == &"mobile" or web:
+        return {"grass_ratio":GRASS_RATIO,"grass_to_m":GRASS_TO_M}
+    if id == &"balanced":
+        return {"grass_ratio":GRASS_RATIO_BALANCED,"grass_to_m":GRASS_TO_BALANCED_M}
+    return {"grass_ratio":1.0,"grass_to_m":GRASS_TO_ULTRA_M}
 
 ## A group of new effects switched off by --gfx-disable=ao,glow. Read from the command line only.
 static func disabled(group: String) -> bool:

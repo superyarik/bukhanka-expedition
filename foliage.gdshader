@@ -1,5 +1,6 @@
 // The opaque trees, no texture, everything at the vertices: near and far, all that a phone or a browser
 // ever draws. On a PC the same two follow the trees of cards (foliage_cards.gdshader) from 80 and 150 m.
+// The undergrowth has it too: its outline is a point in the ground, and its wind goes beyond 1.
 // The vertices come from art/tools/build_forest.py:
 // COLOR rgb the tone (0.5 is the tint of the tree), a 0 for bark, else the tone of the far tree at this place;
 // UV    the way to the outline of the far tree: x times the distance from the trunk, y up;

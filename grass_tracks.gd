@@ -6,6 +6,7 @@ const TIRE_SPACING := 0.49
 var segment_count := 0
 var vehicle: Vehicle
 var course: Node3D
+var undergrowth: Node3D # the plants under a track lie flat
 var heads: Dictionary = {}
 var baked: Array[MeshInstance3D] = []
 var working: MeshInstance3D
@@ -33,11 +34,13 @@ func clear_all() -> void:
     normals.clear()
     colors.clear()
     indices.clear()
-
+    if undergrowth != null and not snow_mode: # the thaw ends the ruts, but the tracks in the grass stay
+        undergrowth.stand_up()
 
 func setup(car: Vehicle, ground: Node3D) -> void:
     vehicle = car
     course = ground
+    undergrowth = ground.get_node_or_null("Undergrowth")
     mat = StandardMaterial3D.new()
     mat.vertex_color_use_as_albedo = true
     mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -111,6 +114,8 @@ func _store(a: Dictionary,b: Dictionary) -> void:
         indices.append_array(PackedInt32Array([k,k+4,k+1,k+1,k+4,k+5]))
     segment_count += 1
     pending = true
+    if undergrowth != null:
+        undergrowth.press(b["p"])
     if vertices.size() >= STEPS_PER_CHUNK*8:
         _flush()
         baked.append(working)

@@ -17,6 +17,7 @@ const StartRampLayout = preload("res://start_ramp_layout.gd")
 const StartRamp = preload("res://start_ramp.gd")
 const Forest = preload("res://forest_visuals.gd")
 const OldTrees = preload("res://forest_old.gd")
+const Undergrowth = preload("res://undergrowth.gd")
 ## Continuous driving course. Coordinates are local to an origin-aligned course.
 ## Ground includes matching visual and wheel-ray geometry; water is a visual ford.
 const STAGES := [
@@ -62,6 +63,7 @@ var scatter_spots := PackedVector2Array()
 ## Of graphics_profile.gd; lab.gd sets it before the course enters the tree. Empty: the trees of a phone.
 var profile: Dictionary = {}
 var _forest: Forest
+var _undergrowth: Undergrowth # none with --gfx-disable=forest
 var _ground_mat: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
 
@@ -268,6 +270,10 @@ func dress_ground(material: Material) -> void:
 
 func _ready() -> void:
     _rng.seed=452281
+    if not Forest.GraphicsProfile.disabled("forest"):
+        _undergrowth = Undergrowth.new()
+        _undergrowth.name = "Undergrowth"
+        _undergrowth.apply_profile(profile)
     _ground_mat=StandardMaterial3D.new()
     _ground_mat.vertex_color_use_as_albedo=true
     _ground_mat.roughness=0.94
@@ -324,6 +330,9 @@ func _ready() -> void:
     temple.build(self)
     _flush()
     _forest.commit_sectors()
+    if _undergrowth != null:
+        add_child(_undergrowth)
+        _undergrowth.plant(self,_forest.trees)
 
 
 func _ground_strip(lo: int,hi: int,offsets: PackedFloat32Array,group: String) -> void:
@@ -356,6 +365,8 @@ func _ground_strip(lo: int,hi: int,offsets: PackedFloat32Array,group: String) ->
     arrays[Mesh.ARRAY_COLOR] = colors
     arrays[Mesh.ARRAY_TEX_UV2] = masks
     arrays[Mesh.ARRAY_INDEX] = idx
+    if group == "Grass" and _undergrowth != null:
+        _undergrowth.add_ground(cols,vertices,colors)
     var mesh := ArrayMesh.new()
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
     mesh.surface_set_material(0,_ground_mat)
@@ -771,7 +782,7 @@ func _grid_blocks(lo: int,hi: int,rows: PackedFloat32Array,north := false,east_h
                     for col_i: int in range(count-1):
                         var j: int=a+col_i
                         tri.append_array(PackedInt32Array([j,j+1,j+count,j+1,j+count+1,j+count]))
-            _outer_body(grid,tri)
+            _outer_body(grid,tri,count)
 
 func _stitch(rows: PackedFloat32Array,side: int) -> void:
     var c: int=OUTSIDE_COLS-1 if side<0 else ALL_COLS-OUTSIDE_COLS+1
@@ -797,7 +808,8 @@ func _stitch(rows: PackedFloat32Array,side: int) -> void:
             else: tri.append_array(PackedInt32Array([j,j+1,j+12]))
         _outer_body(grid,tri)
 
-func _outer_body(vertices: PackedVector3Array,tri: PackedInt32Array) -> void:
+## `width`: vertices in a row, if they are a grid. The seams to the course are none, and no plants stand there.
+func _outer_body(vertices: PackedVector3Array,tri: PackedInt32Array,width := 0) -> void:
     var normals := PackedVector3Array()
     var colors := PackedColorArray()
     var masks := PackedVector2Array()
@@ -807,6 +819,8 @@ func _outer_body(vertices: PackedVector3Array,tri: PackedInt32Array) -> void:
         normals.append(normal)
         masks.append(_ground_masks(p.x,p.z,normal.y))
         colors.append(_ground_color(p.x,p.z))
+    if width>0 and _undergrowth != null:
+        _undergrowth.add_ground(width,vertices,colors)
     var arrays: Array=[]
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX]=vertices
