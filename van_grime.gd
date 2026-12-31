@@ -1,7 +1,7 @@
 extends Node
 const COATING = preload("res://van_grime.gdshader")
 const Paint := ["olive","olive trim","roof olive","mud flap","bumper"]
-const Tires := ["rubber","rim","steel dark","rubber side","tread"]
+const Tires := ["rubber","rim"]
 var van: Vehicle
 var level := 0.0
 var coat := ShaderMaterial.new()
@@ -39,7 +39,7 @@ func follow(body: Node3D) -> void:
     sync()
 
 func add_gear(root: Node3D) -> void:
-    _install_tree(root,["fleet_gear","rubber","rim","steel dark","rubber side","tread"])
+    _install_tree(root,["fleet_gear","rubber","rim","steel dark"])
     sync()
 
 func add_eight_by_eight(root: Node3D) -> void:

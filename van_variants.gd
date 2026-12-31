@@ -1,7 +1,7 @@
 extends RefCounted
 ## Variant styling is per instance: the normal vehicle, garage display cars and
 ## their independent door/wheel surfaces never share a mutable paint override.
-const STOCK_WHEEL = preload("res://art/bukhanka_wheel.glb")
+const STOCK_WHEEL = preload("res://art/van_wheel.glb")
 const PAINT := ["olive", "olive trim", "roof olive"]
 const TINT := [Color.WHITE, Color("#b6bbc3"), Color("#ef641d"), Color("#9fc4ac")]
 const RIMS := [Color.WHITE, Color("#33373a"), Color("#282a2b"), Color("#e8e9df")]

@@ -23,6 +23,6 @@ func _initialize() -> void:
     var art: Node = scene.instantiate()
     scan(art)
     art.free()
-    var wheel_ok: bool = load("res://art/bukhanka_wheel.glb") is PackedScene
+    var wheel_ok: bool = load("res://art/van_wheel.glb") is PackedScene
     print("FRONT asset surfaces=",count," transparent_windshield=",glass," rotating_wheel_scene=",wheel_ok)
     quit(0 if count >= 20 and glass and wheel_ok else 1)

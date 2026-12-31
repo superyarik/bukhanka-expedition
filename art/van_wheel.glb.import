@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bx5wmiptpxpap"
-path="res://.godot/imported/bukhanka_wheel.glb-72555b8cd52d5ffb042967dda8c77f8f.scn"
+uid="uid://1001eu8y3af4"
+path="res://.godot/imported/van_wheel.glb-771e57fa4ffeab84d3d602297d81b80b.scn"
 
 [deps]
 
-source_file="res://art/bukhanka_wheel.glb"
-dest_files=["res://.godot/imported/bukhanka_wheel.glb-72555b8cd52d5ffb042967dda8c77f8f.scn"]
+source_file="res://art/van_wheel.glb"
+dest_files=["res://.godot/imported/van_wheel.glb-771e57fa4ffeab84d3d602297d81b80b.scn"]
 
 [params]
 
