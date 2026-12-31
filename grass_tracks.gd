@@ -121,6 +121,7 @@ func _store(a: Dictionary,b: Dictionary) -> void:
         baked.append(working)
         working = null
         if baked.size() >= CHUNK_LIMIT:
+            # The plants under it stay flat.
             var old: MeshInstance3D = baked.pop_front()
             old.queue_free()
             segment_count -= STEPS_PER_CHUNK

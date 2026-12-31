@@ -36,7 +36,9 @@ vec3 blown(vec3 at, float weight, float phase, mat3 turn, highp float away, high
     float beat = time * 1.1 + phase * 2.5;
     float lean = (0.6 + sin(beat) + 0.35 * sin(beat * 2.3 + phase * TAU_)) * at.y * at.y * SWAY;
     float shake = sin(time * 4.3 + phase * TAU_ + (at.x + at.z) * 14.0 + at.y * 9.0) * weight * FLUTTER;
-    vec3 wind = WIND * turn / length(turn[1]); // into the space of the tree
+    // Into the space of the tree. A tree is as wide as high; a plant that a wheel has pressed flat keeps
+    // its width, turn[0], and moves as little as it is high, turn[1].
+    vec3 wind = WIND * turn * length(turn[1]) / dot(turn[0], turn[0]);
     return at + (wind * (lean + shake) + vec3(0.0, shake * 0.6, 0.0)) * calm;
 }
 

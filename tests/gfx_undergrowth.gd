@@ -262,14 +262,14 @@ func batches_and_meshes(id: StringName) -> void:
     var most := {"tuft":40,"fern":60} if want.forest_detail else {"tuft":14,"fern":24}
     check(triangles.keys().size() == 2 and triangles.tuft <= most.tuft and triangles.fern <= most.fern,"%s: triangles %s, at most %s" % [id,triangles,most])
     var strange := 0
-    var reds: Array[float] = []
+    var off: Array[float] = [] # red, green and blue together
     for spot: Dictionary in undergrowth.spots():
         strange += int(spot.height < 0.199 or spot.height > (0.601 if spot.kind == &"fern" else 0.451))
         var ground: Color = Terrain._ground_color(spot.foot.x,spot.foot.z)
-        reds.append(absf(spot.tint.r-ground.r)+absf(spot.tint.g-ground.g)+absf(spot.tint.b-ground.b))
-    reds.sort()
+        off.append(absf(spot.tint.r-ground.r)+absf(spot.tint.g-ground.g)+absf(spot.tint.b-ground.b))
+    off.sort()
     check(strange == 0,"%s: tufts are 0.2 to 0.45 m high, ferns up to 0.6 m" % id)
-    check(reds[reds.size()/2] < 0.35,"%s: a plant has about the colour of the ground there: %.2f off in the middle case" % [id,reds[reds.size()/2]])
+    check(off[off.size()/2] < 0.13,"%s: a plant has about the colour of the ground there: %.2f off in the middle case" % [id,off[off.size()/2]])
     course.free()
 
 ## Every package has the plants, and they bring no picture and no shader.
@@ -310,6 +310,17 @@ func snow_covers_it(game: Node3D) -> void:
 func flat_ones(undergrowth: Node) -> Array:
     return undergrowth.spots().filter(func(spot: Dictionary) -> bool: return spot.height < 0.15 and spot.up.y > 0.99)
 
+## Width by height of every instance where the two are not the same.
+func widths(parent: Node) -> Array:
+    var found: Array = []
+    for node: MultiMeshInstance3D in parent.find_children("*","MultiMeshInstance3D",true,false):
+        var d := node.multimesh.buffer
+        for i in range(0,d.size(),STRIDE):
+            var of_height := Vector3(d[i],d[i+4],d[i+8]).length()/Vector3(d[i+1],d[i+5],d[i+9]).length()
+            if absf(of_height-1.0) > 0.001:
+                found.append(of_height)
+    return found
+
 func wheels_press_it(game: Node3D) -> void:
     var undergrowth: Node = game.course.get_node("Undergrowth")
     undergrowth.apply_profile(profile(&"ultra"))
@@ -325,17 +336,30 @@ func wheels_press_it(game: Node3D) -> void:
     var pressed := flat_ones(undergrowth)
     var near := func(spot: Dictionary) -> float: return lane.slice(1).map(func(at: Vector3) -> float: return flat(at).distance_to(flat(spot.foot))).min()
     var hit: Array = undergrowth.spots().filter(func(spot: Dictionary) -> bool: return near.call(spot) < 0.35)
+    var wide := widths(undergrowth)
+    check(widths(game.course.get_node("Forest")).is_empty() and wide.size() == pressed.size() and wide.all(func(of_height: float) -> bool: return absf(of_height-5.0) < 0.01),
+        "trees and standing plants are as wide as high, flat ones keep their width: the wind of foliage.gdshaderinc counts in it")
     check(hit.size() > 0 and pressed == hit,"every plant within 0.35 m of a track lies flat and still takes the light from above, and no other: %d" % pressed.size())
     tracks.clear_all()
     check(buffers(undergrowth) == before,"clear_all() of the tracks stands them up again as they were")
     var ruts: Node3D = game.winter.tracks
     ruts.clear_all()
     check(buffers(undergrowth) == before,"and there is nothing to do without a track")
+    undergrowth.set_snow(1.0)
     ruts._store(row.call(lane[3]),row.call(lane[4]))
-    check(flat_ones(undergrowth).size() > 0,"the ruts in the snow press it too")
+    undergrowth.set_snow(0.0)
+    check(flat_ones(undergrowth).size() > 0,"the ruts in the snow press it too, under full snow as well")
     ruts.clear_all()
     check(flat_ones(undergrowth).size() > 0,"the thaw does not stand up what the wheels have pressed")
-    tracks.clear_all()
+    # Standing buffers put in by hand stay, if nothing is uploaded.
+    var nodes := batches(undergrowth)
+    for i in nodes.size():
+        nodes[i].multimesh.buffer = before[i]
+    tracks._store(row.call(lane[3]),row.call(lane[4]))
+    check(buffers(undergrowth) == before,"a second wheel in the same track uploads nothing")
+    undergrowth.apply_profile(profile(&"mobile"))
+    undergrowth.apply_profile(profile(&"ultra"))
+    check(buffers(undergrowth) == before,"pressed on ultra, phone, ultra: all plants stand as before the wheels came")
 
 func profiles_change(game: Node3D) -> void:
     var undergrowth: Node = game.course.get_node("Undergrowth")

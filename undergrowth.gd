@@ -126,16 +126,17 @@ func _press_in(key: Array, at: Vector3) -> void:
     if not _batches.has(key):
         return
     var data: PackedFloat32Array = _batches[key][1]
+    var upright: PackedFloat32Array = _upright.get(key,data)
     var hit := PackedInt32Array()
     for i in range(0,data.size(),STRIDE):
-        if Vector2(data[i+3]-at.x,data[i+11]-at.z).length_squared() < PRESSED*PRESSED:
+        if data[i+5] == upright[i+5] and Vector2(data[i+3]-at.x,data[i+11]-at.z).length_squared() < PRESSED*PRESSED:
             hit.append(i)
     if hit.is_empty():
         return
     if not _upright.has(key):
         _upright[key] = data.duplicate()
     for i in hit:
-        data[i+5] = _upright[key][i+5]*0.2 # straight down: leaning over they would turn their light side away
+        data[i+5] *= 0.2 # straight down: leaning over they would turn their light side away
     _batches[key][0].buffer = data
 
 func stand_up() -> void:
@@ -359,7 +360,7 @@ func _commit() -> void:
 ## The instance data of the plants that the profile keeps.
 func _thinned(bed: Array) -> PackedFloat32Array:
     if ratio >= 1.0:
-        return bed[0]
+        return bed[0].duplicate() # press() writes into it
     var data := PackedFloat32Array()
     var ranks: PackedFloat32Array = bed[1]
     for i in ranks.size():
