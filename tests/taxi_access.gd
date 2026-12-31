@@ -1,6 +1,6 @@
 extends SceneTree
 const Taxi = preload("res://shark_taxi.gd")
-const TREE_PARTS := 96 # trunks, cones and crowns within 34 m of a stop
+const TREE_PARTS := 50 # trunks and crowns of the 25 trees that stand within 34 m of a stop
 
 class CapturedTerrain extends "res://expedition_terrain.gd":
     var nearby: Array[Dictionary] = []
@@ -8,17 +8,17 @@ class CapturedTerrain extends "res://expedition_terrain.gd":
     func _flush() -> void:
         for batch: Array in _entries.values():
             for item: Array in batch[1]:
-                keep(batch[0],item[0])
+                keep(batch[0],item[0]*(_prop[batch[0]] as Mesh).get_aabb(),item[0].origin)
         var others := nearby.size()
-        for part: Array in _forest.all_parts():
-            keep(part[0],part[1])
+        for part: Array in _forest.outline_boxes():
+            keep(part[0],part[1],part[2])
         tree_parts = nearby.size()-others
         super._flush()
-    func keep(kind: String, xf: Transform3D) -> void:
-        var center := Vector2(xf.origin.x,xf.origin.z)
+    func keep(kind: String, bounds: AABB, at: Vector3) -> void:
+        var center := Vector2(at.x,at.z)
         for stop: Dictionary in Taxi.STOPS:
             if center.distance_squared_to(stop.park) < 34.0*34.0:
-                nearby.append({"bounds":xf*(_prop[kind] as Mesh).get_aabb(),"kind":kind,"at":center})
+                nearby.append({"bounds":bounds,"kind":kind,"at":center})
                 return
 
 var failures := 0

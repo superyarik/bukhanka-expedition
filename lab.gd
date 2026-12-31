@@ -453,6 +453,9 @@ func _warm_shaders() -> void:
     warmup.add(winter.layers[0].mesh.surface_get_material(0),winter.layers[0].mesh)
     for tracks in [grass_tracks,winter.tracks]:
         warmup.add(tracks.mat,tracks.probe_mesh())
+    # Every tree has one shader, near or far, by day; only a near one is drawn as close as a sample.
+    if not course.get_node("Forest").old_look:
+        warmup.add_tree(course.get_node("Forest").warm_up_node())
     warmup.add(grime.coat)
     # The cabin lamp reaches the van and the ground around it, where all of these are drawn.
     warmup.beside = find_child("CabinBounce",true,false)

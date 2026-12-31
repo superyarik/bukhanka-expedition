@@ -1,6 +1,8 @@
 // What both ground shaders share: the colour of the vertex stays the base, the maps vary it around 1.
 // UV2.x is the wetness and UV2.y the rock of the ground mesh (expedition_terrain.gd).
 // Each shader declares the sampler of the maps itself: their filters differ.
+#include "res://snow_tone.gdshaderinc"
+
 // How much snow lies (winter_weather.gd through ground_visuals.gd).
 uniform float snow_cover : hint_range(0.0, 1.0) = 0.0;
 
@@ -53,6 +55,6 @@ vec4 ground_snow(float patches, float damp, float grit, float upward) {
     float drifts = clamp(0.5 + (damp - 0.5) + (patches - 0.5) * 0.75, 0.0, 1.0);
     float powder = clamp(0.5 + (grit - 0.5) * 1.25, 0.0, 1.0);
     float threshold = 0.20 + 0.37 * drifts + 0.17 * powder + 0.16 * (1.0 - upward);
-    return vec4(mix(vec3(0.66, 0.74, 0.78), vec3(0.92, 0.96, 0.98), 0.31 + drifts * 0.52 + powder * 0.12),
+    return vec4(mix(SNOW_LOW, SNOW_HIGH, 0.31 + drifts * 0.52 + powder * 0.12),
         smoothstep(threshold - 0.17, threshold + 0.17, snow_cover));
 }

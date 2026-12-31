@@ -8,7 +8,7 @@ const ART := "res://bus_stop_art.gd"
 const SHARKS := "res://bus_sharks.gd"
 const NEAR := 34.0 # m around `park` where props are looked at
 const LANE_EDGE := 1.5 # m, half of the van's corridor
-const TREE_PARTS := 234 # trunks, cones and crowns within NEAR of a stop
+const TREE_PARTS := 124 # trunks and crowns of the 62 trees that stand within NEAR of a stop
 
 class CapturedTerrain extends "res://expedition_terrain.gd":
     var nearby: Array[Dictionary] = []
@@ -21,12 +21,12 @@ class CapturedTerrain extends "res://expedition_terrain.gd":
                 var xf: Transform3D = item[0]
                 keep(kind,xf*mesh.get_aabb())
         var others := nearby.size()
-        for part: Array in _forest.all_parts():
-            keep(part[0],part[1]*(_prop[part[0]] as Mesh).get_aabb())
+        for part: Array in _forest.outline_boxes():
+            keep(part[0],part[1],part[2])
         tree_parts = nearby.size()-others
         super._flush()
-    func keep(kind: String, bounds: AABB) -> void:
-        var at := Vector2(bounds.get_center().x,bounds.get_center().z)
+    func keep(kind: String, bounds: AABB, foot := bounds.get_center()) -> void:
+        var at := Vector2(foot.x,foot.z)
         for stop: Dictionary in Routes.STOPS.values():
             if at.distance_squared_to(stop.park)<NEAR*NEAR:
                 nearby.append({"bounds":bounds,"kind":kind,"at":at})

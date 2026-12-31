@@ -48,7 +48,8 @@ func add_tree(root: Node) -> void:
                 material = node.get_active_material(surface)
             if material==null:
                 material = mesh.surface_get_material(surface)
-            _register(material,mesh,instanced,node is CPUParticles3D,shadow)
+            var custom: bool = node is CPUParticles3D or (node is MultiMeshInstance3D and node.multimesh.use_custom_data)
+            _register(material,mesh,instanced,custom,shadow)
 
 ## A light that will join the sun later: its copy lights the second pass.
 func add_lamp(light: Light3D) -> void:

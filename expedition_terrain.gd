@@ -16,6 +16,7 @@ const CardboardTown = preload("res://cardboard_town.gd")
 const StartRampLayout = preload("res://start_ramp_layout.gd")
 const StartRamp = preload("res://start_ramp.gd")
 const Forest = preload("res://forest_visuals.gd")
+const OldTrees = preload("res://forest_old.gd")
 ## Continuous driving course. Coordinates are local to an origin-aligned course.
 ## Ground includes matching visual and wheel-ray geometry; water is a visual ford.
 const STAGES := [
@@ -396,13 +397,6 @@ func _water() -> void:
         _put("box",Vector3(x,-0.295,z),Vector3(_rng.randf_range(0.45,1.3),0.009,_rng.randf_range(0.024,0.064)),Color("#b7c9b9"),0.16)
 
 func _scenery() -> void:
-    var pine := CylinderMesh.new()
-    pine.height=1.0
-    pine.top_radius=0.035
-    pine.bottom_radius=0.50
-    pine.radial_segments=7
-    pine.rings=1
-    _prop["pine"]=pine
     var trunk := CylinderMesh.new()
     trunk.height=1.0
     trunk.top_radius=0.38
@@ -421,8 +415,10 @@ func _scenery() -> void:
     _prop["stone"]=stone
     _prop["box"]=BoxMesh.new()
     _prop["roof"]=_gable_mesh()
-    _forest.meshes=_prop
-    _forest.material=_ground_mat
+    if _forest.old_look:
+        _prop["pine"]=OldTrees.cone()
+        _forest.old_meshes=_prop
+        _forest.material=_ground_mat
     for i: int in range(462):
         var z: float = _rng.randf_range(-24.0,407.0)
         var sign_x: float = -1.0 if i%2==0 else 1.0
@@ -512,7 +508,7 @@ func _birch(p: Vector3,h: float, skip_placement := false) -> void:
     # The scatter lists the trunk and then both crowns: lost_temple and bus_stops read it.
     scatter_spots.append(Vector2(p.x,p.z))
     for i: int in range(2):
-        var crown: Vector3 = p+Forest.crown_offset(h,i)
+        var crown: Vector3 = p+OldTrees.crown_offset(h,i)
         scatter_spots.append(Vector2(crown.x,crown.z))
 
 func _post(x: float,z: float,h: float,w: float) -> void:
