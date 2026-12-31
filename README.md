@@ -10,8 +10,8 @@
 
 | Где играть | Что скачать | Как запустить |
 | --- | --- | --- |
-| macOS, Windows, Linux | [Автономный HTML](https://github.com/superyarik/bukhanka-expedition/releases/latest/download/Bukhanka-Expedition.html) · около 49 МБ | Открой файл в современном браузере |
-| Windows 10 и 11, x64 | [Игра для Windows](https://github.com/superyarik/bukhanka-expedition/releases/latest/download/Bukhanka-Expedition-Win64.exe) · около 131 МБ | Дважды щёлкни по EXE. Установщик и Godot не нужны |
+| macOS, Windows, Linux | [Автономный HTML](https://github.com/superyarik/bukhanka-expedition/releases/latest/download/Bukhanka-Expedition.html) · около 50 МБ | Открой файл в современном браузере |
+| Windows 10 и 11, x64 | [Игра для Windows](https://github.com/superyarik/bukhanka-expedition/releases/latest/download/Bukhanka-Expedition-Win64.exe) · около 134 МБ | Дважды щёлкни по EXE. Установщик и Godot не нужны |
 | Android, ARM64 | [APK из последнего релиза](https://github.com/superyarik/bukhanka-expedition/releases/latest) | Скачай файл с окончанием `-Android-arm64.apk` и установи |
 | Разработка и запускатели | [ZIP проекта](https://github.com/superyarik/bukhanka-expedition/releases/latest) | Выбери файл с окончанием `-Godot.zip` для Godot 4.8 |
 
