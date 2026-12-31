@@ -65,9 +65,15 @@ func run(camera: Camera3D) -> void:
     # A browser keeps no shader cache: the warm-up would be paid at every load of the page.
     if not OS.has_feature("web"):
         await _draw(camera)
+    let_go()
     running = false
     done = true
     finished.emit()
+
+## Drops the materials and meshes: after the run, or where there will be none. Otherwise what another
+## profile has replaced would stay in memory. `count` and `has` still answer.
+func let_go() -> void:
+    _samples.clear()
 
 func _draw(camera: Camera3D) -> void:
     var was_paused := get_tree().paused
@@ -171,9 +177,10 @@ func _register(material: Material, mesh: Mesh, instanced: bool, custom: bool, sh
 
 ## Materials with one shader compile once. A StandardMaterial3D builds its shader from its flags
 ## and enums; colours, numbers and textures are only the values that the shader reads.
+## A shader goes by its id: the keys stay, and must not keep it in memory.
 static func _shader_of(material: Material) -> Variant:
     if material is ShaderMaterial:
-        return material.shader
+        return material.shader.get_instance_id() if material.shader!=null else 0
     var flags: Array = [material.get_class()]
     for property in material.get_property_list():
         if property.usage&PROPERTY_USAGE_STORAGE and property.type in [TYPE_BOOL,TYPE_INT] and property.name!="render_priority":

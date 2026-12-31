@@ -5,8 +5,9 @@ Usage: blender --background --factory-startup --python build_forest_pc.py -- [ou
 
 trees_pc.glb holds four meshes, one surface each: fir_full, fir_sparse, birch_full, birch_sparse.
 A tree is 1 high, Y up, the foot of the trunk in the origin. The sparse tree has some of the cards of the
-full one, larger and flat. Every vertex of the full tree knows its way there: the shader thins the
-tree out along it before the hand-over, so that the change does not show. foliage_cards.gdshader reads:
+full one, larger and flat. Every vertex of a card of the full tree knows its way there, onto its card or
+into its root: the shader thins the tree out along it before the hand-over, so that the change does not
+show. Only the bark has none. foliage_cards.gdshader reads:
 COLOR rgb the tone (0.5 is the tint of the tree), a 0 for bark, which takes no tint, else the light on
       the lower side of a card;
 UV    the place in the atlas;
@@ -42,9 +43,9 @@ class Cards(plain.Mesh):
                                          np.clip((wind, snow), 0.0, 1.0), way, [number]]))
         return len(self.rows) - 1
 
-    def bark(self, rings, sides, tone, column, scale, wind=(0.0, 0.0), number=0.0, tip=False, from_=0.0):
+    def bark(self, rings, sides, tone, column, scale, wind=(0.0, 0.0), number=0.0, tip=False, from_=0.0, lit=0.0):
         """A trunk or a limb through `rings` of (centre, radius); `scale` heights of a tree fill the picture,
-        which starts `from_` above the foot of its trunk."""
+        which starts `from_` above the foot of its trunk; `lit` as in Mesh.tube of the opaque trees."""
         rows = []
         walked = from_
         for k, (centre, radius) in enumerate(rings):
@@ -59,7 +60,7 @@ class Cards(plain.Mesh):
             for i in range(sides + 1):
                 out = side * np.cos(i * TAU / sides) + other * np.sin(i * TAU / sides)
                 uv = ((column + 128.0 * i / sides) / ATLAS, np.clip(1.0 - walked / scale, 0.0, 1.0))
-                row.append(self.vertex(centre + out * radius, out + UP * 0.25, shade, 0.0, uv, wind[0] + (wind[1] - wind[0]) * along, 0.0, number=number))
+                row.append(self.vertex(centre + out * radius, out + UP * lit, shade, 0.0, uv, wind[0] + (wind[1] - wind[0]) * along, 0.0, number=number))
             rows.append(row)
         for k, (low, high) in enumerate(zip(rows, rows[1:])):
             axis = unit(rings[k + 1][0] - rings[k][0])
@@ -70,16 +71,18 @@ class Cards(plain.Mesh):
 
     def card(self, cell, bends, place, aim, look, below, number, up, tip=1.0):
         """A branch folded along its stem: `bends` rows from the root to the tip, three points across.
-        place(u, v) is where a point is, aim(u, v) where it goes in the sparse tree; u 0..1 from the root,
-        v -1..1 across. look(at, u, v) gives its normal, tone, wind and snow; `up` the way its upper side looks;
+        place(u, v) is where a point is, aim(u, v) where an end of the card goes in the sparse tree, and the
+        points between the ends go on straight lines between them; u 0..1 from the root, v -1..1 across.
+        look(at, u, v) gives its normal, tone, wind and snow; `up` the way its upper side looks;
         `tip` is the share of the picture's width that is left at the tip, where there is nothing in its corners."""
         rows = [0.0, 1.0] if not self.full else np.linspace(0.0, 1.0, bends + 1)
         grid = []
+        ends = [[aim(u, v) for v in (-half, 0.0, half)] for u, half in ((0.0, 1.0), (1.0, tip))]
         for u in rows:
             row = []
             half = 1.0 + (tip - 1.0) * u
-            for v in (-half, 0.0, half):
-                target = aim(u, v)
+            for i, v in enumerate((-half, 0.0, half)):
+                target = ends[0][i] + (ends[1][i] - ends[0][i]) * u
                 at = place(u, v) if self.full else target
                 normal, tone, wind, snow = look(at, u, v)
                 uv = ((cell[0] + 3.0 + (WIDE - 6.0) * u) / ATLAS, (cell[1] + HIGH * 0.5 + (HIGH * 0.5 - 4.0) * v) / ATLAS)
@@ -112,7 +115,7 @@ def fir_card(mesh, kept, cell, angle, root, reach, drop, width, lift, number, fo
 
     def look(p, u, v):
         tone = (0.21 + 0.57 * u ** 0.8 + 0.05 * abs(v)) * (0.92 + 0.22 * lift) * shade
-        return out * (0.45 + 0.35 * u) + side * v * 0.35 + UP * 0.62, tone, 0.10 + 0.85 * u, 0.42 + 0.50 * u
+        return out * (0.45 + 0.35 * u) + side * v * 0.35 + UP * 0.62, tone, 0.10 + 0.85 * u, 0.40 + 0.60 * u
 
     if kept or mesh.full:
         mesh.card((FIR_CELLS, cell * HIGH), 3 if reach > 0.09 else 2, place, aim, look, NEEDLES_BELOW, number, lambda _: UP + out * 0.4, 0.5)
@@ -124,12 +127,12 @@ def fir(full):
     numbers = iter(rng.permutation(400) / 401.0 + 1.0 / 401.0)
 
     def shade(p):  # dark in the crown
-        return FIR_BARK * (1.05 - 0.6 * np.clip((p[1] - 0.20) / 0.2, 0.0, 1.0))
+        return FIR_BARK * (1.0 - 0.55 * np.clip((p[1] - 0.20) / 0.2, 0.0, 1.0))
 
     if full:
         rings = [(FOOT, 0.050), (0.02, 0.038), (0.10, 0.033), (0.28, 0.029), (0.60, 0.018), (0.94, 0.003)]
     else:
-        rings = [(FOOT, 0.040), (0.34, 0.027), (0.94, 0.003)]
+        rings = [(FOOT, 0.040), (0.21, 0.030), (0.94, 0.003)]
     mesh.bark([(UP * y, r) for y, r in rings], 8 if full else 5, shade, FIR_COLUMN, 1.8)
     boughs = list(plain.fir_boughs())
     for k, (angle, root, reach, drop, room, lift) in enumerate(boughs):
@@ -168,7 +171,7 @@ SPRAYS = TUFTS + [((-0.060, 0.800, -0.060), 0.085, 0.085), ((-0.010, 0.960, 0.08
 LIMBS = [0.40, 0.49, 0.45, 0.60, 0.56, 0.64, 0.74, 0.70, 0.82, 0.92, 0.67, 0.79]
 
 
-def birch_card(mesh, kept, cell, rng, root, turn, lift, reach, roll, centre, number, warm, tone):
+def birch_card(mesh, kept, cell, root, turn, lift, reach, roll, centre, number, warm, tone):
     """A spray that starts out from its limb and then hangs."""
     out, larger = around(turn), 1.10
     first = unit(out * np.cos(lift) + UP * np.sin(lift))
@@ -213,7 +216,7 @@ def birch(full):
     if full:
         bends = [(0.0, 0.0, FOOT, 0.046), (0.001, -0.001, 0.02, 0.036), (0.006, -0.004, 0.13, 0.031)] + bends[1:2] + [(0.004, 0.003, 0.46, 0.0225)] + bends[2:]
     trunk = [(np.array([x, y, z]), r) for x, z, y, r in bends]
-    mesh.bark(trunk, 8 if full else 5, BIRCH_BARK, BIRCH_COLUMN, 1.25, wind=(0.0, 0.0))
+    mesh.bark(trunk, 8 if full else 5, BIRCH_BARK, BIRCH_COLUMN, 1.25, lit=0.9)
     for k, (centre, reach, tall) in enumerate(SPRAYS):
         centre = np.array(centre)
         number = (k + 1.0) / (len(SPRAYS) + 1.0)
@@ -230,7 +233,7 @@ def birch(full):
             angle = turn + (i + rng.uniform(-0.3, 0.3)) * TAU / 6
             warm = rng.uniform(-1.0, 1.0)
             tint = np.array([1.0 + 0.05 * warm, 1.0 - 0.05 * warm, 1.0 - 0.14 * warm])
-            birch_card(mesh, kept, int(rng.integers(4)), rng, start, angle, rng.uniform(-0.85, 0.55), reach * rng.uniform(1.50, 1.95), rng.uniform(-1.1, 1.1),
+            birch_card(mesh, kept, int(rng.integers(4)), start, angle, rng.uniform(-0.85, 0.55), reach * rng.uniform(1.50, 1.95), rng.uniform(-1.1, 1.1),
                        centre, number, tint, rng.uniform(0.44, 0.58))
     return mesh
 

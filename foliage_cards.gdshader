@@ -21,10 +21,11 @@ const float LONGER = 0.06;  // of the reach of a bough
 const float LOWER = 0.12;   // of the reach too: how much higher or lower it ends
 const float BEND = 0.012;   // how far the whole trunk is off a straight line
 
-// Towards the opaque trees the leaves close up: at that size there are no gaps between them any more.
-const float THICKER = 0.5;       // so much more alpha
-const float THICKER_FROM = 30.0; // metres: from here on more and more
-const float THICKER_TO = 80.0;
+// Between these the tree goes over to the look of the opaque one that comes next: no picture, no light
+// through the leaves, and the leaves close up, as there are no gaps between them any more at that size.
+const float PLAIN_FROM = 30.0; // metres
+const float PLAIN_TO = 80.0;
+const float THICKER = 0.5; // so much more alpha
 // The light and dark of single leaves would glitter there while the camera moves: so much of it goes, and
 // the mean of the picture, 0.5, stays.
 const float CALM = 0.6;
@@ -36,7 +37,7 @@ const float SHINE = 0.18;
 
 varying float v_below; // the light on the lower side of a card, 0 for bark
 varying float v_hold;  // how well the place holds snow
-varying float v_thick; // times the alpha
+varying float v_plain; // 1 where the tree looks like the opaque one
 varying float v_calm;  // how much of the light and dark of the picture is gone
 
 vec3 own_shape(vec3 at, float bough, float phase) {
@@ -65,8 +66,8 @@ void vertex() {
     }
     v_below = COLOR.a;
     v_hold = UV2.y;
-    v_thick = 1.0 + THICKER * smoothstep(THICKER_FROM, THICKER_TO, away);
-    v_calm = CALM * smoothstep(CALM_FROM, CALM_TO, away);
+    v_plain = smoothstep(PLAIN_FROM, PLAIN_TO, away);
+    v_calm = max(CALM * smoothstep(CALM_FROM, CALM_TO, away), v_plain);
     COLOR.rgb = COLOR.a < 0.01 ? COLOR.rgb : COLOR.rgb * INSTANCE_CUSTOM.rgb * 2.0;
 }
 
@@ -75,15 +76,18 @@ void fragment() {
     vec3 tone = COLOR.rgb * mix(picture.rgb * 2.0, vec3(1.0), v_calm);
     float hold = v_hold;
     if (!FRONT_FACING) {
+        if (v_below < 0.01) {
+            discard; // a trunk stops no camera: from inside there is nothing to see of it, as on a phone
+        }
         // The light falls on a crown, not on single cards: a card seen from behind keeps its normal.
         NORMAL = -NORMAL;
         tone *= v_below;
         hold *= 0.3;
     }
     // Between the needles, where the picture is dark, the snow does not lie.
-    ALBEDO = snowed(tone, hold * smoothstep(0.15, 0.55, picture.g));
-    BACKLIGHT = ALBEDO * SHINE * step(0.01, v_below);
+    ALBEDO = snowed(tone, hold * mix(smoothstep(0.15, 0.55, picture.g), 1.0, v_plain));
+    BACKLIGHT = ALBEDO * SHINE * step(0.01, v_below) * (1.0 - v_plain);
     ROUGHNESS = 0.94;
-    ALPHA = picture.a * v_thick;
+    ALPHA = picture.a * (1.0 + THICKER * v_plain);
     ALPHA_SCISSOR_THRESHOLD = 0.45;
 }

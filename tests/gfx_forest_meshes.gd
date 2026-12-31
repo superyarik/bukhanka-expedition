@@ -118,7 +118,7 @@ func trees_of_cards(models: Dictionary) -> void:
             strange += int(uv.x < 0.0 or uv.x > 1.0 or uv.y < 0.0 or uv.y > 1.0 or leaf != (uv.x > BARK_WIDTH/1024.0))
         check.call(strange == 0 and leaves > 100,"%s: leaves and bark each in their part of the atlas, wind 0 at the root" % name)
     check.call(formats.size() == 1 and formats.keys()[0]&Mesh.ARRAY_FORMAT_CUSTOM0,"one vertex format for both: one shader variant")
-    # Thinned out, the full tree is the sparse one: every leaf vertex of that is there, and no other.
+    # Thinned out, the full tree is the sparse one: every leaf vertex of that is there, and nothing else is left.
     for kind: String in old:
         var full: Array = (models[kind+"_full"] as ArrayMesh).surface_get_arrays(0)
         var sparse: Array = (models[kind+"_sparse"] as ArrayMesh).surface_get_arrays(0)
@@ -140,6 +140,48 @@ func trees_of_cards(models: Dictionary) -> void:
                         found = found or ends.has(at+Vector3(x,y,z))
             missed += int(not found)
         check.call(missed == 0,"%s: thinned out, the full tree has every card of the sparse one (%d of %d vertices missed)" % [kind,missed,cards])
+        var off := _off_the_cards(full,sparse)
+        check.call(off[0] == 0,"%s: and every triangle of its leaves lies on the same card there or has shrunk to nothing (%d of %d do not, up to %.4f off)" % [kind,off[0],off[1],off[2]])
+        # The trunk is the first thing to show a hand-over: a bright one looks up to the light as much on both sides.
+        var up := [_trunk_up(full),_trunk_up(sparse),_trunk_up((models[kind+"_near"] as ArrayMesh).surface_get_arrays(0))]
+        check.call(up.max()-up.min() < 0.05,"%s: the trunks of all levels take the light alike %s" % [kind,up])
+
+## [triangles of leaves that end neither on a card of their bough nor in nothing, all of them, the worst distance].
+func _off_the_cards(full: Array, sparse: Array) -> Array:
+    var cards := {} # number of the bough -> triangles
+    for i in range(0,sparse[Mesh.ARRAY_INDEX].size(),3):
+        var corners: Array = [0,1,2].map(func(k: int) -> int: return sparse[Mesh.ARRAY_INDEX][i+k])
+        if sparse[Mesh.ARRAY_COLOR][corners[0]].a == 0.0: continue
+        var number: float = sparse[Mesh.ARRAY_CUSTOM0][corners[0]*4+3]
+        if not cards.has(number): cards[number] = []
+        cards[number].append(corners.map(func(v: int) -> Vector3: return sparse[Mesh.ARRAY_VERTEX][v]))
+    var off := [0,0,0.0]
+    for i in range(0,full[Mesh.ARRAY_INDEX].size(),3):
+        var corners: Array = [0,1,2].map(func(k: int) -> int: return full[Mesh.ARRAY_INDEX][i+k])
+        if full[Mesh.ARRAY_COLOR][corners[0]].a == 0.0: continue
+        var way: PackedFloat32Array = full[Mesh.ARRAY_CUSTOM0]
+        var ends: Array = corners.map(func(v: int) -> Vector3: return full[Mesh.ARRAY_VERTEX][v]+Vector3(way[v*4],way[v*4+1],way[v*4+2]))
+        off[1] += 1
+        if (ends[1]-ends[0]).cross(ends[2]-ends[0]).length() < 1.0e-6: continue
+        var worst := 0.0
+        for end: Vector3 in ends:
+            var best := INF
+            for card: Array in cards.get(way[corners[0]*4+3],[]):
+                var share := Geometry3D.get_triangle_barycentric_coords(end,card[0],card[1],card[2])
+                if minf(share.x,minf(share.y,share.z)) > -0.02:
+                    best = minf(best,end.distance_to(share.x*card[0]+share.y*card[1]+share.z*card[2]))
+            worst = maxf(worst,best)
+        off[0] += int(worst > 0.001)
+        off[2] = maxf(off[2],worst)
+    return off
+
+## How far the normals of the lower trunk look up; the most of them, for those of the marks on the opaque birch do less.
+func _trunk_up(arrays: Array) -> float:
+    var up := 0.0
+    for i in arrays[Mesh.ARRAY_VERTEX].size():
+        if arrays[Mesh.ARRAY_COLOR][i].a == 0.0 and arrays[Mesh.ARRAY_VERTEX][i].y < 0.31:
+            up = maxf(up,arrays[Mesh.ARRAY_NORMAL][i].y)
+    return snappedf(up,0.01)
 
 ## Every tree fits in the box that forest_visuals.gd gives it: leaning, bent and blown by the wind.
 ## The amplitudes are read from the shaders.

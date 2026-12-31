@@ -468,6 +468,8 @@ func _warm_shaders() -> void:
         _camera(1.0)
         await warmup.run(chase)
         chase.global_transform = at
+    else:
+        warmup.let_go()
 
 func _setup_actions() -> void:
     var bindings := {

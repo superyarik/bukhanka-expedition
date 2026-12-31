@@ -36,6 +36,7 @@ func _run() -> void:
     check(warmup.count>=4,"the game warms its materials at the start: %d samples" % warmup.count)
     check(warmup.done==MobileQuality.wanted(),"only a phone profile draws the warm-up: a PC start is not delayed")
     check(not paused and warmup.get_child_count()==0,"the warm-up is over: the tree runs, no samples or cover left")
+    check(warmup._samples.is_empty(),"the warm-up holds no material and no mesh, whether it has run or never will")
     check(warmup.has(game.winter.snow.mesh.material),"snow flakes are registered")
     check(warmup.has(game.winter.snow_mat)==GraphicsProfile.disabled("ground"),
         "the winter ground material is warmed up only without the new ground, which shows the snow itself")
@@ -97,6 +98,17 @@ func _run() -> void:
     second.add(other)
     second.run(game.chase)
     check(finished[0]==1,"a second run does nothing")
+    var gone := [weakref(other),weakref(other.shader)]
+    var third := ShaderWarmup.new()
+    game.add_child(third)
+    third.add(other,BoxMesh.new())
+    check(third.has(other) and third.count==1,"a shader of its own is registered")
+    third.run(game.chase)
+    check(third.has(other) and third.count==1,"and still known after the run")
+    second.free()
+    other = null
+    check(gone.all(func(it: WeakRef) -> bool: return it.get_ref()==null),"after the run nothing of the warm-up keeps a material or its shader")
+    third.free()
 
     # As with a renderer, but the frames are the tree's: the warm-up pauses, then gives back what it found.
     for was_paused: bool in [false,true]:

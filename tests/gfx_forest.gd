@@ -373,25 +373,7 @@ func in_the_game() -> void:
     if old_look:
         game.queue_free()
         return
-    var shaders := {}
-    for level: Dictionary in forest.levels:
-        shaders[level.material.shader] = level.name # of the last level of this shader
-    # A sample is drawn metres from the camera: a tree of another distance would draw nothing there and compile nothing.
-    var samples: Array = game.warmup._samples.filter(func(s: Dictionary) -> bool: return s.material is ShaderMaterial and shaders.has(s.material.shader))
-    var sampled := {}
-    for sample: Dictionary in samples:
-        sampled[sample.material.shader] = true
-    check(shaders.size() == (2 if want.forest_detail else 1) and samples.size() == shaders.size() and sampled.size() == shaders.size(),
-        "every shader of the trees is warmed up by one sample: %d" % samples.size())
-    var strange := 0
-    for sample: Dictionary in samples:
-        var meshes: Array = []
-        for level: Dictionary in forest.levels:
-            if level.material.shader == sample.material.shader:
-                meshes.append_array([forest.models["fir_"+level.name],forest.models["birch_"+level.name]])
-        strange += int(not sample.instanced or not sample.custom or sample.shadow or not sample.mesh in meshes
-            or sample.material.get_shader_parameter("level_from") != 0.0 or sample.material.get_shader_parameter("level_to") <= 10.0)
-    check(strange == 0,"the samples are trees with their own data, drawn near the camera, each with a mesh of its shader")
+    the_warm_up_knows_the_trees(game.warmup,forest,2 if want.forest_detail else 1)
     check(cards_in_memory() == (KEPT if want.forest_detail else []) and forest.models.size() == (8 if want.forest_detail else 4),
         "the game loads the trees of a PC only on a PC %s" % [cards_in_memory()])
     game.winter.toggle()
@@ -402,7 +384,35 @@ func in_the_game() -> void:
     game.winter.advance(1.0,false)
     game.winter.advance(1.0,false)
     check(half.min() > 0.3 and half.max() < 0.5 and snow.call().max() == 0.0,"snow lies on every level with the cover of the winter (%.2f) and melts with it" % half[0])
+    # Here, unlike on a bare course, other parts of the game could still hold a tree of a PC.
+    forest.apply_profile(profile(&"balanced"))
+    check(cards_in_memory() == KEPT,"in the game: a PC profile has its trees")
+    var pc_only := {"material":weakref(forest.levels[0].material),"shader":weakref(forest.levels[0].material.shader),
+        "atlas":weakref(forest.levels[0].material.get_shader_parameter("atlas")),"fir":weakref(forest.models.fir_full),"birch":weakref(forest.models.birch_full)}
+    forest.apply_profile(profile(&"mobile"))
+    var left := pc_only.keys().filter(func(what: String) -> bool: return pc_only[what].get_ref() != null)
+    check(left.is_empty() and cards_in_memory().is_empty(),"in the game: a phone profile after it leaves nothing of them %s %s" % [left,cards_in_memory()])
     game.queue_free()
+
+## The warm-up lets go of its samples, so the game is asked for its keys, and the forest for new samples.
+func the_warm_up_knows_the_trees(warmup: Node, forest: Node, count: int) -> void:
+    var shaders := {}
+    for level: Dictionary in forest.levels:
+        if not shaders.has(level.material.shader): shaders[level.material.shader] = []
+        shaders[level.material.shader].append_array([forest.models["fir_"+level.name],forest.models["birch_"+level.name]])
+    var keys := {}
+    for shader: Shader in shaders: # instanced, with data of its own, no shadow
+        keys[[shader.get_instance_id(),(shaders[shader][0] as ArrayMesh).surface_get_format(0),true,true,false]] = true
+    var known: Array = warmup._keys.keys().filter(func(key: Array) -> bool: return key[0] is int and is_instance_id_valid(key[0]) and shaders.has(instance_from_id(key[0])))
+    check(shaders.size() == count and known.size() == count and keys.has_all(known),"every shader of the trees is warmed up once, with the format of its trees: %d" % known.size())
+    # A sample is drawn metres from the camera: a tree of another distance would draw nothing there and compile nothing.
+    var samples: Node3D = forest.warm_up_samples()
+    var right := 0
+    for node: MultiMeshInstance3D in samples.get_children():
+        var material: ShaderMaterial = node.material_override
+        right += int(node.multimesh.mesh in shaders.get(material.shader,[]) and material.get_shader_parameter("level_from") == 0.0 and material.get_shader_parameter("level_to") > 10.0)
+    check(right == count and samples.get_child_count() == count,"the samples are drawn near the camera, each with a mesh of its shader")
+    samples.free()
 
 func _run() -> void:
     if not FileAccess.file_exists(Summary.PATH):
