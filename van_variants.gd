@@ -4,7 +4,7 @@ extends RefCounted
 const STOCK_WHEEL = preload("res://art/van_wheel.glb")
 const PAINT := ["olive", "olive trim", "roof olive"]
 const TINT := [Color.WHITE, Color("#b6bbc3"), Color("#ef641d"), Color("#9fc4ac")]
-const RIMS := [Color.WHITE, Color("#33373a"), Color("#282a2b"), Color("#e8e9df")]
+const RIMS := [Color.WHITE, Color("#8f979d"), Color("#7b8083"), Color("#e8e9df")]
 const BICOLOR_GREEN := Color("#9ac2a8")
 const BICOLOR_WHITE := Color("#f1f0e5")
 const GEAR_NAME := "FleetGear"

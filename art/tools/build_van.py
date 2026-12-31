@@ -272,6 +272,9 @@ def wheel(source):
     corners[..., 1:] *= RADIUS / polar(corners)[..., 1].max()
     parts = loose(corners)
     reach = [polar(part)[..., 1].max() for part in parts]
+    # How far each part reaches from the axle. 0.36: the tyre. 0.20..0.25: the disc with its slots, up to its
+    # lip in the bead (and the barrel of the rim, on the inner side). 0.14 and 0.077: the brake behind it.
+    # 0.08..0.10: the flange of the hub. 0.03: the cap of the hub.
     carcass = parts[int(np.argmax(reach))]
     plate = next(p for p, r in zip(parts, reach) if 0.20 < r < 0.25 and p[..., 0].min() > 0.0)
     flange = next(p for p, r in zip(parts, reach) if 0.08 < r < 0.10 and p[..., 0].min() > 0.0)
@@ -307,6 +310,7 @@ def glb(path, nodes):
         primitives, total = [], 0
         for material, mesh in surfaces.items():
             rows, index = mesh.welded()
+            assert len(rows) <= 65535, "%s: %d vertices, the indices are 16 bit" % (material, len(rows))
             rows = rows.astype("<f4")
             if material not in used:
                 used.append(material)
