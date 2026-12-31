@@ -3,13 +3,13 @@ extends Node3D
 ## the edges of the picture. expedition_terrain.gd draws the random numbers, keeps scatter_spots and
 ## hands every standing tree here; the trees have no colliders.
 
-const DEFAULT_SECTOR_M := 96.0 # for a course without a profile, as graphics_profile.gd asks of every one
+const GraphicsProfile = preload("res://graphics_profile.gd")
 
 var meshes: Dictionary = {}  # "trunk", "pine", "stone" (a crown of a birch) -> Mesh
 var material: Material
 var trees: Array[Array] = [] # [kind, foot, height, yaw, tint, tint of the upper crown]
 var sector_count := 0
-var sector_m := DEFAULT_SECTOR_M
+var sector_m := GraphicsProfile.FOREST_SECTOR_M
 var _committed := false
 
 ## `kind` is &"fir" or &"birch". Only a birch uses `tint_top`; transparent means the same as `tint`.
@@ -23,7 +23,7 @@ static func crown_offset(height: float, layer: int) -> Vector3:
 
 ## Takes the sector size of the profile; trees already batched are batched again only if it changed.
 func apply_profile(profile: Dictionary) -> void:
-    var size := float(profile.get("forest_sector_m",DEFAULT_SECTOR_M))
+    var size := float(profile.get("forest_sector_m",GraphicsProfile.FOREST_SECTOR_M))
     if size == sector_m:
         return
     sector_m = size
@@ -49,6 +49,14 @@ func commit_sectors() -> void:
         _add_batch(key[0],key[1],batches[key])
     sector_count = sectors.size()
     _committed = true
+
+## [mesh, transform, colour] of every piece of every tree, batched or not yet. The clearance checks
+## of tests/bus_stops.gd and tests/taxi_access.gd read the trees here.
+func all_parts() -> Array:
+    var parts: Array = []
+    for tree in trees:
+        parts.append_array(_parts(tree))
+    return parts
 
 ## [mesh, transform, colour] of every piece of a tree.
 func _parts(tree: Array) -> Array:

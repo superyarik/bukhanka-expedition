@@ -1,6 +1,6 @@
 extends RefCounted
-## What each graphics profile asks for. Pure data: who asks for which profile is lab.gd's business.
-## Only graphics_lighting.gd and the phone settings act on it.
+## What each graphics profile asks for. Pure data: lab.gd picks the profile and hands it to those that act
+## on it: the lighting, the ground materials, the lamp halos, the van shade and the forest of the course.
 const MobileQuality = preload("res://mobile_quality.gd")
 
 # Starting values of the PC, to be tuned by eye and by measurement.

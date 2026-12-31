@@ -2,7 +2,7 @@ extends SceneTree
 ## Trees are batched by sectors: nothing stands elsewhere than in 0.39.0, and a profile only changes the sectors.
 ## Also run with `-- --mobile-quality`. In --headless a MultiMesh keeps only its buffer: it is read here.
 const Terrain = preload("res://expedition_terrain.gd")
-const Fixture = preload("res://tests/gfx_forest_fixture.gd")
+const Summary = preload("res://tests/gfx_forest_summary.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const PROFILES: Array[StringName] = [&"mobile",&"balanced",&"ultra"]
@@ -36,7 +36,7 @@ func same(a: Variant, b: Variant) -> bool:
 func scatter_is_stable() -> void:
     for id: StringName in [&"",&"",&"mobile",&"balanced",&"ultra"]:
         var course := await build(id)
-        var got: Dictionary = Fixture.scatter_summary(course.scatter_spots)
+        var got: Dictionary = Summary.scatter_summary(course.scatter_spots)
         var label := "scatter_is_stable (%s)" % ("no profile" if id == &"" else id)
         check(same(got,reference.scatter),"%s: %d spots, as in 0.39.0" % [label,got.count])
         if not same(got,reference.scatter):
@@ -49,7 +49,7 @@ func scatter_is_stable() -> void:
 
 func no_new_tree_colliders() -> void:
     var course := await build()
-    var got: Dictionary = Fixture.collider_summary(course)
+    var got: Dictionary = Summary.collider_summary(course)
     check(same(got,reference.colliders),"no_new_tree_colliders: %d bodies, %d shapes" % [got.bodies,got.shapes])
     course.free()
 
@@ -64,10 +64,10 @@ func parts_of(forest: Node) -> Dictionary:
         var buffer := node.multimesh.buffer
         if not parts.has(kind): parts[kind] = []
         for i in node.multimesh.instance_count:
-            parts[kind].append(buffer.slice(i*Fixture.STRIDE,(i+1)*Fixture.STRIDE))
+            parts[kind].append(buffer.slice(i*Summary.STRIDE,(i+1)*Summary.STRIDE))
     var summary := {}
     for kind: String in parts:
-        summary[kind] = Fixture.part_summary(parts[kind])
+        summary[kind] = Summary.part_summary(parts[kind])
     return summary
 
 ## Every instance stands in the sector that its node is named after.
@@ -78,7 +78,7 @@ func strays(forest: Node, size: float) -> int:
         var cell := Rect2(Vector2(int(name[1]),int(name[2]))*size,Vector2(size,size)).grow(REACH)
         var buffer := node.multimesh.buffer
         for i in node.multimesh.instance_count:
-            found += int(not cell.has_point(Vector2(buffer[i*Fixture.STRIDE+3],buffer[i*Fixture.STRIDE+11])))
+            found += int(not cell.has_point(Vector2(buffer[i*Summary.STRIDE+3],buffer[i*Summary.STRIDE+11])))
     return found
 
 func trees_are_in_sectors() -> void:
@@ -89,7 +89,7 @@ func trees_are_in_sectors() -> void:
         course.free()
         return
     var trees: Array = forest.trees.map(func(t: Array) -> Array: return [String(t[0]),t[1].x,t[1].z,t[2]])
-    check(same(Fixture.tree_summary(trees),reference.trees),"the trees of 0.39.0: %d" % trees.size())
+    check(same(Summary.tree_summary(trees),reference.trees),"the trees of 0.39.0: %d" % trees.size())
     var size := float(profile(&"mobile").forest_sector_m)
     check(PROFILES.all(func(id: StringName) -> bool: return is_equal_approx(float(profile(id).forest_sector_m),96.0)),
         "sectors of 96 m in every profile")
@@ -127,6 +127,7 @@ func in_the_game() -> void:
     current_scene = game
     for i in 30:
         await physics_frame
+    check(not game.course.profile.is_empty(),"lab.gd hands the course its profile before the build")
     var forest: Node = game.course.get_node_or_null("Forest")
     check(forest != null,"the game has a forest")
     if forest != null:
@@ -138,10 +139,10 @@ func in_the_game() -> void:
     game.queue_free()
 
 func _run() -> void:
-    if not FileAccess.file_exists(Fixture.PATH):
-        check(false,"%s is missing: see tests/gfx_forest_fixture.gd" % Fixture.PATH)
+    if not FileAccess.file_exists(Summary.PATH):
+        check(false,"%s is missing: see tests/gfx_forest_fixture.gd" % Summary.PATH)
     else:
-        reference = JSON.parse_string(FileAccess.get_file_as_string(Fixture.PATH))
+        reference = JSON.parse_string(FileAccess.get_file_as_string(Summary.PATH))
         await scatter_is_stable()
         await no_new_tree_colliders()
         await trees_are_in_sectors()

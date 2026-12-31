@@ -284,6 +284,7 @@ func only_ground_uses_it() -> void:
         check(game.warmup.has(ground),"the ground material is warmed up")
     var ford := course.get_node("ShallowFord") as MeshInstance3D
     var many: Array[Node] = course.find_children("*","MultiMeshInstance3D",false,false)
+    many.append_array(course.get_node("Forest").get_children())
     check(ford.material_override==old and many.size()>50 and many.all(func(n: MultiMeshInstance3D) -> bool: return n.material_override==old),
         "only_ground_uses_it: ShallowFord and %d MultiMeshes keep the old material" % many.size())
     var strangers := 0

@@ -8,9 +8,11 @@ const ART := "res://bus_stop_art.gd"
 const SHARKS := "res://bus_sharks.gd"
 const NEAR := 34.0 # m around `park` where props are looked at
 const LANE_EDGE := 1.5 # m, half of the van's corridor
+const TREE_PARTS := 234 # trunks, cones and crowns within NEAR of a stop
 
 class CapturedTerrain extends "res://expedition_terrain.gd":
     var nearby: Array[Dictionary] = []
+    var tree_parts := 0 # of `nearby`: the trees are not in `_entries`, the forest keeps them
     func _flush() -> void:
         for batch: Array in _entries.values():
             var kind: String = batch[0]
@@ -18,6 +20,10 @@ class CapturedTerrain extends "res://expedition_terrain.gd":
             for item: Array in batch[1]:
                 var xf: Transform3D = item[0]
                 keep(kind,xf*mesh.get_aabb())
+        var others := nearby.size()
+        for part: Array in _forest.all_parts():
+            keep(part[0],part[1]*(_prop[part[0]] as Mesh).get_aabb())
+        tree_parts = nearby.size()-others
         super._flush()
     func keep(kind: String, bounds: AABB) -> void:
         var at := Vector2(bounds.get_center().x,bounds.get_center().z)
@@ -57,6 +63,8 @@ func _probe() -> void:
         if maxf(bounds.size.x,bounds.size.z)<20.0:
             course.keep(piece.name,bounds)
     check(course.nearby.size()>100,"the props around the stops are known (%d)" % course.nearby.size())
+    # A new form of a tree changes this count: take the new one only with the trees still in the check.
+    check(course.tree_parts==TREE_PARTS,"the trees around the stops are among them (%d parts of %d)" % [course.tree_parts,TREE_PARTS])
     for id: String in Routes.STOPS:
         _clearance(id,Routes.STOPS[id])
         _slopes(id,Routes.STOPS[id])

@@ -1,20 +1,25 @@
 extends SceneTree
 const Taxi = preload("res://shark_taxi.gd")
+const TREE_PARTS := 96 # trunks, cones and crowns within 34 m of a stop
 
 class CapturedTerrain extends "res://expedition_terrain.gd":
     var nearby: Array[Dictionary] = []
+    var tree_parts := 0 # of `nearby`: the trees are not in `_entries`, the forest keeps them
     func _flush() -> void:
         for batch: Array in _entries.values():
-            var kind: String = batch[0]
-            var mesh: Mesh = _prop[kind]
             for item: Array in batch[1]:
-                var xf: Transform3D = item[0]
-                var center := Vector2(xf.origin.x,xf.origin.z)
-                for stop: Dictionary in Taxi.STOPS:
-                    if center.distance_squared_to(stop.park) < 34.0*34.0:
-                        nearby.append({"bounds":xf*mesh.get_aabb(),"kind":kind,"at":center})
-                        break
+                keep(batch[0],item[0])
+        var others := nearby.size()
+        for part: Array in _forest.all_parts():
+            keep(part[0],part[1])
+        tree_parts = nearby.size()-others
         super._flush()
+    func keep(kind: String, xf: Transform3D) -> void:
+        var center := Vector2(xf.origin.x,xf.origin.z)
+        for stop: Dictionary in Taxi.STOPS:
+            if center.distance_squared_to(stop.park) < 34.0*34.0:
+                nearby.append({"bounds":xf*(_prop[kind] as Mesh).get_aabb(),"kind":kind,"at":center})
+                return
 
 var failures := 0
 
@@ -31,6 +36,8 @@ func _probe() -> void:
     current_scene = course
     await physics_frame
     await physics_frame
+    # A new form of a tree changes this count: take the new one only with the trees still in the check.
+    check(course.tree_parts==TREE_PARTS,"the trees around the stops are in the check (%d parts of %d)" % [course.tree_parts,TREE_PARTS])
     var space := course.get_world_3d().direct_space_state
     var box := BoxShape3D.new()
     for stop: Dictionary in Taxi.STOPS:
