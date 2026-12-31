@@ -1,16 +1,18 @@
-"""Build the trees of the forest: plain meshes from a fixed seed, no texture, no third-party source.
+"""Build the opaque trees of the forest: plain meshes from a fixed seed, no texture, no third-party source.
 Usage: blender --background --factory-startup --python build_forest.py -- [out dir]
 (Blender only for its numpy; the out dir defaults to art/forest.)
 
 trees.glb holds four meshes, one surface each: fir_near, fir_far, birch_near, birch_far.
 A tree is 1 high (the game scales it by the height it wants), Y up, the foot of the trunk in the
 origin; the trunk goes 0.05 below it, for slopes. The far trees are the cones and the balls of 0.39.0
-in one mesh; the near ones keep their tops and widths. foliage.gdshaderinc reads the vertices:
+in one mesh; the near ones keep their tops and widths. foliage.gdshader reads the vertices:
 COLOR rgb the tone (0.5 is the tint of the tree itself), a 0 for bark, which takes no tint,
       else the tone of the far tree at this place;
 UV    where the vertex goes when a near tree is drawn in to the outline of the far one:
       x times its distance from the axis of the trunk, y up;
-UV2   x the wind, 0 at the root .. 1 at the tips, or -1 in a far tree; y how well it holds snow."""
+UV2   x the wind, 0 at the root .. 1 at the tips, or -1 in a far tree; y how well the place holds snow:
+      in the whole numbers on the far tree in hundredths, in the fraction here, times 0.99.
+The trees of cards that a PC draws near the camera are built by build_forest_pc.py out of the same shapes."""
 from pathlib import Path
 import json
 import struct
@@ -46,13 +48,15 @@ class Mesh:
 
     def __init__(self, far=False):
         self.far = far
-        self.rows = []  # position, normal, tone, alpha, morph, marks: 16 numbers
+        self.rows = []  # position, normal, tone, alpha, morph, marks: 14 numbers
         self.index = []
 
-    def vertex(self, at, normal, tone, far_tone=None, wind=0.0, snow=0.0, morph=(1.0, 0.0)):
+    def vertex(self, at, normal, tone, far_tone=None, wind=0.0, snow=0.0, morph=(1.0, 0.0), far_snow=None):
         tone = np.ones(3) * tone
         far_tone = tone.mean() if far_tone is None else far_tone
-        marks = (-1.0 if self.far else np.clip(wind, 0.0, 1.0), np.clip(snow, 0.0, 1.0))
+        snow = np.clip(snow, 0.0, 1.0)
+        far_snow = snow if far_snow is None else np.clip(far_snow, 0.0, 1.0)
+        marks = (-1.0 if self.far else np.clip(wind, 0.0, 1.0), np.floor(far_snow * 100.0 + 0.5) + 0.99 * snow)
         self.rows.append(np.concatenate([at, unit(np.asarray(normal, float)), np.clip(tone, 0.0, 1.0), [far_tone], morph, marks]))
         return len(self.rows) - 1
 
@@ -97,10 +101,10 @@ class Mesh:
         self.face(a, b, c) if normal.dot(way) >= 0.0 else self.face(a, c, b)
 
 
-def far_reach(angle, y):
+def far_reach(angle, y, balls=BALLS):
     """How far from the axis the old birch reaches at a height, in a direction."""
     best = 0.0
-    for centre, size in BALLS:
+    for centre, size in balls:
         a = np.array(size) * 0.5 * np.array([0.93, 1.0, 0.93])  # the old balls have six sides
         d = around(angle) / a
         o = (np.array([0.0, y, 0.0]) - np.array(centre)) / a
@@ -134,11 +138,11 @@ def fir_far():
         for i in range(7):
             angle = k * 0.35 + i * TAU / 7
             out = around(angle)
-            ring.append(mesh.vertex(around(angle, width * 0.5, low), out * flat + UP * rise, FIR_TONES[k][0], snow=0.62))
+            ring.append(mesh.vertex(around(angle, width * 0.5, low), out * flat + UP * rise, FIR_TONES[k][0], snow=FIR_SNOW[0]))
             rim.append(mesh.vertex(around(angle, width * 0.5, low), -UP, 0.2))
         for i in range(7):
             angle = k * 0.35 + (i + 0.5) * TAU / 7
-            top = mesh.vertex(UP * (low + CONE_HEIGHT), around(angle) * flat + UP * rise, FIR_TONES[k][1], snow=0.78)
+            top = mesh.vertex(UP * (low + CONE_HEIGHT), around(angle) * flat + UP * rise, FIR_TONES[k][1], snow=FIR_SNOW[1])
             mesh.turned(ring[i], ring[(i + 1) % 7], top, around(angle))
         for i in range(1, 6):
             mesh.turned(rim[0], rim[i], rim[i + 1], -UP)
@@ -147,6 +151,7 @@ def fir_far():
 
 # Rim and top of each cone: the light ends of the boughs, and what lies in the shade of the next cone.
 FIR_TONES = [(0.58, 0.36), (0.63, 0.41), (0.66, 0.62)]
+FIR_SNOW = (0.62, 0.78)
 
 # One row per whorl: height of the roots, length, how far the tips hang below, boughs.
 WHORLS = [(0.405, 0.250, 0.190, 8), (0.500, 0.226, 0.172, 8), (0.592, 0.198, 0.155, 7), (0.680, 0.168, 0.140, 7),
@@ -163,38 +168,45 @@ def drawn_in(at, below=False):
     return (cone_reach(y) / radius * (BELOW if below else 1.0), y - at[1])
 
 
-def fir_tone(y):
-    """The tone of the far fir at a height."""
+def far_fir(y):
+    """The tone of the far fir at a height, and how well it holds snow there."""
     for (middle, _), (rim, top) in list(zip(CONES, FIR_TONES))[::-1]:
         low = middle - CONE_HEIGHT * 0.5
         if y >= low - 0.01:
             break
-    return rim + (top - rim) * np.clip((y - low) / CONE_HEIGHT, 0.0, 1.0)
+    up = np.clip((y - low) / CONE_HEIGHT, 0.0, 1.0)
+    return rim + (top - rim) * up, FIR_SNOW[0] + (FIR_SNOW[1] - FIR_SNOW[0]) * up
 
 
-def fir_near():
+def fir_boughs():
+    """(angle, height of the root, reach, how far the tip hangs below, half the room to the next, 0..1 up the tree)
+    of every bough: the opaque tree and the trees of cards have the same."""
     rng = np.random.default_rng(SEED)
-    mesh = Mesh()
-    mesh.tube([(UP * FOOT, 0.036), (UP * 0.34, 0.024)], 5, FIR_BARK, 0.14)
     for k, (root, length, hang, boughs) in enumerate(WHORLS):
         turn = k * 2.4 + rng.random() * 0.3
-        lift = k / (len(WHORLS) - 1.0)
         for i in range(boughs):
             angle = turn + (i + rng.uniform(-0.16, 0.16)) * TAU / boughs
             reach = length * rng.uniform(0.86, 1.10)
             drop = hang * rng.uniform(0.88, 1.12)
-            bough(mesh, angle, root + rng.uniform(-0.010, 0.010), reach, drop, length * np.pi / boughs * 0.74, lift)
+            yield angle, root + rng.uniform(-0.010, 0.010), reach, drop, length * np.pi / boughs, k / (len(WHORLS) - 1.0)
+
+
+def fir_near():
+    mesh = Mesh()
+    mesh.tube([(UP * FOOT, 0.036), (UP * 0.34, 0.024)], 5, FIR_BARK, 0.14)
+    for angle, root, reach, drop, room, lift in fir_boughs():
+        bough(mesh, angle, root, reach, drop, room * 0.74, lift)
     # The heart of the tree: dark, so that nothing shines through between the boughs. Drawn in, it
     # swells and takes the tone of the far tree: it is what shows between the boughs then.
-    ring = [mesh.vertex(around(i * TAU / 5, 0.085, 0.29), around(i * TAU / 5) + UP * 0.4, 0.13, 0.52, snow=0.35, morph=(2.35, 0.0)) for i in range(5)]
-    top = mesh.vertex(UP * 0.93, UP, 0.2, 0.52, snow=0.45, morph=(1.0, 0.04))
+    ring = [mesh.vertex(around(i * TAU / 5, 0.085, 0.29), around(i * TAU / 5) + UP * 0.4, 0.13, 0.52, snow=0.35, morph=(2.35, 0.0), far_snow=0.66) for i in range(5)]
+    top = mesh.vertex(UP * 0.93, UP, 0.2, 0.52, snow=0.45, morph=(1.0, 0.04), far_snow=0.74)
     for i in range(5):
         mesh.turned(ring[i], ring[(i + 1) % 5], top, around((i + 0.5) * TAU / 5))
     for i in range(1, 4):
         mesh.turned(ring[0], ring[i], ring[i + 1], -UP)
     # The leader.
-    ring = [mesh.vertex(around(i * TAU / 3, 0.017, 0.94), around(i * TAU / 3) + UP * 0.3, 0.6, wind=0.45, snow=0.6) for i in range(3)]
-    top = mesh.vertex(UP * 1.05, UP, 0.8, wind=0.55, snow=0.9)
+    ring = [mesh.vertex(around(i * TAU / 3, 0.017, 0.94), around(i * TAU / 3) + UP * 0.3, 0.6, wind=0.45, snow=0.6, far_snow=0.74) for i in range(3)]
+    top = mesh.vertex(UP * 1.05, UP, 0.8, wind=0.55, snow=0.9, far_snow=0.78)
     for i in range(3):
         mesh.turned(ring[i], ring[(i + 1) % 3], top, around((i + 0.5) * TAU / 3))
     return mesh
@@ -208,7 +220,8 @@ def bough(mesh, angle, root, reach, drop, width, lift):
     def add(along, across, y, normal, tone, snow):
         at = out * reach * along + side * width * across + UP * y
         wind = 0.25 + 0.75 * along if along > 0.1 else 0.1
-        return mesh.vertex(at, normal, tone * high, fir_tone(at[1]), wind, snow, drawn_in(at, normal[1] < 0.0))
+        far_tone, far_snow = far_fir(at[1])
+        return mesh.vertex(at, normal, tone * high, far_tone, wind, snow, drawn_in(at, normal[1] < 0.0), far_snow)
 
     a = add(0.03, 0.0, root, out * 0.5 + UP, 0.22, 0.42)
     ridge = add(0.60, 0.0, root - drop * 0.42, out * 0.62 + UP * 0.8, 0.60, 0.85)
@@ -231,7 +244,21 @@ BALL_TONES = [(0.44, 0.54), (0.48, 0.58)]  # bottom and top of each ball
 
 def birch_tone(y):
     """The tone of the far birch at a height, darker below: the tufts have no faces as low as its balls."""
-    return 0.33 + 0.23 * np.clip((y - 0.50) / 0.55, 0.0, 1.0)
+    return 0.315 + 0.22 * np.clip((y - 0.50) / 0.55, 0.0, 1.0)
+
+
+def birch_snow(angle, y):
+    """How well the far birch holds snow where it reaches furthest in a direction."""
+    best, hold = 0.0, 0.0
+    for ball in BALLS:
+        reach = far_reach(angle, y, [ball])
+        if reach > best:
+            best, hold = reach, ball_snow((y - ball[0][1]) / ball[1][1])
+    return hold
+
+
+def ball_snow(y):
+    return max(0.0, (y + 0.18) * 1.6)
 
 
 def birch_far():
@@ -245,7 +272,7 @@ def birch_far():
             for i in range(1 if j in (0, 4) else 6):
                 spot = around(k + i * TAU / 6, across, y)
                 tone = BALL_TONES[k][0] + (BALL_TONES[k][1] - BALL_TONES[k][0]) * (y + 0.5)
-                row.append(mesh.vertex(np.array(centre) + spot * size, spot * size, tone, snow=max(0.0, (y + 0.18) * 1.6)))
+                row.append(mesh.vertex(np.array(centre) + spot * size, spot * size, tone, snow=ball_snow(y)))
             rows.append(row)
         for high, low in zip(rows, rows[1:]):
             for i in range(6):
@@ -291,7 +318,7 @@ def birch_heart(mesh):
     def add(angle, at, y, tone, snow):
         low, reach = 0.47 + (y - 0.52) * 0.1, 0.007 * (at > 0.0)
         morph = (far_reach(angle, y) * at / 0.007 if reach else 1.0, y - low)
-        return mesh.vertex(around(angle, reach, low), around(angle) * at + UP * (0.6 if y > 0.6 else -0.6), tone, birch_tone(y), 0.1, snow, morph)
+        return mesh.vertex(around(angle, reach, low), around(angle) * at + UP * (0.6 if y > 0.6 else -0.6), tone, birch_tone(y), 0.1, snow, morph, birch_snow(angle, y))
 
     rings = [[add(turn + i * TAU / 5, 0.92, y, tone, snow) for i in range(5)] for y, turn, tone, snow in ((0.64, 0.3, 0.25, 0.15), (0.92, 0.9, 0.31, 0.5))]
     foot, top = add(0.0, 0.0, 0.52, 0.22, 0.0), add(0.0, 0.0, 1.10, 0.36, 0.7)
@@ -330,7 +357,7 @@ def leaf_vertex(mesh, p, middle, normal, tone, snow, below=False):
     y = np.clip(middle[1] + (p[1] - middle[1]) * 1.5, 0.505, 1.115)
     morph = (far_reach(angle, y) / radius * (BELOW if below else 1.0), y - p[1])
     wind = 0.4 + 0.6 * min(1.0, np.linalg.norm(p - CROWN) / 0.3)
-    return mesh.vertex(p, normal, tone, birch_tone(p[1]), wind, snow, morph)
+    return mesh.vertex(p, normal, tone, birch_tone(p[1]), wind, snow, morph, birch_snow(angle, y))
 
 
 def tuft(mesh, rng, centre, reach, tall):
@@ -398,6 +425,9 @@ def glb(path, meshes):
             "COLOR_0": accessor(colour, 5121, "VEC4", 34962, normalized=True),
             "TEXCOORD_0": accessor(rows[:, 10:12].astype("<f4"), 5126, "VEC2", 34962),
             "TEXCOORD_1": accessor(rows[:, 12:14].astype("<f4"), 5126, "VEC2", 34962)}
+        if rows.shape[1] > 14:  # the engine makes CUSTOM0 of these two
+            attributes["TEXCOORD_2"] = accessor(rows[:, 14:16].astype("<f4"), 5126, "VEC2", 34962)
+            attributes["TEXCOORD_3"] = accessor(rows[:, 16:18].astype("<f4"), 5126, "VEC2", 34962)
         index = accessor(np.array(mesh.index, "<u2"), 5123, "SCALAR", 34963)
         shapes.append({"name": name, "primitives": [{"attributes": attributes, "indices": index}]})
         nodes.append({"name": name, "mesh": len(shapes) - 1})
@@ -420,4 +450,5 @@ def main():
     glb(out / "trees.glb", {"fir_near": fir_near(), "fir_far": fir_far(), "birch_near": birch_near(), "birch_far": birch_far()})
 
 
-main()
+if __name__ == "__main__":
+    main()

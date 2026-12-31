@@ -59,7 +59,7 @@ var _prop: Dictionary = {}
 var _entries: Dictionary = {}
 ## Where every tree trunk and stone stands; headless runs cannot read it back from the MultiMeshes.
 var scatter_spots := PackedVector2Array()
-## Of graphics_profile.gd; lab.gd sets it before the course enters the tree. Empty: as on a PC.
+## Of graphics_profile.gd; lab.gd sets it before the course enters the tree. Empty: the trees of a phone.
 var profile: Dictionary = {}
 var _forest: Forest
 var _ground_mat: StandardMaterial3D

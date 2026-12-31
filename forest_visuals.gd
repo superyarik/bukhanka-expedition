@@ -1,50 +1,71 @@
 extends Node3D
 ## The trees of the course. expedition_terrain.gd draws the random numbers, keeps scatter_spots and hands
 ## every standing tree here; the trees have no colliders.
-## Every tree is in two batches: once in a far sector (a simple tree, big squares, few draw calls) and once
-## in a near cell (branches, small squares, drawn only within reach). foliage.gdshader lets one of the
-## two show, by the distance from the camera to the foot of the tree: nothing runs here in _process.
-## --gfx-disable=forest gives the cones of 0.39.0 (forest_old.gd) in the same sectors instead.
+## A tree has levels: on a phone "near" (branches) and "far" (cones), on a PC "full" and "sparse" with cards
+## from an atlas before them. Every tree is once in a batch of every level, a square of the ground that
+## the engine draws only within reach. The shaders let one level of a tree show, by the distance from the
+## camera to its foot: nothing runs here in _process.
+## --gfx-disable=forest gives the cones of 0.39.0 (forest_old.gd) in the far sectors instead.
 
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const OldTrees = preload("res://forest_old.gd")
 const MODELS := "res://art/forest/trees.glb" # made by art/tools/build_forest.py
 const SHADER := "res://foliage.gdshader"
+# Of a PC only, not even in the packages of a phone and of a browser: never preload them.
+const CARD_MODELS := "res://art/forest/trees_pc.glb" # made by art/tools/build_forest_pc.py
+const ATLAS := "res://art/forest/foliage_1024.png"   # made by art/tools/build_foliage.py
+const CARD_SHADER := "res://foliage_cards.gdshader"
 const LEAN := 0.045 # radians: the most that a tree stands off the vertical
-const SPREAD := 0.31 # of the height: how far boughs reach from the foot, with the wind and the lean
-const SPARE := 1.0 # metres added to the range of a near cell: no tree may miss its hand-over by rounding
+# The room of a tree, in heights of it, with the wind and the lean: sideways, up and down from its foot.
+const SPREAD := 0.34
+const TOP := 1.17
+const UNDER := 0.06
+const SPARE := 1.0 # metres added to the range of a batch: no tree may miss its hand-over by rounding
+const EVER := 1.0e6 # metres: the end of the last level
+const WIND_SHARE := 0.7 # of the way to the opaque trees of a PC, or to the cones of a phone: further away no tree moves
 
 var old_look := GraphicsProfile.disabled("forest")
 var old_meshes: Dictionary = {} # "trunk", "pine", "stone" (a crown of a birch) -> Mesh, for the old look
-var models: Dictionary = {}     # "fir_near", "fir_far", "birch_near", "birch_far" -> Mesh, for the new one
-var material: Material
+var material: Material          # of the old look
+var models: Dictionary = {}     # "fir_near", "birch_far", ... (kind and level) -> Mesh, for the new look
+var levels: Array[Dictionary] = [] # from the camera outwards: name, from, to, cell (metres), cards, material
 var trees: Array[Array] = [] # [kind, foot, height, yaw, tint, tint of the upper crown]
 var sector_count := 0        # of the far trees, or of the old ones
 var sector_m := GraphicsProfile.FOREST_SECTOR_M
 var cell_m := GraphicsProfile.FOREST_CELL_M
+var detail := false # trees of cards
 var near_m := GraphicsProfile.FOREST_NEAR_M
+var mid_m := 0.0 # these two only with the cards
+var far_m := 0.0
+var _snow := 0.0
 var _committed := false
 
 ## `kind` is &"fir" or &"birch". Only a birch uses `tint_top`; transparent means the same as `tint`.
 func add_tree(kind: StringName, p: Vector3, height: float, yaw: float, tint: Color, tint_top := Color.TRANSPARENT) -> void:
     trees.append([kind,p,height,yaw,tint,tint if tint_top == Color.TRANSPARENT else tint_top])
 
-## Takes the sizes of the profile; trees already batched are batched again only if one changed.
+## Takes the levels and sizes of the profile; trees already batched are batched again only if one changed.
 func apply_profile(profile: Dictionary) -> void:
-    var sizes := [float(profile.get("forest_sector_m",GraphicsProfile.FOREST_SECTOR_M)),
-        float(profile.get("forest_cell_m",GraphicsProfile.FOREST_CELL_M)),float(profile.get("lod_near_m",GraphicsProfile.FOREST_NEAR_M))]
-    if sizes == [sector_m,cell_m,near_m]:
+    var was := [detail,sector_m,cell_m,near_m,mid_m,far_m]
+    detail = profile.get("forest_detail",false)
+    sector_m = profile.get("forest_sector_m",GraphicsProfile.FOREST_SECTOR_M)
+    cell_m = profile.get("forest_cell_m",GraphicsProfile.FOREST_CELL_M)
+    near_m = profile.get("lod_near_m",GraphicsProfile.FOREST_NEAR_M)
+    mid_m = profile.get("lod_mid_m",0.0)
+    far_m = profile.get("lod_far_m",0.0)
+    if was == [detail,sector_m,cell_m,near_m,mid_m,far_m]:
         return
-    sector_m = sizes[0]
-    cell_m = sizes[1]
-    near_m = sizes[2]
+    # The old materials, and with them the picture and the meshes of a PC, go when nothing draws them.
+    levels = []
+    models = {}
     if _committed:
         commit_sectors()
 
 ## How much snow lies, 0..1. The old trees never showed any.
 func set_snow(amount: float) -> void:
-    if not old_look:
-        material.set_shader_parameter("snow_cover",amount)
+    _snow = amount
+    for level in levels:
+        level.material.set_shader_parameter("snow_cover",amount)
 
 ## Batches all the trees, in place of the previous commit.
 func commit_sectors() -> void:
@@ -57,15 +78,24 @@ func commit_sectors() -> void:
         _commit_new()
     _committed = true
 
-## A near cell for the warm-up of the shaders: a far tree would draw nothing that close to the camera.
-func warm_up_node() -> Node3D:
-    for node in get_children():
-        if "_near_" in node.name:
-            return node
-    return null
+## One tree for every shader, for the warm-up. A sample is drawn metres from the camera, where most levels
+## would draw nothing: these materials draw at any distance. The caller frees the node.
+func warm_up_samples() -> Node3D:
+    var samples := Node3D.new()
+    var shaders := {}
+    for level in levels:
+        if shaders.has(level.material.shader):
+            continue
+        shaders[level.material.shader] = true
+        var sample := _batch(models["fir_"+level.name],_instance([&"fir",Vector3.ZERO,1.0,0.0,Color.WHITE,Color.WHITE]),true)
+        sample.material_override = level.material.duplicate()
+        sample.material_override.set_shader_parameter("level_from",0.0)
+        sample.material_override.set_shader_parameter("level_to",EVER)
+        samples.add_child(sample)
+    return samples
 
-## [name, box in the world, foot of the tree] of the trunk and of the crown of every tree, as the near
-## level draws them (the old look: of every piece). Tests read it: bus_stops.gd, taxi_access.gd.
+## [name, box in the world, foot of the tree] of the trunk and of the crown of every tree, as the level
+## next to the camera draws them (the old look: of every piece). Tests read it: bus_stops.gd, taxi_access.gd.
 func outline_boxes() -> Array:
     var boxes: Array = []
     if old_look:
@@ -74,7 +104,8 @@ func outline_boxes() -> Array:
                 boxes.append([part[0],part[1]*(old_meshes[part[0]] as Mesh).get_aabb(),tree[1]])
         return boxes
     _load_models()
-    var shapes := {&"fir":_model_boxes(models.fir_near),&"birch":_model_boxes(models.birch_near)}
+    var nearest: String = levels[0].name
+    var shapes := {&"fir":_model_boxes(models["fir_"+nearest]),&"birch":_model_boxes(models["birch_"+nearest])}
     for tree in trees:
         for name: String in shapes[tree[0]]:
             boxes.append([name,_stand(tree)*(shapes[tree[0]][name] as AABB),tree[1]])
@@ -92,41 +123,64 @@ static func _model_boxes(mesh: Mesh) -> Dictionary:
 
 func _commit_new() -> void:
     _load_models()
-    material.set_shader_parameter("hand_over",near_m)
-    var batches := {} # [kind, is near, square] -> [[instance data], [tree]]
+    var data: Array[PackedFloat32Array] = []
     for tree in trees:
-        var data := _instance(tree)
-        for near: bool in [false,true]:
-            var key := [tree[0],near,_square(tree[1],cell_m if near else sector_m)]
+        data.append(_instance(tree))
+    for level in levels:
+        var batches := {} # [kind, square] -> [[instance data], [tree]]
+        for i in trees.size():
+            var key := [trees[i][0],_square(trees[i][1],level.cell)]
             if not batches.has(key): batches[key] = [PackedFloat32Array(),[]]
-            batches[key][0].append_array(data)
-            batches[key][1].append(tree)
-    var sectors := {}
-    for key: Array in batches:
-        var square: Vector2i = key[2]
-        var node := _add_batch("%s_%s_%d_%d" % [key[0],"near" if key[1] else "far",square.x,square.y],
-            models["%s_%s" % [key[0],"near" if key[1] else "far"]],batches[key][0],true)
-        var box := _box_of(batches[key][1])
-        node.multimesh.custom_aabb = box
-        if key[1]:
+            batches[key][0].append_array(data[i])
+            batches[key][1].append(trees[i])
+        for key: Array in batches:
+            var model := "%s_%s" % [key[0],level.name]
+            var node := _add_batch("%s_%d_%d" % [model,key[1].x,key[1].y],models[model],batches[key][0],true)
+            node.material_override = level.material
+            var box := _box_of(batches[key][1])
+            node.multimesh.custom_aabb = box
             # The engine measures to the middle of the box: far enough for the tree furthest from it.
-            var reach := 0.0
+            var reach := SPARE
             for tree: Array in batches[key][1]:
-                reach = maxf(reach,box.get_center().distance_to(tree[1]))
-            node.visibility_range_end = near_m+reach+SPARE
-        else:
-            sectors[square] = true
+                reach = maxf(reach,box.get_center().distance_to(tree[1])+SPARE)
+            node.visibility_range_begin = maxf(level.from-reach,0.0)
+            node.visibility_range_end = 0.0 if level.to == EVER else level.to+reach
+    var sectors := {}
+    for tree in trees:
+        sectors[_square(tree[1],sector_m)] = true
     sector_count = sectors.size()
 
+## Loads what the levels need, and only that: a phone and a browser never load the trees of a PC.
 func _load_models() -> void:
-    if not models.is_empty():
+    if not levels.is_empty():
         return
-    var scene: Node = (load(MODELS) as PackedScene).instantiate()
-    for part: MeshInstance3D in scene.find_children("*","MeshInstance3D",true,false):
-        models[String(part.name)] = part.mesh
-    scene.free()
-    material = ShaderMaterial.new()
-    material.shader = load(SHADER)
+    levels = _levels()
+    for file: String in [CARD_MODELS,MODELS] if detail else [MODELS]:
+        var scene: Node = (load(file) as PackedScene).instantiate()
+        for part: MeshInstance3D in scene.find_children("*","MeshInstance3D",true,false):
+            models[String(part.name)] = part.mesh
+        scene.free()
+    for level in levels:
+        var material_ := ShaderMaterial.new()
+        material_.shader = load(CARD_SHADER if level.cards else SHADER)
+        if level.cards:
+            material_.set_shader_parameter("atlas",load(ATLAS))
+        material_.set_shader_parameter("level_from",level.from)
+        material_.set_shader_parameter("level_to",level.to)
+        material_.set_shader_parameter("wind_to",WIND_SHARE*(mid_m if detail else near_m))
+        material_.set_shader_parameter("snow_cover",_snow)
+        level.material = material_
+
+## The levels from the camera outwards. Each draws the trees from its first distance up to its second,
+## where the next one starts: foliage.gdshaderinc decides by the same two numbers.
+func _levels() -> Array[Dictionary]:
+    if not detail:
+        return [{"name":"near","from":0.0,"to":near_m,"cell":cell_m,"cards":false},
+            {"name":"far","from":near_m,"to":EVER,"cell":sector_m,"cards":false}]
+    return [{"name":"full","from":0.0,"to":near_m,"cell":cell_m,"cards":true},
+        {"name":"sparse","from":near_m,"to":mid_m,"cell":sector_m,"cards":true},
+        {"name":"near","from":mid_m,"to":far_m,"cell":sector_m,"cards":false},
+        {"name":"far","from":far_m,"to":EVER,"cell":sector_m,"cards":false}]
 
 ## 12 floats of the transform by rows, white, then the tint of the tree and its phase in the wind.
 ## The white is not idle: with custom data alone the Compatibility renderer (4.8) multiplies COLOR
@@ -159,7 +213,7 @@ static func _box_of(standing: Array) -> AABB:
     var box := AABB(standing[0][1],Vector3.ZERO)
     for tree: Array in standing:
         var h: float = tree[2]
-        box = box.merge(AABB(tree[1]-Vector3(SPREAD,0.05,SPREAD)*h,Vector3(SPREAD*2.0,1.2,SPREAD*2.0)*h))
+        box = box.merge(AABB(tree[1]-Vector3(SPREAD,UNDER,SPREAD)*h,Vector3(SPREAD*2.0,TOP+UNDER,SPREAD*2.0)*h))
     return box
 
 func _commit_old() -> void:
@@ -182,10 +236,17 @@ func _commit_old() -> void:
         _add_batch("%s_%d_%d" % [key[0],key[1].x,key[1].y],old_meshes[key[0]],batches[key],false)
     sector_count = sectors.size()
 
+func _add_batch(title: String, mesh: Mesh, buffer: PackedFloat32Array, own_data: bool) -> MultiMeshInstance3D:
+    var node := _batch(mesh,buffer,own_data)
+    node.name = title
+    node.material_override = material
+    add_child(node)
+    return node
+
 ## The instances go in as one buffer: unlike the calls for one instance, it also stays readable in
 ## --headless, for tests/gfx_forest.gd. An old piece has a colour (16 floats), a new tree its own
 ## data after it (20), because its bark takes no tint.
-func _add_batch(title: String, mesh: Mesh, buffer: PackedFloat32Array, own_data: bool) -> MultiMeshInstance3D:
+static func _batch(mesh: Mesh, buffer: PackedFloat32Array, own_data: bool) -> MultiMeshInstance3D:
     var mm := MultiMesh.new()
     mm.transform_format = MultiMesh.TRANSFORM_3D
     mm.use_colors = true
@@ -194,9 +255,6 @@ func _add_batch(title: String, mesh: Mesh, buffer: PackedFloat32Array, own_data:
     mm.instance_count = buffer.size()/(20 if own_data else 16)
     mm.buffer = buffer
     var node := MultiMeshInstance3D.new()
-    node.name = title
     node.multimesh = mm
-    node.material_override = material
     node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    add_child(node)
     return node

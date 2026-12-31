@@ -1,17 +1,18 @@
 extends SceneTree
 ## Nothing stands elsewhere than in 0.39.0, and a profile only changes how the trees are batched and
-## how far the near ones reach. Every tree is drawn once: by the near level or by the far one.
-## Also run with `-- --mobile-quality` and with `-- --gfx-disable=forest`, where the old cones are
-## compared with 0.39.0 piece by piece. In --headless a MultiMesh keeps only its buffer: it is read here.
+## which levels they have. Every tree is drawn once, by one of its levels: two on a phone, four on a PC.
+## Also run with `-- --mobile-quality`, `-- --gfx-profile=balanced`, `-- --gfx-profile=ultra` and with
+## `-- --gfx-disable=forest`, where the old cones are compared with 0.39.0 piece by piece.
+## In --headless a MultiMesh keeps only its buffer: it is read here.
 const Terrain = preload("res://expedition_terrain.gd")
 const Summary = preload("res://tests/gfx_forest_summary.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
-const OldTrees = preload("res://forest_old.gd")
+const Meshes = preload("res://tests/gfx_forest_meshes.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const REACH := 2.0 # metres: how far a crown of a birch stands aside of its trunk, with room
-const NEAR_TRIANGLES := 320 # of one near tree, the budget of a weak phone
 const STRIDE := 20 # floats of an instance: 3×4 transform by rows, white, tint and phase
-const FAR_TRIANGLES := 90   # of one far tree: the whole forest is drawn with it
+const CARDS := ["res://art/forest/trees_pc.glb","res://art/forest/foliage_1024.png","res://foliage_cards.gdshader"]
+const KEPT := ["res://art/forest/foliage_1024.png","res://foliage_cards.gdshader"] # of them, once the meshes are taken out of their scene
 var failures := 0
 var reference: Dictionary = {}
 var old_look := GraphicsProfile.disabled("forest")
@@ -27,11 +28,26 @@ func check(ok: bool, label: String) -> void:
 func profile(id: StringName, web := false) -> Dictionary:
     return GraphicsProfile.resolve(id,false,web)
 
+## The profile that the game takes with the flags of this run.
+func running_profile() -> Dictionary:
+    var asked := &"balanced"
+    for arg in OS.get_cmdline_user_args():
+        if arg.begins_with("--gfx-profile="):
+            asked = StringName(arg.trim_prefix("--gfx-profile="))
+    return profile(&"mobile" if MobileQuality.wanted() else asked)
+
 func sizes_per_profile() -> void:
-    var sizes := func(p: Dictionary) -> Array: return [p.forest_sector_m,p.forest_cell_m,p.lod_near_m]
-    check(sizes.call(profile(&"mobile")) == [96.0,48.0,45.0] and sizes.call(profile(&"balanced")) == [96.0,96.0,80.0]
-        and sizes.call(profile(&"ultra")) == [96.0,96.0,80.0],"sizes of the profiles: far sectors, near cells, hand-over")
-    check(sizes.call(profile(&"balanced",true)) == sizes.call(profile(&"mobile")),"a browser hands its trees over as a phone does")
+    var phone := profile(&"mobile")
+    check(phone.get("forest_detail") == false and [phone.forest_sector_m,phone.forest_cell_m,phone.lod_near_m] == [96.0,48.0,45.0],
+        "a phone: no trees of cards, far sectors of 96 m, near cells of 48 m, one hand-over at 45 m")
+    for id: StringName in [&"balanced",&"ultra"]:
+        var pc := profile(id)
+        check(pc.get("forest_detail") == true and [pc.get("lod_near_m"),pc.get("lod_mid_m"),pc.get("lod_far_m")] == [30.0,80.0,150.0]
+            and [pc.forest_sector_m,pc.forest_cell_m] == [96.0,24.0],
+            "%s: trees of cards, handed over at 30, 80 and 150 m, cells of 24 m next to the camera" % id)
+    var keys := func(p: Dictionary) -> Array: return p.keys().filter(func(k: String) -> bool: return k.begins_with("forest_") or k.begins_with("lod_")).map(func(k: String) -> Array: return [k,p[k]])
+    for id: StringName in [&"balanced",&"ultra"]:
+        check(keys.call(profile(id,true)) == keys.call(phone),"%s in a browser has the trees of a phone" % id)
 
 ## A course as lab.gd makes it: the profile is there before the first build.
 func build(id: StringName = &"") -> Node3D:
@@ -134,43 +150,52 @@ func old_trees_are_in_sectors() -> void:
 ## [level, cell, transform, tint and phase] of every instance of the new trees.
 func instances(forest: Node) -> Array:
     var found: Array = []
+    var levels := {}
+    for level: Dictionary in forest.levels:
+        levels[level.name] = level
     for node: MultiMeshInstance3D in sector_nodes(forest):
         var name := String(node.name).split("_") # fir_near_-1_2
         var buffer := node.multimesh.buffer
         for i in node.multimesh.instance_count:
             var d := buffer.slice(i*STRIDE,(i+1)*STRIDE)
-            found.append({"kind":name[0],"near":name[1]=="near","node":node,"cell":Vector2i(int(name[2]),int(name[3])),
+            found.append({"kind":name[0],"level":levels[name[1]],"node":node,"cell":Vector2i(int(name[2]),int(name[3])),
                 "foot":Vector3(d[3],d[7],d[11]),"up":Vector3(d[1],d[5],d[9]),"data":d})
     return found
 
-## What a camera draws, by the rules of the engine and of the shader: a near cell is there up to its
-## range, measured to the middle of its box, and in each level a tree shows on its side of the hand-over.
-func drawn_wrongly(forest: Node, camera: Vector3, hand_over: float) -> int:
+## What a camera draws, by the rules of the engine and of the shader: a batch is there in its range,
+## measured to the middle of its box, and in it a tree shows between the two distances of its level.
+func drawn_wrongly(all: Array, camera: Vector3) -> int:
     var times := {}
-    for one: Dictionary in instances(forest):
+    for one: Dictionary in all:
         var key: Vector3 = one.foot
         if not times.has(key): times[key] = 0
         var node: MultiMeshInstance3D = one.node
-        var there := node.visibility_range_end <= 0.0 or camera.distance_to(node.multimesh.custom_aabb.get_center()) <= node.visibility_range_end
-        times[key] += int(there and (camera.distance_to(key) < hand_over) == one.near)
+        var middle := camera.distance_to(node.multimesh.custom_aabb.get_center())
+        var there := middle >= node.visibility_range_begin and (node.visibility_range_end <= 0.0 or middle < node.visibility_range_end)
+        var away := camera.distance_to(key)
+        times[key] += int(there and one.level.from <= away and away < one.level.to)
     return times.values().count(0)+times.values().filter(func(n: int) -> bool: return n > 1).size()
 
-func every_tree_has_both_levels(course: Node3D) -> void:
+func every_tree_has_its_levels(course: Node3D, id: StringName) -> void:
     var forest: Node = course.get_node("Forest")
     trees_stand_as_before(forest)
-    var want := profile(&"mobile")
+    var want := profile(id)
     var all := instances(forest)
-    var near := {}
-    var far := {}
+    var by_level := {}
     var strange := 0
     for one: Dictionary in all:
-        var level: Dictionary = near if one.near else far
-        var size := float(want.forest_cell_m if one.near else want.forest_sector_m)
-        strange += int(level.has(one.foot) or one.cell != Vector2i(floori(one.foot.x/size),floori(one.foot.z/size)))
-        level[one.foot] = one.data
-    check(strange == 0 and near.size() == forest.trees.size() and far.size() == forest.trees.size(),
-        "every tree is once in a far sector of %.0f m and once in a near cell of %.0f m" % [want.forest_sector_m,want.forest_cell_m])
-    check(near.keys().all(func(foot: Vector3) -> bool: return far.get(foot) == near[foot]),"both levels place and tint a tree the same")
+        var name: String = one.level.name
+        if not by_level.has(name): by_level[name] = {}
+        var size: float = one.level.cell
+        strange += int(by_level[name].has(one.foot) or one.cell != Vector2i(floori(one.foot.x/size),floori(one.foot.z/size)))
+        strange += int(one.node.multimesh.mesh != forest.models["%s_%s" % [one.kind,name]] or one.node.material_override != one.level.material)
+        by_level[name][one.foot] = one.data
+    check(strange == 0 and by_level.size() == (4 if want.forest_detail else 2)
+        and by_level.values().all(func(level: Dictionary) -> bool: return level.size() == forest.trees.size()),
+        "%s: every tree is once in a batch of every level: %s" % [id,by_level.keys()])
+    var far: Dictionary = by_level.far
+    check(by_level.values().all(func(level: Dictionary) -> bool: return level.keys().all(func(foot: Vector3) -> bool: return far.get(foot) == level[foot])),
+        "%s: every level places and tints a tree the same" % id)
     var feet := {}
     for tree: Array in forest.trees:
         feet[Vector3(tree[1])] = tree
@@ -180,60 +205,104 @@ func every_tree_has_both_levels(course: Node3D) -> void:
         var tree: Array = feet.get(one.foot,[])
         off += int(tree.is_empty() or tree[0] != StringName(one.kind) or absf(one.up.length()-tree[2]) > 0.001)
         leans.append(rad_to_deg(one.up.angle_to(Vector3.UP)))
-    check(off == 0,"every tree stands on its foot and keeps its height")
-    check(leans.max() > 0.5 and leans.max() < 4.0,"trees lean a little: up to %.1f degrees" % leans.max())
+    check(off == 0,"%s: every tree stands on its foot and keeps its height" % id)
+    check(leans.max() > 0.5 and leans.max() < 4.0,"%s: trees lean a little: up to %.1f degrees" % [id,leans.max()])
     var phases := {}
-    for data: PackedFloat32Array in near.values():
+    for data: PackedFloat32Array in far.values():
         phases[snappedf(data[19],0.01)] = true
-    check(phases.size() > 60 and phases.keys().min() >= 0.0 and phases.keys().max() <= 1.0,"the trees sway each in its own time (%d phases)" % phases.size())
-    var again := await build(&"mobile")
+    check(phases.size() > 60 and phases.keys().min() >= 0.0 and phases.keys().max() <= 1.0,"%s: the trees sway each in its own time (%d phases)" % [id,phases.size()])
+    var again := await build(id)
     check(sector_nodes(forest).map(func(n: MultiMeshInstance3D) -> PackedFloat32Array: return n.multimesh.buffer)
         == sector_nodes(again.get_node("Forest")).map(func(n: MultiMeshInstance3D) -> PackedFloat32Array: return n.multimesh.buffer),
-        "a second build makes the same trees")
+        "%s: a second build makes the same trees" % id)
     again.free()
+    var shaders := {}
     var wrong := 0
+    for level: Dictionary in forest.levels:
+        shaders[level.material.shader.resource_path.get_file()] = true
     for node: MultiMeshInstance3D in sector_nodes(forest):
-        wrong += int(node.material_override != forest.material or node.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-    check(wrong == 0 and forest.material is ShaderMaterial and forest.material.shader.resource_path == "res://foliage.gdshader",
-        "one material for all the trees, no shadows")
-    check(not course._prop.has("pine"),"the old cone is not built beside the new trees")
+        wrong += int(node.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+    check(wrong == 0 and shaders.keys() == (["foliage_cards.gdshader","foliage.gdshader"] if want.forest_detail else ["foliage.gdshader"]),
+        "%s: no shadows, drawn with %s" % [id,shaders.keys()])
+    check(not course._prop.has("pine"),"%s: the old cone is not built beside the new trees" % id)
+
+## The box that the engine culls a batch by holds every crown, not only the foot and the top.
+func crowns_are_in_their_boxes(forest: Node, id: StringName) -> void:
+    var crowns := {}
+    for name: String in forest.models:
+        crowns[name] = Meshes.ring_of(forest.models[name])
+    var out := 0
+    for one: Dictionary in instances(forest):
+        var d: PackedFloat32Array = one.data
+        var stand := Transform3D(Basis(Vector3(d[0],d[4],d[8]),Vector3(d[1],d[5],d[9]),Vector3(d[2],d[6],d[10])),one.foot)
+        var node: MultiMeshInstance3D = one.node
+        var box := node.multimesh.custom_aabb.grow(0.001)
+        for point: Vector3 in stand*(crowns["%s_%s" % [one.kind,one.level.name]] as PackedVector3Array):
+            if not box.has_point(point):
+                out += 1
+                break
+    check(out == 0,"%s: the box of every batch holds the crowns of its trees (%d stick out)" % [id,out])
 
 func lod_boundaries(forest: Node) -> void:
     for id: StringName in [&"balanced",&"ultra",&"mobile"]:
-        var want := profile(id)
-        forest.apply_profile(want)
-        check(is_equal_approx(float(forest.material.get_shader_parameter("hand_over")),want.lod_near_m),
-            "lod_boundaries (%s): both levels hand over at %.0f m" % [id,want.lod_near_m])
+        forest.apply_profile(profile(id))
+        var levels: Array = forest.levels
+        var gaps := int(levels[0].from != 0.0)+int(levels[-1].to < 10000.0)
+        for i in levels.size()-1:
+            gaps += int(levels[i].to != levels[i+1].from)
+        for level: Dictionary in levels:
+            gaps += int(level.material.get_shader_parameter("level_from") != level.from or level.material.get_shader_parameter("level_to") != level.to)
+        check(gaps == 0,"lod_boundaries (%s): the levels follow each other without a gap, and their materials know it: %s" % [id,levels.map(func(l: Dictionary) -> Array: return [l.name,l.from,l.to])])
+        var all := instances(forest)
         var short := 0
-        var spare := 0.0
-        var limited_far := 0
-        for one: Dictionary in instances(forest):
+        for one: Dictionary in all:
             var node: MultiMeshInstance3D = one.node
-            if not one.near:
-                limited_far += int(node.visibility_range_end > 0.0)
-                continue
-            var box := node.multimesh.custom_aabb
-            short += int(node.visibility_range_end < want.lod_near_m+one.foot.distance_to(box.get_center()) or not box.has_point(one.foot+one.up))
+            var reach: float = one.foot.distance_to(node.multimesh.custom_aabb.get_center())
+            short += int(one.level.to < 10000.0 and node.visibility_range_end < one.level.to+reach)
+            short += int(one.level.to >= 10000.0 and node.visibility_range_end > 0.0)
+            short += int(node.visibility_range_begin > maxf(one.level.from-reach,0.0))
+        check(short == 0,"lod_boundaries (%s): a batch is drawn as long as one of its trees is, the far trees to any distance" % id)
+        var spare := 0.0
         for node: MultiMeshInstance3D in sector_nodes(forest):
             if node.visibility_range_end > 0.0:
-                spare = maxf(spare,node.visibility_range_end-want.lod_near_m-node.multimesh.custom_aabb.size.length()*0.5)
-        check(short == 0 and limited_far == 0,"lod_boundaries (%s): a cell is drawn until its last tree is handed over, a far sector always" % id)
-        check(spare < 3.0,"lod_boundaries (%s): and not longer than that (%.1f m)" % [id,spare])
-        var missing := 0
-        for step in 41: # 10 m of road each way through the boundaries of many trees, 0.25 m a step
-            missing += drawn_wrongly(forest,Vector3(4.0,2.4,60.0+step*0.25),want.lod_near_m)
-            missing += drawn_wrongly(forest,Vector3(4.0,2.4+step*1.5,70.0-step*0.25),want.lod_near_m)
-        check(missing == 0,"lod_boundaries (%s): on the road and in a climb every tree is drawn once" % id)
-    # The two levels must not decide by two expressions: one test in the shader, by the marks of the mesh.
-    var code: String = FileAccess.get_file_as_string("res://foliage.gdshaderinc")
-    check(code.count("hand_over") > 0 and code.count("< hand_over") == 1,"lod_boundaries: the shader compares the distance in one place")
+                var level: Dictionary = levels.filter(func(l: Dictionary) -> bool: return "_%s_" % l.name in node.name)[0]
+                spare = maxf(spare,node.visibility_range_end-level.to-node.multimesh.custom_aabb.size.length()*0.5)
+        check(spare < 3.0,"lod_boundaries (%s): and not much longer than that (%.1f m)" % [id,spare])
+        var wrong := 0
+        for step in 21: # 10 m of road each way through the boundaries of many trees, 0.5 m a step
+            wrong += drawn_wrongly(all,Vector3(4.0,2.4,60.0+step*0.5))
+            wrong += drawn_wrongly(all,Vector3(4.0,2.4+step*9.0,70.0-step*0.5))
+        check(wrong == 0,"lod_boundaries (%s): on the road and in a climb to 180 m every tree is drawn once" % id)
+
+## The shaders decide for themselves which level draws a tree: their rule is taken out of the code and
+## asked the same questions as the levels here. Both must ask it, and hide the tree when it says no.
+func the_rule_of_the_shader(forest: Node) -> void:
+    var include := RegEx.create_from_string("//[^\n]*").sub(FileAccess.get_file_as_string("res://foliage.gdshaderinc"),"",true)
+    var found := RegEx.create_from_string("bool drawn_here\\(highp float away\\) \\{\\s*return ([^;]+);\\s*\\}").search(include)
+    var rule := Expression.new()
+    check(found != null and rule.parse(found.get_string(1).replace("&&","and").replace("||","or").replace("!(","not ("),["away","level_from","level_to"]) == OK,
+        "the rule of the shader: %s" % (found.get_string(1) if found != null else "not found"))
+    if found == null:
+        return
+    for id: StringName in [&"balanced",&"mobile"]:
+        forest.apply_profile(profile(id))
+        var wrong := 0
+        for away: float in [0.0,0.5,14.9,29.999,30.0,30.001,44.999,45.0,45.001,79.999,80.0,80.001,149.999,150.0,150.001,560.0,3000.0]:
+            var drawing: Array = forest.levels.filter(func(level: Dictionary) -> bool: return rule.execute([away,
+                level.material.get_shader_parameter("level_from"),level.material.get_shader_parameter("level_to")]) == true)
+            wrong += int(drawing.size() != 1 or not (drawing[0].from <= away and away < drawing[0].to))
+        check(wrong == 0,"the rule of the shader (%s): one level at every distance, the one of forest_visuals.gd" % id)
+    check(include.count("level_from") == 2 and RegEx.create_from_string("\\blevel_to\\b").search_all(include).size() == 4,"the rule of the shader: nothing else decides by the two distances")
+    for file: String in ["foliage","foliage_cards"]:
+        var code := RegEx.create_from_string("//[^\n]*").sub(FileAccess.get_file_as_string("res://%s.gdshader" % file),"",true)
+        var asked := RegEx.create_from_string("void vertex\\(\\) \\{\\s*highp float away = distance\\(CAMERA_POSITION_WORLD, MODEL_MATRIX\\[3\\]\\.xyz\\);[^{}]*if \\(!drawn_here\\(away\\)\\) \\{\\s*VERTEX = vec3\\(0\\.0\\);\\s*MODELVIEW_MATRIX\\[3\\] = vec4\\(0\\.0, 0\\.0, 1\\.0, 1\\.0\\);\\s*\\}").search(code)
+        check(asked != null and code.count("drawn_here") == 1 and code.count("MODELVIEW_MATRIX") == 1,"the rule of the shader: %s.gdshader hides a tree of another level, and only then" % file)
 
 func profiles_change_the_batches(forest: Node) -> void:
     var ids := func() -> Array: return sector_nodes(forest).map(func(n: Node) -> int: return n.get_instance_id())
     var first: Array = ids.call()
     var nodes := Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
     var sectors: int = forest.sector_count
-    var material: Material = forest.material
     check(sectors > 1 and nodes > first.size(),"sector_count: %d" % sectors)
     forest.apply_profile(profile(&"mobile"))
     check(first == ids.call(),"the same profile keeps the same nodes")
@@ -241,75 +310,42 @@ func profiles_change_the_batches(forest: Node) -> void:
     finer.forest_cell_m = 24.0
     forest.apply_profile(finer)
     check(first.size() < ids.call().size() and forest.sector_count == sectors,"finer near cells: the same far sectors")
-    for id: StringName in [&"balanced",&"ultra",&"mobile"]:
-        forest.apply_profile(profile(id))
-    check(ids.call().size() == first.size() and forest.sector_count == sectors and forest.material == material
-        and nodes == Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
-        "mobile, balanced, ultra, mobile: as many nodes and sectors as before, none waiting to be freed")
+    check(cards_in_memory().is_empty() and forest.models.size() == 4,"a phone never loads the trees of a PC %s" % [cards_in_memory()])
+
+    forest.set_snow(0.4)
+    forest.apply_profile(profile(&"balanced"))
+    var of_pc: Array = ids.call()
+    check(cards_in_memory() == KEPT and forest.models.size() == 8,"a PC loads them")
+    check(forest.levels.all(func(level: Dictionary) -> bool: return is_equal_approx(level.material.get_shader_parameter("snow_cover"),0.4)),
+        "materials made later have the snow that lies")
+    forest.set_snow(0.0)
+    forest.apply_profile(profile(&"ultra"))
+    check(of_pc == ids.call(),"balanced and ultra have the same trees: the same nodes")
+    var pc_only := [weakref(forest.levels[0].material),weakref(forest.levels[1].material),weakref(forest.models.fir_full),weakref(forest.models.birch_sparse)]
+    forest.apply_profile(profile(&"mobile"))
+    check(ids.call().size() == first.size() and forest.sector_count == sectors and nodes == Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+        "phone, PC, phone: as many nodes and sectors as before, none waiting to be freed")
+    check(pc_only.all(func(gone: WeakRef) -> bool: return gone.get_ref() == null) and cards_in_memory().is_empty(),
+        "phone, PC, phone: no mesh, material or picture of the PC stays %s" % [cards_in_memory()])
     check(instances(forest).size() == forest.trees.size()*2,"and every tree still twice in the batches")
 
-## The box of the vertices that carry the tint of the tree (the leaves), or of the others.
-func mesh_box(mesh: Mesh, leaves: bool) -> AABB:
-    var arrays := mesh.surface_get_arrays(0)
-    var box: Variant = null
-    for i in arrays[Mesh.ARRAY_VERTEX].size():
-        if (arrays[Mesh.ARRAY_COLOR][i].a > 0.0) != leaves: continue
-        box = AABB(arrays[Mesh.ARRAY_VERTEX][i],Vector3.ZERO) if box == null else box.expand(arrays[Mesh.ARRAY_VERTEX][i])
-    return AABB() if box == null else box
+func cards_in_memory() -> Array:
+    return CARDS.filter(func(file: String) -> bool: return ResourceLoader.has_cached(file))
 
-func the_meshes_are_light(models: Dictionary, props: Dictionary) -> void:
-    var names := models.keys()
-    names.sort()
-    check(names == ["birch_far","birch_near","fir_far","fir_near"],"four meshes: %s" % [names])
-    # The box of the leaves of the old trees, 1 high: three cones, two balls.
-    var old := {}
-    for kind: String in ["fir","birch"]:
-        var parts: Array = OldTrees.parts([StringName(kind),Vector3.ZERO,1.0,0.0,Color.WHITE,Color.WHITE])
-        for part: Array in parts.slice(1):
-            var piece: AABB = part[1]*(OldTrees.cone() if part[0] == "pine" else props[part[0]]).get_aabb()
-            old[kind] = old[kind].merge(piece) if old.has(kind) else piece
-    var formats := {}
-    for name: String in models:
-        var mesh: ArrayMesh = models[name]
-        var arrays := mesh.surface_get_arrays(0)
-        var triangles: int = arrays[Mesh.ARRAY_INDEX].size()/3
-        var near := name.ends_with("near")
-        formats[mesh.surface_get_format(0)] = true
-        check(mesh.get_surface_count() == 1 and mesh.shadow_mesh == null and RenderingServer.mesh_get_surface(mesh.get_rid(),0).get("lods",[]).is_empty() and triangles <= (NEAR_TRIANGLES if near else FAR_TRIANGLES),
-            "%s: one surface, no extras, %d triangles, %d vertices" % [name,triangles,arrays[Mesh.ARRAY_VERTEX].size()])
-        var was: AABB = old[name.get_slice("_",0)]
-        var crown := mesh_box(mesh,true)
-        var trunk := mesh_box(mesh,false)
-        var wide := (crown.size.x+crown.size.z)/(was.size.x+was.size.z)
-        check(absf(crown.end.y/was.end.y-1.0) < 0.04 and absf(wide-1.0) < 0.08,
-            "%s: as high and wide as the old one (%.3f and %.3f of it)" % [name,crown.end.y/was.end.y,wide])
-        check(absf(trunk.position.y+0.05) < 0.003,"%s: the trunk goes 5 %% into the ground" % name)
-        var strange := 0
-        var moving := 0
-        var catching := 0
-        for i in arrays[Mesh.ARRAY_VERTEX].size():
-            var at: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
-            var marks: Vector2 = arrays[Mesh.ARRAY_TEX_UV2][i]
-            strange += int(marks.x > -0.99 if not near else marks.x < -0.01 or marks.x > 1.001)
-            strange += int(marks.y < -0.001 or marks.y > 1.001)
-            strange += int(near and at.y < 0.05 and marks.x > 0.01)
-            moving += int(marks.x > 0.7)
-            catching += int(marks.y > 0.5)
-        check(strange == 0 and (moving > 0) == near and catching > 0,"%s: marks of level, wind (0 at the root) and snow are in UV2" % name)
-    check(formats.size() == 1,"one vertex format for all: one shader variant")
-    # At the hand-over UV has brought the leaves of the near tree to the outline of the far one.
-    for kind: String in old:
-        var arrays: Array = (models[kind+"_near"] as ArrayMesh).surface_get_arrays(0)
-        var box: Variant = null
-        for i in arrays[Mesh.ARRAY_VERTEX].size():
-            if arrays[Mesh.ARRAY_COLOR][i].a == 0.0: continue
-            var at: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
-            var way: Vector2 = arrays[Mesh.ARRAY_TEX_UV][i]
-            at = Vector3(at.x*way.x,at.y+way.y,at.z*way.x)
-            box = AABB(at,Vector3.ZERO) if box == null else box.expand(at)
-        var far := mesh_box(models[kind+"_far"],true)
-        check(box.position.distance_to(far.position) < 0.03 and box.end.distance_to(far.end) < 0.03,
-            "%s: drawn in, the near tree fills the outline of the far one (%.3v, %.3v against %.3v, %.3v)" % [kind,box.position,box.end,far.position,far.end])
+## Android and the web packages leave the files out that only a PC loads.
+func packages_without_pc_trees() -> void:
+    var presets := ConfigFile.new()
+    presets.load("res://export_presets.cfg")
+    var left_out := {}
+    for section: String in presets.get_sections():
+        if not presets.has_section_key(section,"exclude_filter"): continue
+        var filters := Array(str(presets.get_value(section,"exclude_filter")).split(",",false))
+        left_out[presets.get_value(section,"name")] = Array(DirAccess.get_files_at("res://art/forest")).filter(func(file: String) -> bool:
+            return not file.ends_with(".import") and filters.any(func(filter: String) -> bool: return ("art/forest/"+file).matchn(filter.strip_edges())))
+    for name: String in ["Android","Web","Web Offline"]:
+        check(left_out[name] == ["foliage_1024.png","trees_pc.glb"],"the %s package leaves out the trees of a PC and their atlas %s" % [name,left_out[name]])
+    for name: String in ["Windows Desktop","macOS"]:
+        check(left_out[name].is_empty(),"the %s package has them" % name)
 
 func note_profile(node: Node) -> void:
     if node.get_script() == Terrain:
@@ -324,31 +360,48 @@ func in_the_game() -> void:
     current_scene = game
     for i in 30:
         await physics_frame
-    var want := profile(&"mobile" if MobileQuality.wanted() else &"balanced")
+    var want := running_profile()
     check(profile_at_entry == want,"lab.gd hands the course its profile before the course enters the tree")
     var forest: Node = game.course.get_node("Forest")
     check(forest.sector_count > 1 and is_equal_approx(forest.sector_m,want.forest_sector_m),"the game builds %.0f m sectors" % forest.sector_m)
     var ranges := func() -> Array: return sector_nodes(forest).map(func(n: GeometryInstance3D) -> Vector2: return Vector2(n.visibility_range_end,n.visibility_range_end_margin))
     var before: Array = ranges.call()
     MobileQuality.apply(game)
-    var limited := sector_nodes(forest).filter(func(n: GeometryInstance3D) -> bool: return n.visibility_range_end > 0.0 and not "_near_" in n.name)
+    var limited := sector_nodes(forest).filter(func(n: GeometryInstance3D) -> bool: return n.visibility_range_end > 0.0 and (old_look or "_far_" in n.name))
     check(limited.is_empty(),"phone limits: no far sector vanishes with distance (%d limited)" % limited.size())
-    check(before == ranges.call(),"phone limits: the ranges of the near cells are left alone")
+    check(before == ranges.call(),"phone limits: the ranges of the batches are left alone")
     if old_look:
         game.queue_free()
         return
-    check(game.warmup.has(forest.material),"the material of the trees is warmed up")
-    # A sample is drawn metres from the camera: a far tree would draw nothing there and compile nothing.
-    var samples: Array = game.warmup._samples.filter(func(s: Dictionary) -> bool: return s.material == forest.material)
-    check(samples.size() == 1 and samples[0].mesh in [forest.models.fir_near,forest.models.birch_near] and samples[0].instanced and samples[0].custom and not samples[0].shadow,
-        "by one sample: a near tree, as an instance with its own data")
+    var shaders := {}
+    for level: Dictionary in forest.levels:
+        shaders[level.material.shader] = level.name # of the last level of this shader
+    # A sample is drawn metres from the camera: a tree of another distance would draw nothing there and compile nothing.
+    var samples: Array = game.warmup._samples.filter(func(s: Dictionary) -> bool: return s.material is ShaderMaterial and shaders.has(s.material.shader))
+    var sampled := {}
+    for sample: Dictionary in samples:
+        sampled[sample.material.shader] = true
+    check(shaders.size() == (2 if want.forest_detail else 1) and samples.size() == shaders.size() and sampled.size() == shaders.size(),
+        "every shader of the trees is warmed up by one sample: %d" % samples.size())
+    var strange := 0
+    for sample: Dictionary in samples:
+        var meshes: Array = []
+        for level: Dictionary in forest.levels:
+            if level.material.shader == sample.material.shader:
+                meshes.append_array([forest.models["fir_"+level.name],forest.models["birch_"+level.name]])
+        strange += int(not sample.instanced or not sample.custom or sample.shadow or not sample.mesh in meshes
+            or sample.material.get_shader_parameter("level_from") != 0.0 or sample.material.get_shader_parameter("level_to") <= 10.0)
+    check(strange == 0,"the samples are trees with their own data, drawn near the camera, each with a mesh of its shader")
+    check(cards_in_memory() == (KEPT if want.forest_detail else []) and forest.models.size() == (8 if want.forest_detail else 4),
+        "the game loads the trees of a PC only on a PC %s" % [cards_in_memory()])
     game.winter.toggle()
     game.winter.advance(8.0,false)
-    var half: float = forest.material.get_shader_parameter("snow_cover")
+    var snow := func() -> Array: return forest.levels.map(func(level: Dictionary) -> float: return level.material.get_shader_parameter("snow_cover"))
+    var half: Array = snow.call()
     game.winter.toggle()
     game.winter.advance(1.0,false)
     game.winter.advance(1.0,false)
-    check(half > 0.3 and half < 0.5 and forest.material.get_shader_parameter("snow_cover") == 0.0,"snow lies on the trees with the cover of the winter (%.2f) and melts with it" % half)
+    check(half.min() > 0.3 and half.max() < 0.5 and snow.call().max() == 0.0,"snow lies on every level with the cover of the winter (%.2f) and melts with it" % half[0])
     game.queue_free()
 
 func _run() -> void:
@@ -357,21 +410,33 @@ func _run() -> void:
     else:
         reference = JSON.parse_string(FileAccess.get_file_as_string(Summary.PATH))
         sizes_per_profile()
+        packages_without_pc_trees()
         await scatter_is_stable()
         await no_new_tree_colliders()
         if old_look:
             await old_trees_are_in_sectors()
+        elif not CARDS.all(func(file: String) -> bool: return ResourceLoader.exists(file)):
+            check(false,"the PC has its trees: %s" % [CARDS])
         else:
-            var course := await build(&"mobile")
-            var forest: Node = course.get_node("Forest")
-            if forest.get("models") == null or forest.models.is_empty():
-                check(false,"the forest has its new trees")
-            else:
-                the_meshes_are_light(forest.models,course._prop)
-                await every_tree_has_both_levels(course)
-                profiles_change_the_batches(forest)
-                lod_boundaries(forest)
-            course.free()
+            await new_trees()
         await in_the_game()
     print("FAILURES %d" % failures)
     quit(int(failures > 0))
+
+func new_trees() -> void:
+    var course := await build(&"mobile")
+    var forest: Node = course.get_node("Forest")
+    var meshes := Meshes.new(check,course._prop)
+    meshes.opaque_trees(forest.models)
+    await every_tree_has_its_levels(course,&"mobile")
+    crowns_are_in_their_boxes(forest,&"mobile")
+    profiles_change_the_batches(forest)
+    forest.apply_profile(profile(&"balanced"))
+    meshes.trees_of_cards(forest.models)
+    meshes.fit_their_boxes(forest.models)
+    meshes.atlas(load(CARDS[1]))
+    await every_tree_has_its_levels(course,&"balanced")
+    crowns_are_in_their_boxes(forest,&"balanced")
+    lod_boundaries(forest)
+    the_rule_of_the_shader(forest)
+    course.free()
