@@ -126,12 +126,18 @@ func _weather(night: bool, snow: bool) -> void:
     lab.winter.cover = 1.0 if snow else 0.0
     lab.winter.haze = lab.winter.cover
 
+## The paint and the kit of the ordinary van, taken over from the garage that shows them (0 is the start van).
+func _trim(wanted: int) -> void:
+    if lab.garage.active_id != wanted:
+        lab.garage.swap_at(lab.garage.slots.find(wanted))
+
 ## Sets the whole state of a view, so that the views do not depend on their order.
 func _place(view: Dictionary) -> void:
     held.clear()
     await _ticks(1)
     var variant := int(view.get("variant",-1))
     lab._set_eight_variant(variant)
+    _trim(int(view.get("trim",0)))
     _weather(view.get("night",false),view.get("winter",false))
     var yaw := deg_to_rad(float(view.yaw))
     var y: float = view.y if view.has("y") else _ground_y(view.x,view.z)+(0.9 if variant<0 else 1.0)

@@ -16,6 +16,9 @@
     {"id": "G_hall", "x": 95.0, "z": -412.0, "y": 13.09, "yaw": 0, "camera": "chase"},
     {"id": "H_hangar", "x": 466.0, "z": 341.0, "yaw": -90, "camera": "chase"},
     {"id": "J_night", "x": 0.0, "z": 4.0, "yaw": 180, "camera": "chase", "winter": true, "night": true, "variant": 0},
-    {"id": "B_hood", "x": -344.0, "z": 533.0, "yaw": 180, "camera": "hood"}
+    {"id": "B_hood", "x": -344.0, "z": 533.0, "yaw": 180, "camera": "hood"},
+    {"id": "K_garage", "x": 290.2, "z": 619.0, "yaw": 180, "camera": "chase"},
+    {"id": "L_orange", "x": 13.2, "z": 164.0, "yaw": 183, "camera": "chase", "trim": 2, "grime": 1.0},
+    {"id": "L_flight", "x": 0.0, "z": 60.0, "yaw": 180, "camera": "orbit", "orbit": [35, -5, 7.0], "climb_ticks": 120}
   ]
 }
