@@ -273,6 +273,7 @@ func _ready() -> void:
         tilt.load_setting()
     assist.load_setting()
     course = Course.new()
+    course.profile = _graphics_profile() # the forest is batched once, by the size of this profile
     add_child(course)
     logbook.load_from(_logbook_path(),course.exploration_places().map(func(site: Dictionary) -> String: return site["id"]))
     if OS.has_feature("web"):

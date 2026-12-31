@@ -15,6 +15,7 @@ const ClayClimb = preload("res://clay_climb.gd")
 const CardboardTown = preload("res://cardboard_town.gd")
 const StartRampLayout = preload("res://start_ramp_layout.gd")
 const StartRamp = preload("res://start_ramp.gd")
+const Forest = preload("res://forest_visuals.gd")
 ## Continuous driving course. Coordinates are local to an origin-aligned course.
 ## Ground includes matching visual and wheel-ray geometry; water is a visual ford.
 const STAGES := [
@@ -57,6 +58,9 @@ var _prop: Dictionary = {}
 var _entries: Dictionary = {}
 ## Where every tree trunk and stone stands; headless runs cannot read it back from the MultiMeshes.
 var scatter_spots := PackedVector2Array()
+## Of graphics_profile.gd; lab.gd sets it before the course enters the tree. Empty: as on a PC.
+var profile: Dictionary = {}
+var _forest: Forest
 var _ground_mat: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
 
@@ -279,6 +283,10 @@ func _ready() -> void:
         _ground_strip(lo,hi,left,"Grass")
         _ground_strip(lo,hi,right,"Grass")
     _water()
+    _forest = Forest.new()
+    _forest.name = "Forest"
+    _forest.apply_profile(profile)
+    add_child(_forest)
     _scenery()
     _outer_terrain()
     _open_scenery()
@@ -314,6 +322,7 @@ func _ready() -> void:
     add_child(temple)
     temple.build(self)
     _flush()
+    _forest.commit_sectors()
 
 
 func _ground_strip(lo: int,hi: int,offsets: PackedFloat32Array,group: String) -> void:
@@ -412,6 +421,8 @@ func _scenery() -> void:
     _prop["stone"]=stone
     _prop["box"]=BoxMesh.new()
     _prop["roof"]=_gable_mesh()
+    _forest.meshes=_prop
+    _forest.material=_ground_mat
     for i: int in range(462):
         var z: float = _rng.randf_range(-24.0,407.0)
         var sign_x: float = -1.0 if i%2==0 else 1.0
@@ -487,22 +498,22 @@ func _fir(p: Vector3,h: float, skip_placement := false) -> void:
     var tint: Color = Color("#2f4939").lerp(Color("#5e7347"),_rng.randf())
     if skip_placement:
         return
-    _put("trunk",p+Vector3.UP*h*0.18,Vector3(h*0.067,h*0.37,h*0.067),Color("#544331"),rot)
-    for i: int in range(3):
-        var f: float = float(i)
-        var width: float = h*(0.49-f*0.12)
-        _put("pine",p+Vector3.UP*h*(0.46+f*0.19),Vector3(width,h*0.42,width),tint.lightened(f*0.075),rot+f*0.35)
+    _forest.add_tree(&"fir",p,h,rot,tint)
+    scatter_spots.append(Vector2(p.x,p.z))
 
 func _birch(p: Vector3,h: float, skip_placement := false) -> void:
     var rot: float = _rng.randf()*TAU
-    if not skip_placement:
-        _put("trunk",p+Vector3.UP*h*0.42,Vector3(h*0.060,h*0.85,h*0.060),Color("#d1c5a4"),rot)
+    var tints: Array[Color] = []
     for i: int in range(2):
-        var f: float = float(i)
-        var width: float = h*(0.41-f*0.14)
-        var tint := Color("#a58439").lerp(Color("#cab555"),_rng.randf())
-        if not skip_placement:
-            _put("stone",p+Vector3(-h*0.09+f*h*0.15,h*(0.73+f*0.16),h*0.035),Vector3(width,h*0.47,width),tint,rot+f)
+        tints.append(Color("#a58439").lerp(Color("#cab555"),_rng.randf()))
+    if skip_placement:
+        return
+    _forest.add_tree(&"birch",p,h,rot,tints[0],tints[1])
+    # The scatter lists the trunk and then both crowns: lost_temple and bus_stops read it.
+    scatter_spots.append(Vector2(p.x,p.z))
+    for i: int in range(2):
+        var crown: Vector3 = p+Forest.crown_offset(h,i)
+        scatter_spots.append(Vector2(crown.x,crown.z))
 
 func _post(x: float,z: float,h: float,w: float) -> void:
     var y: float = sample(x,z)
@@ -678,8 +689,8 @@ func _flush() -> void:
         n.name=key
         n.multimesh=mm
         n.material_override=_ground_mat
-        # Chunk culling still works; skip shadows on distant trees/grass-sized clutter.
-        if batch[0]=="stone" or batch[0]=="pine" or batch[0]=="trunk":
+        # Chunk culling still works; skip shadows on logs and stones.
+        if batch[0]=="stone" or batch[0]=="trunk":
             n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         add_child(n)
     _entries.clear()

@@ -53,13 +53,14 @@ static func apply(game: Node3D) -> int:
             g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     return limit_far_props(game,kept_nodes(game))
 
-## Never range-limited: the player's van, time-trial gates, and effects that draw
+## Never range-limited: the player's van, time-trial gates, the forest (a sector may be smaller than
+## HUGE, but a tree must show as far as the camera sees), and effects that draw
 ## world-space meshes from a node at the origin (tyre tracks, snow ruts, spray, smoke).
 ## Their bounds grow while driving, so a fixed range would hide them.
 static func kept_nodes(game: Node3D) -> Array[Node]:
     var keep: Array[Node] = [game.car]
     keep.append_array(game.gate_marks)
-    for effect: Node in [game.grass_tracks,game.winter,game.mud_fx,game.wet_fx,game.drift_smoke,game.flight,game.grime]:
+    for effect: Node in [game.grass_tracks,game.winter,game.mud_fx,game.wet_fx,game.drift_smoke,game.flight,game.grime,game.course.get_node_or_null("Forest")]:
         if is_instance_valid(effect):
             keep.append(effect)
     return keep
