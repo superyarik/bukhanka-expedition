@@ -13,6 +13,7 @@ const BICOLOR_GREEN := Color("#9ac2a8")
 const BICOLOR_WHITE := Color("#f1f0e5")
 const GEAR_NAME := "FleetGear"
 static var mint_texture: ImageTexture
+static var kit := {} # the meshes of the orange van's kit, see _build_kit()
 
 static func decorate(body: Node3D, wheel_visuals: Array[Node3D], door: Node3D, variant: int) -> Node3D:
     if not is_instance_valid(body):
@@ -169,81 +170,83 @@ static func transform_gear(gear: Node3D, flight_blend: float, drift_blend: float
     ladder.scale.y = lerpf(1.0,0.86,d)
 
 static func _make_expedition() -> Node3D:
+    if kit.is_empty():
+        _build_kit()
     var root := Node3D.new()
     root.name = GEAR_NAME
+    _part(root,"RoofRack",Vector3(0,1.674,0),kit.rack)
+    _part(root,"FrontBullbar",Vector3(0,0.28,-2.15),kit.guard)
+    var rear := _part(root,"RearCarrier",Vector3(0,0,2.12),kit.carrier)
+    var wheel := _part(rear,"RearSpare",Vector3(0.02,0.86,0.18),kit.spare).get_child(0) as MeshInstance3D
+    wheel.rotate_y(PI*0.5)
+    wheel.scale = Vector3(1.0,0.97,0.97)
+    _part(rear,"RearLadder",Vector3.ZERO,kit.ladder)
+    return root
+
+## The meshes of the kit, made once and shared by all vans: one for each group that moves, with one surface for each
+## material.
+static func _build_kit() -> void:
     var steel := _material(Color("#242932"),0.59,0.42)
     var dark := _material(Color("#1b1d21"),0.29,0.55)
     var gray := _material(Color("#5a6062"),0.66,0.38)
     var orange := _material(Color("#be5432"),0.32,0.37)
-    var rack := _part(root,"RoofRack",Vector3(0,1.674,0))
+    var rack := Metalwork.new()
     for height in [0.09,0.24]:
         var y: float = height
-        var rim := PackedVector3Array([
+        rack.tube(PackedVector3Array([
             Vector3(-0.74,y,-1.47),Vector3(-0.63,y,-1.61),Vector3(0.63,y,-1.61),Vector3(0.74,y,-1.47),
-            Vector3(0.74,y,1.47),Vector3(0.63,y,1.61),Vector3(-0.63,y,1.61),Vector3(-0.74,y,1.47)])
-        for i in rim.size():
-            _tube(rack,rim[i],rim[(i+1)%rim.size()],0.020,steel)
+            Vector3(0.74,y,1.47),Vector3(0.63,y,1.61),Vector3(-0.63,y,1.61),Vector3(-0.74,y,1.47),Vector3(-0.74,y,-1.47)]),0.020,steel)
     for x in [-0.73,0.73]:
         for z in [-1.22,-0.38,0.40,1.25]:
-            _box(rack,Vector3(x,-0.016,z),Vector3(0.13,0.047,0.18),dark)
-            _tube(rack,Vector3(x,-0.025,z),Vector3(x,0.24,z),0.018,steel)
-            _box(rack,Vector3(x,0.161,z),Vector3(0.046,0.15,0.07),dark)
+            rack.box(Vector3(x,-0.016,z),Vector3(0.13,0.047,0.18),dark)
+            rack.tube([Vector3(x,-0.025,z),Vector3(x,0.24,z)],0.018,steel)
+            rack.box(Vector3(x,0.161,z),Vector3(0.046,0.15,0.07),dark)
     for i in 12:
         var z := lerpf(-1.45,1.45,float(i)/11.0)
-        _box(rack,Vector3(0,0.083,z),Vector3(1.43,0.027,0.052),dark)
+        rack.box(Vector3(0,0.083,z),Vector3(1.43,0.027,0.052),dark)
     for x in [-0.44,0.0,0.44]:
-        _tube(rack,Vector3(x,0.075,-1.55),Vector3(x,0.075,1.55),0.015,steel)
-    var guard := _part(root,"FrontBullbar",Vector3(0,0.28,-2.15))
-    _box(guard,Vector3(0,-0.055,-0.045),Vector3(1.99,0.145,0.28),dark)
-    _box(guard,Vector3(0,0.019,-0.090),Vector3(1.92,0.047,0.30),steel)
-    var bar := PackedVector3Array([Vector3(-0.91,0.0,-0.10),Vector3(-0.91,0.49,-0.10),
+        rack.tube([Vector3(x,0.075,-1.55),Vector3(x,0.075,1.55)],0.015,steel,true)
+    kit.rack = rack.mesh()
+    var guard := Metalwork.new()
+    guard.box(Vector3(0,-0.055,-0.045),Vector3(1.99,0.145,0.28),dark)
+    guard.box(Vector3(0,0.019,-0.090),Vector3(1.92,0.047,0.30),steel)
+    guard.tube([Vector3(-0.91,0.0,-0.10),Vector3(-0.91,0.49,-0.10),
         Vector3(-0.87,0.588,-0.10),Vector3(-0.78,0.616,-0.10),Vector3(0.78,0.616,-0.10),
-        Vector3(0.87,0.588,-0.10),Vector3(0.91,0.49,-0.10),Vector3(0.91,0.0,-0.10)])
-    for i in bar.size()-1:
-        _tube(guard,bar[i],bar[i+1],0.033,steel)
+        Vector3(0.87,0.588,-0.10),Vector3(0.91,0.49,-0.10),Vector3(0.91,0.0,-0.10)],0.033,steel)
     for x in [-0.37,0.37]:
-        _tube(guard,Vector3(x,0.0,-0.142),Vector3(x,0.58,-0.116),0.026,steel)
-        _box(guard,Vector3(x,0.21,-0.148),Vector3(0.048,0.35,0.066),dark)
+        guard.tube([Vector3(x,0.0,-0.142),Vector3(x,0.58,-0.116)],0.026,steel,true)
+        guard.box(Vector3(x,0.21,-0.148),Vector3(0.048,0.35,0.066),dark)
     for y in [0.18,0.31]:
-        _tube(guard,Vector3(-0.36,y,-0.151),Vector3(0.36,y,-0.151),0.025,steel)
+        guard.tube([Vector3(-0.36,y,-0.151),Vector3(0.36,y,-0.151)],0.025,steel)
     for x in [-0.22,-0.11,0,0.11,0.22]:
-        _tube(guard,Vector3(x,0.17,-0.153),Vector3(x,0.315,-0.153),0.014,dark)
-    _box(guard,Vector3(0,0.109,-0.175),Vector3(0.39,0.11,0.116),dark)
-    _tube(guard,Vector3(-0.11,0.105,-0.246),Vector3(0.11,0.105,-0.246),0.023,gray)
+        guard.tube([Vector3(x,0.17,-0.153),Vector3(x,0.315,-0.153)],0.014,dark)
+    guard.box(Vector3(0,0.109,-0.175),Vector3(0.39,0.11,0.116),dark)
+    guard.tube([Vector3(-0.11,0.105,-0.246),Vector3(0.11,0.105,-0.246)],0.023,gray,true)
     for x in [-0.57,0.57]:
-        _box(guard,Vector3(x,-0.113,-0.127),Vector3(0.112,0.077,0.068),orange)
-    var rear := _part(root,"RearCarrier",Vector3(0,0,2.12))
-    _box(rear,Vector3(0,0.295,0.02),Vector3(1.88,0.14,0.19),dark) # on the bumper, over the fog lamp
+        guard.box(Vector3(x,-0.113,-0.127),Vector3(0.112,0.077,0.068),orange)
+    kit.guard = guard.mesh()
+    var rear := Metalwork.new()
+    rear.box(Vector3(0,0.295,0.02),Vector3(1.88,0.14,0.19),dark) # on the bumper, over the fog lamp
     # The spare wheel hangs clear of the reversing lamp on the left door.
-    _tube(rear,Vector3(0.44,0.35,0.034),Vector3(0.01,0.71,0.074),0.024,steel)
-    _tube(rear,Vector3(0.02,0.36,0.045),Vector3(0.02,0.80,0.082),0.038,steel)
-    _box(rear,Vector3(0.01,0.823,0.10),Vector3(0.34,0.22,0.105),dark)
-    var spare := _part(rear,"RearSpare",Vector3(0.02,0.86,0.18))
-    var wheel := STOCK_WHEEL.instantiate() as Node3D
-    spare.add_child(wheel)
-    wheel.rotate_y(PI*0.5)
-    wheel.scale = Vector3(1.0,0.97,0.97)
-    _treat_spare(wheel)
-    var ladder := _part(rear,"RearLadder",Vector3.ZERO)
+    rear.tube([Vector3(0.44,0.35,0.034),Vector3(0.01,0.71,0.074)],0.024,steel)
+    rear.tube([Vector3(0.02,0.36,0.045),Vector3(0.02,0.80,0.082)],0.038,steel)
+    rear.box(Vector3(0.01,0.823,0.10),Vector3(0.34,0.22,0.105),dark)
+    kit.carrier = rear.mesh()
+    var ladder := Metalwork.new()
     for x in [0.57,0.81]:
-        _tube(ladder,Vector3(x,0.37,0.075),Vector3(x,1.58,0.075),0.023,steel)
-        _tube(ladder,Vector3(x,1.58,0.075),Vector3(x,1.90,-0.48),0.023,steel)
+        ladder.tube([Vector3(x,0.37,0.075),Vector3(x,1.58,0.075),Vector3(x,1.90,-0.48)],0.023,steel,true)
     for y in [0.44,0.66,0.88,1.10,1.32,1.54]:
-        _tube(ladder,Vector3(0.57,y,0.074),Vector3(0.81,y,0.074),0.020,steel)
-    return root
-
-static func _treat_spare(root: Node3D) -> void:
-    for m in _mesh_children(root):
-        if not m.mesh:
-            continue
-        for i in m.mesh.get_surface_count():
-            var part := m.get_active_material(i) as StandardMaterial3D
-            if part:
-                var stamp := part.duplicate() as StandardMaterial3D
-                if part.resource_name == "rim":
-                    stamp.albedo_color = RIMS[2]
-                stamp.resource_name = "fleet_gear"
-                m.set_surface_override_material(i,stamp)
+        ladder.tube([Vector3(0.57,y,0.074),Vector3(0.81,y,0.074)],0.020,steel)
+    kit.ladder = ladder.mesh()
+    var stock := STOCK_WHEEL.instantiate() as Node3D
+    kit.spare = _mesh_children(stock)[0].mesh.duplicate()
+    stock.free()
+    for i in kit.spare.get_surface_count():
+        var coat := kit.spare.surface_get_material(i).duplicate() as StandardMaterial3D
+        if coat.resource_name == "rim":
+            coat.albedo_color = RIMS[2]
+        coat.resource_name = "fleet_gear"
+        kit.spare.surface_set_material(i,coat)
 
 static func _mesh_children(root: Node3D) -> Array[MeshInstance3D]:
     var out: Array[MeshInstance3D] = []
@@ -261,33 +264,83 @@ static func _material(c: Color,metal: float,rough: float) -> StandardMaterial3D:
     material.resource_name = "fleet_gear"
     return material
 
-static func _part(root: Node3D,n: String, p: Vector3) -> Node3D:
+static func _part(root: Node3D,n: String,p: Vector3,mesh: Mesh) -> Node3D:
     var node := Node3D.new()
     node.name = n
     node.position = p
     root.add_child(node)
+    var item := MeshInstance3D.new()
+    item.name = "Mesh"
+    item.mesh = mesh
+    node.add_child(item)
     return node
 
-static func _box(root: Node3D,p: Vector3,size: Vector3,mat: StandardMaterial3D) -> MeshInstance3D:
-    var mesh := BoxMesh.new()
-    mesh.size = size
-    mesh.material = mat
-    var item := MeshInstance3D.new()
-    item.position = p
-    item.mesh = mesh
-    root.add_child(item)
-    return item
+## Boxes and tubes that become one mesh, one surface for each material.
+class Metalwork:
+    const SIDES := 8
+    var parts := {} # material -> [points, normals, indices]
 
-static func _tube(root: Node3D,a: Vector3,b: Vector3,r: float,m: StandardMaterial3D) -> void:
-    var mesh := CylinderMesh.new()
-    mesh.radial_segments = 8
-    mesh.rings = 1
-    mesh.bottom_radius = r
-    mesh.top_radius = r
-    mesh.height = a.distance_to(b)
-    mesh.material = m
-    var item := MeshInstance3D.new()
-    item.mesh = mesh
-    item.position = (a+b)*0.5
-    item.quaternion = Quaternion(Vector3.UP,(b-a).normalized())
-    root.add_child(item)
+    func _arrays(mat: StandardMaterial3D) -> Array:
+        if not parts.has(mat):
+            parts[mat] = [PackedVector3Array(),PackedVector3Array(),PackedInt32Array()]
+        return parts[mat]
+
+    func box(p: Vector3,size: Vector3,mat: StandardMaterial3D) -> void:
+        var to := _arrays(mat)
+        for axis in 3:
+            for way: float in [-1.0,1.0]:
+                var n := Vector3.ZERO
+                n[axis] = way
+                var u := Vector3.ZERO
+                u[(axis+1)%3] = 1.0
+                var v := n.cross(u)
+                var first: int = to[0].size()
+                for corner: Vector2 in [Vector2(-1,-1),Vector2(-1,1),Vector2(1,1),Vector2(1,-1)]:
+                    to[0].append(p+(n+u*corner.x+v*corner.y)*size*0.5)
+                    to[1].append(n)
+                to[2].append_array([first,first+1,first+2,first,first+2,first+3])
+
+    ## A tube with eight sides along a line, mitred where it bends. `ends` closes it: for an end that stands free.
+    func tube(line: PackedVector3Array,r: float,mat: StandardMaterial3D,ends := false) -> void:
+        var to := _arrays(mat)
+        var closed := line[0].is_equal_approx(line[-1])
+        var last := line.size()-2
+        for k in last+1:
+            var way := (line[k+1]-line[k]).normalized()
+            var turn := Quaternion(Vector3.UP,way)
+            var before := line[k]-line[k-1] if k>0 else line[last+1]-line[last] if closed else way
+            var after := line[k+2]-line[k+1] if k<last else line[1]-line[0] if closed else way
+            var first: int = to[0].size()
+            for end: Array in [[line[k],before],[line[k+1],after]]:
+                var cut: Vector3 = way+end[1].normalized() # across the mitre
+                for i in SIDES:
+                    var out := turn*Vector3(sin(TAU*i/SIDES),0,cos(TAU*i/SIDES))
+                    to[0].append(end[0]+out*r-way*(r*out.dot(cut)/way.dot(cut)))
+                    to[1].append(out)
+            for i in SIDES:
+                var next := (i+1)%SIDES
+                to[2].append_array([first+i,first+SIDES+i,first+next,first+next,first+SIDES+i,first+SIDES+next])
+            if ends and k==0:
+                _cap(to,first,-way,false)
+            if ends and k==last:
+                _cap(to,first+SIDES,way,true)
+
+    func _cap(to: Array,ring: int,way: Vector3,forward: bool) -> void:
+        var first: int = to[0].size()
+        for i in SIDES:
+            to[0].append(to[0][ring+i])
+            to[1].append(way)
+        for i in range(1,SIDES-1):
+            to[2].append_array([first,first+i+1,first+i] if forward else [first,first+i,first+i+1])
+
+    func mesh() -> ArrayMesh:
+        var made := ArrayMesh.new()
+        for mat: StandardMaterial3D in parts:
+            var arrays := []
+            arrays.resize(Mesh.ARRAY_MAX)
+            arrays[Mesh.ARRAY_VERTEX] = parts[mat][0]
+            arrays[Mesh.ARRAY_NORMAL] = parts[mat][1]
+            arrays[Mesh.ARRAY_INDEX] = parts[mat][2]
+            made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+            made.surface_set_material(made.get_surface_count()-1,mat)
+        return made

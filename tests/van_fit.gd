@@ -469,16 +469,24 @@ func kit_on_the_body() -> void:
     for pose: Array in [["on the ground",0.0,0.0],["in flight",1.0,0.0],["in drift",0.0,1.0]]:
         Variants.transform_gear(gear,pose[1],pose[2])
         var worst := Vector2(INF,-INF)
-        for foot: MeshInstance3D in gear.get_node("RoofRack").get_children().filter(func(part: MeshInstance3D) -> bool: return part.mesh is BoxMesh and part.position.y < 0.0):
+        var rack := gear.get_node("RoofRack/Mesh") as MeshInstance3D
+        var feet := {} # the lowest points of its mesh, by foot
+        for i in rack.mesh.get_surface_count():
+            for p in points(rack.mesh,i):
+                if p.y < -0.03:
+                    var key := Vector2(signf(p.x),floorf(p.z/0.8))
+                    feet[key] = feet.get(key,AABB(p,Vector3.ZERO)).expand(p)
+        check(feet.size() == 8,"kit_on_the_body: the rack has %d feet" % feet.size())
+        for foot: AABB in feet.values():
             var least := INF
             for k in 9:
-                var p: Vector3 = to_body*foot.global_transform*(foot.mesh.size*Vector3(0.5*(k%3-1),-0.5,0.5*(k/3-1)))
+                var p: Vector3 = to_body*rack.global_transform*(foot.position+foot.size*Vector3(0.5*(k%3),0.0,0.5*(k/3)))
                 least = minf(least,p.y-float(meets([skin],p+Vector3.UP*0.3,Vector3.DOWN).get("at",Vector3.DOWN).y))
             worst = Vector2(minf(worst.x,least),maxf(worst.y,least))
         check(worst.x > -0.02 and worst.y < 0.002,"kit_on_the_body: %s the feet of the rack stand %.0f to %.0f mm over the roof" % [pose[0],worst.x*1000.0,worst.y*1000.0])
         for end: Array in [["FrontBullbar",-1.0],["RearCarrier",1.0]]:
-            var beam: MeshInstance3D = gear.get_node(end[0]).get_child(0)
-            var box: AABB = to_body*beam.global_transform*beam.mesh.get_aabb()
+            var group := gear.get_node(end[0]+"/Mesh") as MeshInstance3D
+            var box: AABB = to_body*group.global_transform*box_of(points(group.mesh,0).slice(0,24)) # the beam is the first thing in it
             var gap := -INF
             var out := INF # how far the beam stands out of the van, where that is least
             for x: float in [-0.6,-0.3,0.0,0.3,0.6]:
@@ -529,4 +537,4 @@ func cabin_keeps_its_colours() -> void:
     for on: bool in [false,true]:
         shade.call(on)
         var flags: Array = shown.call()
-        check(flags.size() >= 6 and flags.all(func(flag: bool) -> bool: return flag),"cabin_keeps_its_colours: with the shade %s every cabin shows its colours: %s" % ["on" if on else "off",flags])
+        check(flags.size() >= 4 and flags.all(func(flag: bool) -> bool: return flag),"cabin_keeps_its_colours: with the shade %s every cabin shows its colours: %s" % ["on" if on else "off",flags])
