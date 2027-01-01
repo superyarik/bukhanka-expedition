@@ -401,7 +401,7 @@ func in_the_game() -> void:
     var warmed := ShaderWarmup.new() # the one of the game has let go of its keys
     var samples: Node3D = game.course.get_node("Forest").warm_up_samples()
     warmed.add_tree(samples)
-    check(game.warmup.has(batch.material_override,true) and warmed._keys.has([batch.material_override.shader.get_instance_id(),warmed._format(batch.multimesh.mesh),true,true,false]),"the warm-up of the trees compiles all that it needs")
+    check(game.warmup.has(batch.material_override,true) and warmed._keys.keys().any(func(key: Array) -> bool: return key.slice(0,5) == [batch.material_override.shader.get_instance_id(),warmed._format(batch.multimesh.mesh),true,true,false]),"the warm-up of the trees compiles all that it needs")
     samples.free()
     warmed.free()
     batch = null
