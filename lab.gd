@@ -1410,7 +1410,8 @@ func _show_graphics(open: bool) -> void:
 
 func _let_go(actions: Array) -> void:
     for action: String in actions:
-        Input.action_release(action)
+        if InputMap.has_action(action): # the window may lose the focus before the game is built
+            Input.action_release(action)
 
 ## Which key comes next; under the map also the colours that are on it now.
 func _map_caption() -> String:

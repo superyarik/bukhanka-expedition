@@ -19,6 +19,11 @@ var game: Node3D
 var car: Vehicle
 var phone := MobileQuality.wanted()
 
+class Errors extends Logger:
+    var seen := PackedStringArray()
+    func _log_error(_function: String,_file: String,_line: int,code: String,rationale: String,_notify: bool,_type: int,_traces: Array[ScriptBacktrace]) -> void:
+        seen.append(rationale if rationale else code)
+
 func _initialize() -> void:
     call_deferred("_run")
 
@@ -1064,6 +1069,15 @@ func labels_fit() -> void:
         if words.position.y>=500.0 and words.get_parent() is CanvasLayer:
             check(words.position.x+words.get_minimum_size().x<=948.0,"labels_fit: the line of keys at %.0f ends inside the screen (%.0f)" % [words.position.y,words.position.x+words.get_minimum_size().x])
 
+## The player goes to another window while the game is still loading: it has nothing to let go of yet.
+func focus_lost_before_the_start() -> void:
+    var errors := Errors.new()
+    var early := not InputMap.has_action("Throttle")
+    OS.add_logger(errors)
+    game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+    OS.remove_logger(errors)
+    check(early and errors.seen.is_empty(),"focus_lost_before_the_start: %d errors %s" % [errors.seen.size(),errors.seen.slice(0,2)])
+
 func in_the_game() -> void:
     var words := {}
     for file: String in OTHERS:
@@ -1072,6 +1086,7 @@ func in_the_game() -> void:
     Settings.new(TEST_FILE).save_choice(&"ultra")
     var saved := bytes(TEST_FILE)
     game = load("res://lab.tscn").instantiate()
+    focus_lost_before_the_start()
     root.add_child(game)
     current_scene = game
     await ticks(40)
