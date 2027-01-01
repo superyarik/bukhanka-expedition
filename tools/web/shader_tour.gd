@@ -51,15 +51,12 @@ func _run() -> void:
 
 ## The whole world as the warm-up of an app draws it: what this drive passes by, and each headlamp alone.
 func _all_kinds() -> void:
-    var warmup: Node = game.ShaderWarmup.new()
-    game.add_child(warmup)
-    warmup.add_kinds(game)
-    warmup.beside = game.warmup.beside
-    for beam: SpotLight3D in game.lamps.beams:
-        warmup.add_lamp(beam)
-    await warmup.run(game.chase)
-    _expect(warmup.done and warmup.count>10,"the world is drawn")
-    warmup.queue_free()
+    game.warmup = game.ShaderWarmup.new()
+    game.add_child(game.warmup)
+    game.warmup.brief = false
+    game.warmup.add_kinds(game)
+    await game._warm_shaders()
+    _expect(game.warmup.done and game.warmup.count>20,"the world is drawn")
 
 func _expect(ok: bool, what: String) -> void:
     if not ok:

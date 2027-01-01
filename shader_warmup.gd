@@ -15,6 +15,10 @@ const DISTANCE := 3.0   # metres in front of the camera, where a sample is drawn
 var count := 0
 ## Each sample is drawn here and out of reach of it: the kinds of lamps that reach a mesh shape its shader.
 var beside: OmniLight3D
+## A browser has the shaders ready from the list in its page (tools/web/shader_primer.js), but each one drawn here still
+## makes a visit 10-20 ms longer. There a sample is drawn once, in the light of `beside`, and no headlamp burns alone: what
+## that leaves out comes into sight later, a few at a time.
+var brief := OS.has_feature("web")
 var running := false # the cover is up and the tree is paused
 var done := false
 var draws := DisplayServer.get_name()!="headless" # no renderer: there is no frame to wait for
@@ -134,8 +138,9 @@ func _draw(camera: Camera3D) -> void:
         lamps.append(lamp)
     var nodes: Array[GeometryInstance3D] = []
     var far: Array[GeometryInstance3D] = []
+    var sides: Array = [false] if not is_instance_valid(beside) else [true] if brief else [true,false]
     for i in _samples.size():
-        for near: bool in [true,false] if is_instance_valid(beside) else [false]:
+        for near: bool in sides:
             var node := _make_sample(_samples[i],i%PER_FRAME)
             camera.add_child(node)
             if near:
@@ -145,7 +150,7 @@ func _draw(camera: Camera3D) -> void:
                 far.append(node)
     var nights: Array = [[],lamps]
     # A lamp with a shadow lights in a pass of its own, and some things are in the light of one lamp only.
-    for shadow: bool in [true,false]:
+    for shadow: bool in [true,false] if not brief else []:
         var some := lamps.filter(func(lamp: Light3D) -> bool: return lamp.shadow_enabled==shadow)
         if not some.is_empty() and some.size()<lamps.size():
             nights.append(some)

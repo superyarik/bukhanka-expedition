@@ -190,5 +190,31 @@ func _run() -> void:
         lit.queue_free()
         for beam: Node in lit._lamps:
             beam.queue_free()
+    # In a browser each shader makes every visit longer: a sample is drawn once, near the lamp, and never with one headlamp alone.
+    check(not warmup.brief,"an app draws each sample near and far")
+    var short := ShaderWarmup.new()
+    game.add_child(short)
+    short.brief = true
+    short.draws = true
+    short.frame_drawn = process_frame
+    short.beside = lamp
+    short.add(material,BoxMesh.new())
+    for i in 2:
+        var beam: SpotLight3D = game.lamps.beams[i].duplicate()
+        beam.shadow_enabled = i==0
+        short.add_lamp(beam)
+    var distances: Array = []
+    var passes := 0
+    short.run(game.chase)
+    while short.running:
+        passes += 1
+        distances = game.chase.get_children().filter(func(node: Node) -> bool: return node is GeometryInstance3D and node.material_override==material).map(
+            func(node: Node3D) -> bool: return node.global_position.distance_to(lamp.global_position)<lamp.omni_range)
+        await process_frame
+    check(distances==[true],"a browser draws a sample once, in the light of the cabin lamp: %s" % [distances])
+    check(passes==2,"once by day and once with both lamps: %d" % passes)
+    short.queue_free()
+    for beam: Node in short._lamps:
+        beam.queue_free()
     await process_frame
     quit(int(failures!=0))
