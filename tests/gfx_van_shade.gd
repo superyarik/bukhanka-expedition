@@ -1,7 +1,7 @@
 extends SceneTree
 ## The baked shade of the van's body (art/tools/bake_van_shade.py): which surfaces carry vertex colours, how dark
 ## they are, that they leave the levels of detail alone, and that the van in the game shows them or, on a phone
-## profile and with --gfx-disable=van_shade, none. The side door has none.
+## profile and with --gfx-disable=van_shade, none. The side door has none. The same for both 8×8 and their chassis.
 ## Run plain, with -- --mobile-quality and with -- --gfx-disable=van_shade. Run with --fixed-fps 120.
 const Variants = preload("res://van_variants.gd")
 const BODY = preload("res://art/van_body.glb")
@@ -15,6 +15,9 @@ const PARKED := "res://art/van_parked.glb"
 ## The first level of the paint without a shade: its triangles and its error in metres, which sets the distance of
 ## the switch. A larger error keeps a phone on the full mesh, twice the triangles, for longer.
 const LEVEL := [4119,0.0175]
+## Both 8×8: the paint of the van for its filler pockets, and the chassis that stands in the shade of the body.
+const EIGHTS := {"res://art/bukhanka_8x8_van.glb":["Bukhanka van slate","steel","Tracked chassis charcoal","Armor satin black","Wear edges"],
+    "res://art/bukhanka_8x8_cab.glb":["steel","Tracked chassis charcoal","Armor satin black","Wear edges"]}
 var failures := 0
 
 func _initialize() -> void:
@@ -74,6 +77,79 @@ func _model(mesh: Mesh) -> void:
     check(arches[0]<0.6 and arches[1]>=8,"the inner walls of the arches are dark at the top: %.2f on %d corners" % arches)
     var level := _first_level(mesh)
     check(level[0]<=LEVEL[0] and level[1]<LEVEL[1]+0.0001,"the shade leaves the first level of the paint alone: %d triangles at %.4f m" % level)
+
+func _eight_model(path: String) -> void:
+    var label := path.get_file()
+    var model: Node3D = load(path).instantiate()
+    root.add_child(model)
+    var wrong := []
+    var found := {}
+    var darkest := 1.0
+    var tinted := 0
+    var high := 1.0 # the darkest paint beside the pockets
+    var pockets := [1.0,1.0]
+    var below := 0.0 # the lightest of what looks down under the body
+    for part: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count():
+            var surface: String = part.mesh.surface_get_material(i).resource_name
+            var colours := _colours(part.mesh,i)
+            if surface=="cabin":
+                continue
+            if (surface in EIGHTS[path])==colours.is_empty():
+                wrong.append(surface)
+            found[surface] = true
+            var arrays := part.mesh.surface_get_arrays(i)
+            for v in colours.size():
+                var at: Vector3 = part.global_transform*arrays[Mesh.ARRAY_VERTEX][v]
+                var c := colours[v]
+                darkest = minf(darkest,c.r)
+                tinted += int(maxf(absf(c.r-c.g),absf(c.r-c.b))>0.001)
+                if surface=="Bukhanka van slate":
+                    if absf(at.x)>0.79 and at.y>0.69 and at.y<0.93 and at.z>-0.63 and at.z<0.12:
+                        pockets[int(at.x>0.0)] = minf(pockets[int(at.x>0.0)],c.r)
+                    else:
+                        high = minf(high,c.r)
+                elif surface=="Tracked chassis charcoal" and String(part.name)=="Chassis8x8" and arrays[Mesh.ARRAY_NORMAL][v].y<-0.95 and absf(at.x)<0.5 and absf(at.z)<1.7:
+                    below = maxf(below,c.r)
+    model.free()
+    check(wrong.is_empty() and found.has_all(EIGHTS[path]),"%s: chassis and steel are shaded, glass, lamps, timber and sills are not: %s" % [label,wrong])
+    check(darkest>=0.34 and darkest<0.55 and tinted==0 and high>0.98,"%s: a grey shade from %.2f, the panels are clean: %.2f" % [label,darkest,high])
+    check(below<0.6,"%s: the frame is dark from below: %.2f" % [label,below])
+    check(path.ends_with("cab.glb") or pockets.max()<0.5,"%s: the filler pockets are dark: %.2f left, %.2f right" % [label,pockets[0],pockets[1]])
+
+## Every shaded surface under `art`: whether the player sees the shade.
+func _eight_shown(label: String, art: Node3D, off: bool) -> void:
+    var wrong := []
+    var count := 0
+    for part: MeshInstance3D in art.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count() if part.mesh is ArrayMesh else 0:
+            var material := part.get_active_material(i) as StandardMaterial3D
+            if material.resource_name=="cabin":
+                if not material.vertex_color_use_as_albedo:
+                    wrong.append("cabin")
+            elif not _colours(part.mesh,i).is_empty():
+                count += 1
+                if material.vertex_color_use_as_albedo==off:
+                    wrong.append(material.resource_name)
+    check(count>=8 and wrong.is_empty(),"%s: shade %s on %d surfaces, wrong %s" % [label,"off" if off else "on",count,wrong])
+
+func _eights(game: Node3D, off: bool) -> void:
+    for variant in 2:
+        _eight_shown("the parked 8x8 %d" % variant,game.mountain_fleet.parked[variant],off)
+        game._set_eight_variant(variant)
+        _eight_shown("the driven 8x8 %d" % variant,game.big_body_art[variant],off)
+    # The graphics switch of the menu takes them along.
+    for on: bool in [false,true]:
+        game.graphics._van({"van_shade":on},{"van_shade":not on})
+        var hidden: bool = not on or _switched_off()
+        for body: Node3D in game.big_body_art+game.mountain_fleet.parked:
+            _eight_shown("after the switch, %s" % body.name,body,hidden)
+    game.graphics._van({"van_shade":not off},{"van_shade":off})
+    game._set_eight_variant(-1)
+
+## With --gfx-disable=van_shade it stays off whatever the graphics are.
+func _switched_off() -> bool:
+    return Array(OS.get_cmdline_user_args()).any(func(arg: String) -> bool: return arg.begins_with("--gfx-disable=") and "van_shade" in arg.trim_prefix("--gfx-disable=").split(","))
 
 ## Triangles and error of the first level of detail of the paint.
 func _first_level(mesh: Mesh) -> Array:
@@ -248,6 +324,8 @@ func _surfaces(root_node: Node, shown: bool) -> Array:
 
 func _run() -> void:
     _model(_mesh(BODY))
+    for path: String in EIGHTS:
+        _eight_model(path)
     var off := MobileQuality.wanted() # as 0.39.0: the paint without its vertex colours
     for arg in OS.get_cmdline_user_args():
         off = off or (arg.begins_with("--gfx-disable=") and "van_shade" in arg.trim_prefix("--gfx-disable=").split(","))
@@ -265,6 +343,7 @@ func _run() -> void:
         Variants.decorate(game.body_art,game.garage.wheels,game.taxi.door_art,paint)
         _shown("paint %d" % paint,game.body_art,off,SHADED.size())
     await _washed(game)
+    _eights(game,off)
     # The shower has just sounded. The audio thread lets go of a freed sound on its next mix, in real
     # time; with --fixed-fps the frames pass faster than that and the sound counts as leaked at exit.
     game.queue_free()

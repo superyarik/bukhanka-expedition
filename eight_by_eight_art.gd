@@ -1,10 +1,12 @@
 extends RefCounted
-## Model reference: the Bukhanka van and the Golovastik flatbed shells on the same balloon-tyred chassis.
+## Model reference: the Bukhanka van and the Golovastik flatbed shells on the same balloon-tyred chassis. Both wear the
+## body of the ordinary van (`art/tools/build_eight_by_eight_game.py`), LIFT higher.
 ## Local -Z is forward, and wheel instances are centered and rotate about X.
 
 const VAN := preload("res://art/bukhanka_8x8_van.glb")
 const CAB := preload("res://art/bukhanka_8x8_cab.glb")
 const TYRE := preload("res://art/bukhanka_8x8_wheel.glb")
+const LIFT := Vector3(0,0.3,0)
 
 static func body(variant: int) -> Node3D:
     var skin := (CAB if variant==1 else VAN).instantiate() as Node3D
@@ -12,11 +14,10 @@ static func body(variant: int) -> Node3D:
         skin.add_child(gifts(),true)
     return skin
 
-## Where the wiper rig sits on a shell: the stock pair raised with the 0.3 m body offset, at the
-## base of the windshield. Both GLBs already carry that pair; `WinterWeather.add_wipers` uses it
-## as the fallback mount for a skin without one.
+## Where the wiper rig sits on a shell: the stock pair raised with the body. Both GLBs already carry that
+## pair; `WinterWeather.add_wipers` uses it as the fallback mount for a skin without one.
 static func wiper_mount(_variant: int) -> Transform3D:
-    return Transform3D(Basis.IDENTITY,Vector3(0,0.3,0))
+    return Transform3D(Basis.IDENTITY,LIFT)
 
 ## Tow ball centre in car coordinates. Both shells carry the same rear tow-hook housing on the
 ## frame (x +-0.155, y 0.19..0.37, z 2.03..2.26), so the ball sits on a bracket plate that
@@ -32,28 +33,28 @@ static func hitch_bracket() -> Array:
 static func wheel() -> Node3D:
     return TYRE.instantiate() as Node3D
 
-## Lamp points in car coordinates, taken from the centres of the lens surfaces in the GLBs
-## (`vanlamp_head*`, `vanlamp_tail`, `Tail lamp*`). Variant -1 is the stock van from `lab.gd`, whose model
-## has all its lamps but the fog lamps (see the points in `art/tools/build_van.py`).
+## Lamp points in car coordinates, on the lenses of the GLBs (`vanlamp_*`, `Tail lamp`). Variant -1 is the
+## stock van from `lab.gd`, see the points in `art/tools/build_van.py`; the lamps of its body are LIFT higher on the 8×8.
+## The models have all their lamps but the fog lamps and, on the flatbed, the white one and the amber ones at the rear.
 ## `head` is a little ahead of the lens so the beam never starts inside the body.
-## `reverse` and `fog_rear` follow photos of real vans: one white lamp on the left rear door above
+## `reverse` and `fog_rear` follow photos of real vans: one white lamp on the left rear door beside
 ## the plate (on the flatbed: beside the left cluster), one red fog lamp hung under the left half of
 ## the rear bumper. `fog`: round lamps standing on the front bumper of the stock van, between grille and
 ## corner lamp (`fog_round`), rectangular ones under the bumper of the 8×8.
 static func lamp_mounts(variant: int) -> Dictionary:
+    var lift := Vector3.ZERO if variant<0 else LIFT
+    var head: Array[Vector3] = [Vector3(-0.596,0.676,-2.075)+lift,Vector3(0.596,0.676,-2.075)+lift]
+    var tail: Array[Vector3] = [Vector3(-0.839,0.615,2.144)+lift,Vector3(0.839,0.615,2.144)+lift]
+    var reverse := Vector3(-0.430,0.697,2.180)+lift
     if variant<0:
-        return {"head":[Vector3(-0.596,0.676,-2.075),Vector3(0.596,0.676,-2.075)] as Array[Vector3],
-            "tail":[Vector3(-0.839,0.615,2.144),Vector3(0.839,0.615,2.144)] as Array[Vector3],
-            "fog":[Vector3(-0.505,0.425,-2.17),Vector3(0.505,0.425,-2.17)] as Array[Vector3],"fog_round":true,
-            "fog_rear":Vector3(-0.826,0.150,2.16),"reverse":Vector3(-0.430,0.697,2.180),"tail_z":2.15}
-    var head: Array[Vector3] = [Vector3(-0.641,0.932,-2.066),Vector3(0.641,0.932,-2.066)]
+        return {"head":head,"tail":tail,"fog":[Vector3(-0.505,0.425,-2.17),Vector3(0.505,0.425,-2.17)] as Array[Vector3],"fog_round":true,
+            "fog_rear":Vector3(-0.826,0.150,2.16),"reverse":reverse,"tail_z":2.15}
     var fog: Array[Vector3] = [Vector3(-0.42,0.40,-2.27),Vector3(0.42,0.40,-2.27)]
     if variant==1:
         # The flatbed has only the bumper lamps: red and white lenses on its rear bumper.
         return {"head":head,"tail":[Vector3(-0.75,0.55,2.296),Vector3(0.75,0.55,2.296)] as Array[Vector3],
             "fog":fog,"fog_round":false,"fog_rear":Vector3(-0.42,0.42,2.27),"reverse":Vector3(-0.55,0.56,2.30),"tail_z":2.30}
-    return {"head":head,"tail":[Vector3(-0.863,0.855,2.095),Vector3(0.863,0.855,2.095)] as Array[Vector3],
-        "fog":fog,"fog_round":false,"fog_rear":Vector3(-0.42,0.42,2.27),"reverse":Vector3(-0.55,0.90,2.135),"tail_z":2.12}
+    return {"head":head,"tail":tail,"fog":fog,"fog_round":false,"fog_rear":Vector3(-0.42,0.42,2.27),"reverse":reverse,"tail_z":2.15}
 
 ## Where the exhaust leaves, in the frame of the body, +Z the way out. The stock van: the end of its pipe under the
 ## rear bumper (`art/tools/build_van.py`). The 8×8 models have no pipe: from under the left half of the rear
@@ -214,51 +215,51 @@ static func flute_glow(glass: StandardMaterial3D) -> void:
     glass.emission_texture = fluting(glass.emission)
     glass.emission = Color.BLACK
 
-## The stock van's model has glass of its own for every lamp, and places for the picture on its headlamps.
-## `VehicleLamps.setup` calls it, after it has given each lamp the material that lights up: that one takes the picture.
+## The body of a van, the stock one or an 8×8, has glass of its own for every lamp, and places for the picture on its
+## headlamps. Call it after each lamp has got the material that lights up (`VehicleLamps`): that one takes the picture.
+## The lamps of a parked 8×8 have none and never burn: here they get one that looks like the driven one's, with its shader.
 static func flute_headlamps(skin: Node3D) -> void:
     for part: MeshInstance3D in skin.find_children("*","MeshInstance3D",true,false):
         for i in part.mesh.get_surface_count():
-            var glass := part.get_surface_override_material(i) as StandardMaterial3D
+            var glass := part.get_active_material(i) as StandardMaterial3D
             if glass==null or glass.resource_name!="vanlamp_head":
                 continue
+            if part.get_surface_override_material(i)==null:
+                glass = glass.duplicate()
+                glass.cull_mode = BaseMaterial3D.CULL_BACK
+                glass.emission_enabled = true
+                glass.emission = Color("#fff9e8") # of `VehicleLamps`: the picture of the driven ones, not one more
+                glass.emission_energy_multiplier = 0.0
+                part.set_surface_override_material(i,glass)
             _flute(glass)
 
-## Lamps the GLBs of the 8×8 lack, as separate meshes with their own materials: fluted glass over the
-## headlamps, the single reversing lamp, and the flatbed's red stop and amber turn lenses.
+## The lamps on the rear bumper of the flatbed that its GLB lacks or cannot light: the reversing lamp, the red tail and
+## stop lenses and the amber turn lenses, with their own materials. The van has all of its lamps in its body.
 ## Returns `[material, id]` pairs for `VehicleLamps.add_lens`; parked cars ignore them.
 static func add_lenses(skin: Node3D, variant: int) -> Array:
     var pairs := []
+    if variant!=1:
+        return pairs
     var m := lamp_mounts(variant)
-    var chrome := _casing(Color("#c9cdce"),0.6)
-    var black := _casing(Color("#1b1e20"),0.2)
-    for p: Vector3 in m.head:
-        var glass := _glass(Color("#fff9e8"))
-        _flute(glass)
-        _piece(skin,"HeadLensDisc",round_glass(0.097),glass,Vector3(p.x,p.y,-2.057),Vector3.ZERO)
-        _piece(skin,"HeadBezel",_ring(0.092,0.108),chrome,Vector3(p.x,p.y,-2.052),Vector3(PI*0.5,0,0))
-        pairs.append([glass,"head"])
     var white := _glass(Color("#fff9e8"))
     white.albedo_color = Color("#d9d8cd")
-    var small := variant==1
-    _piece(skin,"ReverseCase",_box(Vector3(0.12,0.075,0.02) if small else Vector3(0.135,0.105,0.05)),black,m.reverse-Vector3(0,0,0.012 if small else 0.028),Vector3.ZERO)
-    _piece(skin,"ReverseLens",_box(Vector3(0.10,0.055,0.022) if small else Vector3(0.115,0.085,0.02)),white,m.reverse,Vector3.ZERO)
+    _piece(skin,"ReverseCase",_box(Vector3(0.12,0.075,0.02)),_casing(Color("#1b1e20"),0.2),m.reverse-Vector3(0,0,0.012),Vector3.ZERO)
+    _piece(skin,"ReverseLens",_box(Vector3(0.10,0.055,0.022)),white,m.reverse,Vector3.ZERO)
     pairs.append([white,"reverse"])
-    if variant==1:
-        for mesh_node in skin.find_children("*","MeshInstance3D",true,false):
-            var mesh := mesh_node as MeshInstance3D
-            for i in mesh.mesh.get_surface_count():
-                var mat := mesh.get_active_material(i)
-                if mat!=null and mat.resource_name.begins_with("Tail lamp"):
-                    var red := _glass(Color("#ff2919"))
-                    mesh.set_surface_override_material(i,red)
-                    pairs.append([red,"rear"])
-        # One horizontal block per side as on a real flatbed: amber outboard, red inboard.
-        # Left is the driver's side (-X, the front is -Z).
-        for side in [-1.0,1.0]:
-            var amber := _glass(Color("#ff991c"))
-            _piece(skin,"BlinkerLens"+("L" if side<0.0 else "R"),_box(Vector3(0.085,0.055,0.022)),amber,Vector3(side*0.855,m.tail[0].y,m.tail[0].z+0.001),Vector3.ZERO)
-            pairs.append([amber,"blinker_l" if side<0.0 else "blinker_r"])
+    for mesh_node in skin.find_children("*","MeshInstance3D",true,false):
+        var mesh := mesh_node as MeshInstance3D
+        for i in mesh.mesh.get_surface_count():
+            var mat := mesh.get_active_material(i)
+            if mat!=null and mat.resource_name.begins_with("Tail lamp"):
+                var red := _glass(Color("#ff2919"))
+                mesh.set_surface_override_material(i,red)
+                pairs.append([red,"rear"])
+    # One horizontal block per side as on a real flatbed: amber outboard, red inboard.
+    # Left is the driver's side (-X, the front is -Z).
+    for side in [-1.0,1.0]:
+        var amber := _glass(Color("#ff991c"))
+        _piece(skin,"BlinkerLens"+("L" if side<0.0 else "R"),_box(Vector3(0.085,0.055,0.022)),amber,Vector3(side*0.855,m.tail[0].y,m.tail[0].z+0.001),Vector3.ZERO)
+        pairs.append([amber,"blinker_l" if side<0.0 else "blinker_r"])
     return pairs
 
 const GIFT_PALETTE := {"red":Color("#d8281f"),"green":Color("#1f8a3c"),"blue":Color("#2860c8"),"gold":Color("#e6b422"),"white":Color("#f2f2ec")}

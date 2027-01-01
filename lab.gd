@@ -428,8 +428,11 @@ func _ready() -> void:
     mountain_fleet.name = "MountainFleet"
     add_child(mountain_fleet)
     mountain_fleet.setup()
+    # The 8×8 that are driven later wear the materials of the parked ones.
     for parked: Node in [garage,mountain_fleet]:
         _share_glass(parked)
+    for pad in mountain_fleet.parked:
+        GraphicsLighting.shade_van(pad,_graphics_profile().van_shade and not GraphicsProfile.disabled("van_shade"))
     _make_eight_hull()
     if is_instance_valid(body_art):
         axles = AxleArt.new()
@@ -1300,6 +1303,7 @@ func _set_eight_variant(variant: int) -> void:
             winter.add_wipers(skin,EightArt.wiper_mount(i))
             for lens in skin.find_children("*","MeshInstance3D",true,false):
                 lamps._material_lenses(lens as MeshInstance3D)
+            EightArt.flute_headlamps(skin)
             for pair in EightArt.add_lenses(skin,i):
                 lamps.add_lens(pair[0],pair[1])
             if halos!=null:

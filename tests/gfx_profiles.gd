@@ -265,7 +265,7 @@ func wears(want: Dictionary) -> Array:
                 var glass := part.get_active_material(i) as StandardMaterial3D
                 if glass!=null and glass.resource_name.begins_with("Clear glazing"):
                     panes[glass] = glass.disable_receive_shadows
-    say.call(panes.size()>=6 and panes.values().all(func(unshaded: bool) -> bool: return unshaded==phone),"shadow on the glass of the vans, %d panes" % panes.size())
+    say.call(panes.size()>=5 and panes.values().all(func(unshaded: bool) -> bool: return unshaded==phone),"shadow on the glass of the vans, %d panes" % panes.size())
     say.call(game.day_night.env.adjustment_enabled==(phone and want.id!=&"mobile"),"tone curve")
     say.call(MobileQuality.light==spare and game.flight_far==(300.0 if spare else 560.0),"props")
     say.call(Engine.max_fps==(60 if phone else 0),"frame cap %d" % Engine.max_fps)

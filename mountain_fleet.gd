@@ -23,6 +23,7 @@ func setup() -> void:
         _parking_solids.append(_collider(pad,Vector3(2.58,2.52,4.52),Vector3(0,0.58,0)))
         var skin := Art.body(variant)
         pad.add_child(skin)
+        Art.flute_headlamps(skin)
         Art.add_lenses(skin,variant)
         for z in AXLES:
             for x in [-0.98,0.98]:

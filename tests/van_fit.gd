@@ -138,16 +138,13 @@ func lamps_on_the_glass() -> void:
     check(pool.y > tail.position.y and pool.y < tail.end.y and pool.z >= tail.end.z and pool.z < tail.end.z+0.02,"lamps_on_the_glass: the red pool starts at the height of the tail lamps and just behind them: %.3v" % pool)
     var back := distance(lamps.reverse_pool.position,skin["vanlamp_reverse"].corners)
     check(back < 0.02 and lamps.reverse_pool.position.z > box_of(skin["vanlamp_reverse"].corners).end.z,"lamps_on_the_glass: the reversing light starts %.0f mm behind its lamp" % (back*1000.0))
-    # The flutes: a picture from edge to edge on each lens, in a material that no 8x8 lacks.
+    # The flutes: a picture from edge to edge on each lens.
     var mesh: MeshInstance3D = body.find_children("VanBody*","MeshInstance3D",true,false)[0] if not body is MeshInstance3D else body
     for i in mesh.mesh.get_surface_count():
         if mesh.mesh.surface_get_material(i).resource_name != "vanlamp_head":
             continue
         var lens := mesh.get_active_material(i) as StandardMaterial3D
-        var other := Node3D.new()
-        var disc := EightArt.add_lenses(other,0)[0][0] as StandardMaterial3D
-        other.free()
-        check(lens.emission_texture == EightArt.fluting(Color("#fff9e8")) and ShaderWarmup._shader_of(lens) == ShaderWarmup._shader_of(disc),"lamps_on_the_glass: the headlamp glows through its flutes, with the shader of the 8x8")
+        check(lens.emission_texture == EightArt.fluting(Color("#fff9e8")) and lens.albedo_texture == EightArt.fluting(),"lamps_on_the_glass: the headlamp glows through its flutes")
         var arrays := mesh.mesh.surface_get_arrays(i)
         var worst := 0.0
         for k in arrays[Mesh.ARRAY_VERTEX].size():

@@ -1647,9 +1647,10 @@ def parked(args, body, door, blades, wheels):
 
 # ---------------------------------------------------------------- writing
 
-def glb(path, nodes):
+def glb(path, nodes, looks=MATERIALS):
     """A binary glTF of {node: {material: Mesh}} with nothing in it that changes from run to run.
-    A node may hang on a pivot: {node: ({material: Mesh}, pivot, place, rotation)}."""
+    A node may stand elsewhere, {node: ({material: Mesh}, place)}, or hang on a pivot:
+    {node: ({material: Mesh}, pivot, place, rotation)}."""
     blob = bytearray()
     views, accessors, shapes, used = [], [], [], []
 
@@ -1664,9 +1665,10 @@ def glb(path, nodes):
         accessors.append(entry)
         return len(accessors) - 1
 
-    pivots = {name: held[1:] for name, held in nodes.items() if isinstance(held, tuple)}
+    places = {name: held[1] for name, held in nodes.items() if isinstance(held, tuple) and len(held) == 2}
+    pivots = {name: held[1:] for name, held in nodes.items() if isinstance(held, tuple) and len(held) == 4}
     for name, surfaces in nodes.items():
-        surfaces = surfaces[0] if name in pivots else surfaces
+        surfaces = surfaces[0] if isinstance(surfaces, tuple) else surfaces
         primitives, total = [], 0
         for material, mesh in surfaces.items():
             rows, index = mesh.welded()
@@ -1691,7 +1693,7 @@ def glb(path, nodes):
     while len(blob) % 4:
         blob.append(0)
     materials = [{"name": name, "doubleSided": name not in ONE_SIDED, "pbrMetallicRoughness": {
-        "baseColorFactor": MATERIALS[name][0], "metallicFactor": MATERIALS[name][1], "roughnessFactor": MATERIALS[name][2]}} for name in used]
+        "baseColorFactor": looks[name][0], "metallicFactor": looks[name][1], "roughnessFactor": looks[name][2]}} for name in used]
     head = {"asset": {"version": "2.0", "generator": "build_van.py"}}
     for material in materials:
         if material["pbrMetallicRoughness"]["baseColorFactor"][3] < 1.0:
@@ -1699,6 +1701,9 @@ def glb(path, nodes):
             material["extensions"] = {"KHR_materials_specular": {"specularFactor": GLASS_SPECULAR}}
             head["extensionsUsed"] = ["KHR_materials_specular"]
     placed = [{"name": name, "mesh": i} for i, name in enumerate(nodes)]
+    for node in placed:
+        if node["name"] in places:
+            node["translation"] = [float(v) for v in places[node["name"]]]
     placed += [{"name": pivot, "children": [list(nodes).index(name)], "translation": [float(v) for v in at], "rotation": turn}
                for name, (pivot, at, turn) in pivots.items()]
     head.update({"scene": 0, "scenes": [{"nodes": [i for i, node in enumerate(placed) if node["name"] not in pivots]}],

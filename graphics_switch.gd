@@ -210,7 +210,8 @@ func _ground(to: Dictionary, _from: Dictionary) -> Error:
 
 func _van(to: Dictionary, from: Dictionary) -> Error:
     if to.van_shade != from.van_shade and is_instance_valid(_game.body_art):
-        GraphicsLighting.shade_van(_game.body_art,to.van_shade and not GraphicsProfile.disabled("van_shade"))
+        for body: Node3D in [_game.body_art]+_game.big_body_art+_game.mountain_fleet.parked:
+            GraphicsLighting.shade_van(body,to.van_shade and not GraphicsProfile.disabled("van_shade"))
     return OK
 
 func _water(to: Dictionary, from: Dictionary) -> Error:

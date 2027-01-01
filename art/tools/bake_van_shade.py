@@ -1,6 +1,6 @@
 """Bake a soft shade of arches, filler pockets and the underside into the vertex colours of the van's body
-(art/van_body.glb), after build_van.py has written it. Only a PC shows it: shade_van() of graphics_lighting.gd
-switches it off on a phone.
+(art/van_body.glb), after build_van.py has written it, and of both 8×8 (art/bukhanka_8x8_van.glb and _cab.glb), after
+build_eight_by_eight_game.py. Only a PC shows it: shade_van() of graphics_lighting.gd switches it off on a phone.
 Only `COLOR_0` accessors are appended to the GLB: every other accessor, material, node and surface
 stays byte for byte, which the script checks before it writes. `cabin` has its paint in the vertex colours:
 it gets no shade and keeps them. The side door gets none: of its paint only the lower edge would be dark.
@@ -17,13 +17,14 @@ import sys
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-SHADED = {'olive', 'bumper', 'underside', 'steel'}
+# The cab of the 8×8 has no filler pocket, and nothing else of its paint would take a shade.
+SHADED = {'olive', 'bumper', 'underside', 'steel', 'Bukhanka van slate', 'Tracked chassis charcoal', 'Armor satin black', 'Wear edges'}
 # Glass lets the light in; the lamps and what is in `cabin` (hinges, plates, mirrors) are small and would leave
 # blots on the panels.
 NO_SHADOW = {'Clear glazing', 'cabin'}
 RAYS = 96
 REACH = 0.45          # metres: how far a surface can shade another
-GROUND_Y = -0.62      # the ground under the van, in the body's own frame
+GROUND_Y = -0.62      # the ground under the van, in the body's own frame; under an 8×8 it is as much lower as that stands higher
 UNDER_Y = 0.45        # below this, what looks down sees little light
 DEPTH = 0.65          # the darkest shade is 1 - DEPTH, a share of the screen value as the renderer of the game takes it
 OPEN, CLOSED = 0.10, 0.70   # share of blocked rays where the shade begins and where it is full
@@ -32,7 +33,7 @@ LIFT = 0.012          # metres a ray starts above the surface
 # Paint takes a shade only in the two filler pockets (x, y, z from and to). On the panels and their edges a few dark
 # corners smear over big triangles and read as dirt; and the importer looks at the colours when it makes the
 # levels of detail: shaded edges would keep a phone on the full mesh for 1-2 m more.
-PAINTED = {'olive'}
+PAINTED = {'olive', 'Bukhanka van slate'}
 POCKETS = (((0.80, 0.94), (0.40, 0.62), (-0.62, -0.43)), ((-0.94, -0.80), (0.40, 0.62), (-0.08, 0.11)))
 # Full up to the arches, gone above the sills: on the large upper panels a shade reads as dirt.
 FADE_FROM, FADE_TO = 0.40, 0.75
@@ -92,14 +93,24 @@ def in_a_pocket(point):
     return any(all(low < value < high for value, (low, high) in zip(point, box)) for box in POCKETS)
 
 
+def placed(doc):
+    """Every mesh with its place in the frame of the van's body, and how high that stands over the wheels. Only the 8×8 have
+    other parts beside it. What hangs on a pivot, a wiper, is left out."""
+    nodes = [doc['nodes'][i] for i in doc['scenes'][0]['nodes'] if 'mesh' in doc['nodes'][i]]
+    places = [Vector(node.get('translation', (0.0, 0.0, 0.0))) for node in nodes]
+    lift = max(place.y for place in places)
+    return [(doc['meshes'][node['mesh']], place - Vector((0.0, lift, 0.0))) for node, place in zip(nodes, places)], lift
+
+
 def bake(doc, blob):
     """One colour list per POSITION accessor of the shaded surfaces."""
     points, faces, shaded = [], [], {}
-    for mesh in doc['meshes']:
+    meshes, lift = placed(doc)
+    for mesh, place in meshes:
         for part in mesh['primitives']:
             name = doc['materials'][part['material']]['name']
             position = part['attributes']['POSITION']
-            own = [Vector(p) for p in values(doc, blob, position, 3)]
+            own = [Vector(p) + place for p in values(doc, blob, position, 3)]
             indices = [i[0] for i in values(doc, blob, part['indices'], 1)]
             triangles = [indices[k:k + 3] for k in range(0, len(indices), 3)]
             if name not in NO_SHADOW and not name.startswith('vanlamp_'):
@@ -113,7 +124,7 @@ def bake(doc, blob):
                 assert entry['normals'] and len(entry['points']) == len(own)
                 entry['triangles'] += triangles
     base = len(points)
-    points += [Vector((x, GROUND_Y, z)) for x, z in ((-6, -6), (6, -6), (6, 6), (-6, 6))]
+    points += [Vector((x, GROUND_Y - lift, z)) for x, z in ((-6, -6), (6, -6), (6, 6), (-6, 6))]
     faces.append([base, base + 1, base + 2, base + 3])
     tree = BVHTree.FromPolygons(points, faces)
     colours = {}

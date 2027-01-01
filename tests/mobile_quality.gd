@@ -23,7 +23,8 @@ func ticks(n: int) -> void:
 func ranged(of: Node) -> Array:
     return of.find_children("*","GeometryInstance3D",true,false).filter(func(g: GeometryInstance3D) -> bool: return g.visibility_range_end>0.0)
 
-## The materials of the vans' clear glass: the driven van with its side door, those in the garages, both 8x8.
+## The materials of the vans' clear glass: the driven van, its side door, those in the garages, both 8x8: five at
+## least.
 func van_glass(game: Node3D) -> Dictionary:
     var found := {}
     for part: MeshInstance3D in game.find_children("*","MeshInstance3D",true,false):
@@ -66,7 +67,7 @@ func _run() -> void:
     game.lamps.advance(1.0/120.0,1.0,false,false,0.0)
     check(is_equal_approx(game.lamps.beams[0].light_energy,13.5),"desktop headlights keep their energy")
     var panes := van_glass(game)
-    check(panes.size()>=6 and panes.keys().all(func(glass: StandardMaterial3D) -> bool: return not glass.disable_receive_shadows),
+    check(panes.size()>=5 and panes.keys().all(func(glass: StandardMaterial3D) -> bool: return not glass.disable_receive_shadows),
         "desktop: the glass of the vans takes the sun's shadow: %d materials" % panes.size())
     var looks := shaders_of(panes)
     var lamp: OmniLight3D = game.car.find_child("CabinBounce",true,false)
@@ -103,7 +104,7 @@ func _run() -> void:
         game._set_eight_variant(variant)
         panes = van_glass(game)
         var lit := panes.keys().filter(func(glass: StandardMaterial3D) -> bool: return not glass.disable_receive_shadows)
-        check(panes.size()>=6 and lit.is_empty(),"phone: no glass of a van takes a shadow, vehicle %d: %s" % [variant,lit.map(func(glass: StandardMaterial3D) -> String: return str(panes[glass]))])
+        check(panes.size()>=5 and lit.is_empty(),"phone: no glass of a van takes a shadow, vehicle %d: %s" % [variant,lit.map(func(glass: StandardMaterial3D) -> String: return str(panes[glass]))])
     check(shaders_of(panes).size()==looks.size(),"phone: the glass has as many shaders as on a desktop: %d" % looks.size())
     check(sun.directional_shadow_mode==DirectionalLight3D.SHADOW_ORTHOGONAL and is_equal_approx(sun.directional_shadow_max_distance,35.0),
         "phone sun shadow: one map for all of its 35 m")

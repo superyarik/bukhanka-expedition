@@ -1,6 +1,8 @@
 extends SceneTree
 ## Both 8×8 bodies get real head, stop and reversing lenses and the beams, pools and fog lamps follow each vehicle.
 const EightArt = preload("res://eight_by_eight_art.gd")
+const LampHalos = preload("res://lamp_halos.gd")
+const ShaderWarmup = preload("res://shader_warmup.gd")
 var game: Node3D
 var car: Vehicle
 var lamps
@@ -28,7 +30,8 @@ func key(c: Key) -> void:
     Input.parse_input_event(e)
     await ticks(5)
 
-## Visible meshes that show a lens material of `id` lit above `min_energy`; returns their car-local centres.
+## Where a lens of the group `id` glows above `min_energy`: of each visible surface the middle of what is on the left
+## and of what is on the right, in the frame of the car. One surface of the model holds the lamps of both sides.
 func lit_meshes(id: String, min_energy: float) -> Array[Vector3]:
     var found: Array[Vector3] = []
     var mats: Array = lamps.groups.get(id,[])
@@ -37,13 +40,73 @@ func lit_meshes(id: String, min_energy: float) -> Array[Vector3]:
         if not mesh.is_visible_in_tree() or mesh.mesh==null:
             continue
         for i in mesh.mesh.get_surface_count():
-            var mat := mesh.get_surface_override_material(i)
-            if mat==null:
-                mat = mesh.mesh.surface_get_material(i)
+            var mat := mesh.get_active_material(i)
             if mat in mats and (mat as StandardMaterial3D).emission_energy_multiplier>min_energy:
-                found.append(car.to_local(mesh.global_transform*mesh.get_aabb().get_center()))
-                break
+                found.append_array(middles(glass_points(mesh,i)))
     return found
+
+## The points of a surface in the frame of the car.
+func glass_points(part: MeshInstance3D, surface: int) -> PackedVector3Array:
+    var arrays := part.mesh.surface_get_arrays(surface)
+    return car.global_transform.affine_inverse()*part.global_transform*(arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+
+func middles(points: PackedVector3Array) -> Array[Vector3]:
+    var found: Array[Vector3] = []
+    for side: float in [-1.0,1.0]:
+        var own := Array(points).filter(func(p: Vector3) -> bool: return p.x*side>0.05)
+        if not own.is_empty():
+            var box := AABB(own[0],Vector3.ZERO)
+            for p: Vector3 in own:
+                box = box.expand(p)
+            found.append(box.get_center())
+    return found
+
+## The points of the glass of a lamp group on a skin, and what they are drawn with.
+func glass_of(skin: Node3D, id: String) -> Array:
+    var points := PackedVector3Array()
+    var coats := []
+    for part: MeshInstance3D in skin.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count():
+            if part.get_active_material(i) in lamps.groups.get(id,[]):
+                points.append_array(glass_points(part,i))
+                coats.append(part.get_active_material(i))
+    return [points,coats]
+
+func gap(p: Vector3, points: PackedVector3Array) -> float:
+    var least := INF
+    for q in points:
+        least = minf(least,p.distance_to(q))
+    return least
+
+## The model has its lamps itself; the code hangs on only what the flatbed has on its rear bumper. The headlamps show
+## their flutes, driven and parked, with the shader of the ordinary van, and a halo stands on every lamp.
+func own_glass(variant: int, name: String) -> void:
+    var skin: Node3D = game.big_body_art[variant]
+    var parked: Node3D = game.mountain_fleet.parked[variant]
+    var stock: StandardMaterial3D = glass_of(game.body_art,"head")[1][0]
+    for art: Node3D in [skin,parked]:
+        var hung := art.find_children("HeadLens*","",true,false)+art.find_children("HeadBezel*","",true,false)
+        check(hung.is_empty(),name+": no second headlamp before that of the model")
+        check(art.find_children("Reverse*","",true,false).size()==(2 if variant==1 else 0),name+": only the flatbed has a white lamp hung on")
+        var fluted := 0
+        for part: MeshInstance3D in art.find_children("*","MeshInstance3D",true,false):
+            for i in part.mesh.get_surface_count():
+                var coat := part.get_active_material(i) as StandardMaterial3D
+                if coat!=null and coat.resource_name=="vanlamp_head":
+                    fluted += int(coat.emission_texture==EightArt.fluting(Color("#fff9e8")) and coat.albedo_texture==EightArt.fluting() and ShaderWarmup._shader_of(coat)==ShaderWarmup._shader_of(stock))
+                    check(coat.emission_energy_multiplier>1.0 if art==skin else coat.emission_energy_multiplier==0.0,name+": the headlamps %s" % ["of the parked one are out","burn"][int(art==skin)])
+        check(fluted==1,name+": the headlamps show their flutes with the shader of the ordinary van")
+    var halos := LampHalos.new()
+    game.add_child(halos)
+    halos.setup(lamps,null,[skin],{})
+    for want: Array in [["head",[-1.0,1.0]]]+([["tail",[-1.0,1.0]],["stop",[-1.0,0.0,1.0]],["reverse",[-1.0]]] if variant==0 else [["rear",[-1.0,1.0]],["reverse",[-1.0]]]):
+        var places: Array = halos.places(skin,want[0])
+        places.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.x<b.x)
+        var glass: PackedVector3Array = glass_of(skin,want[0])[0]
+        var sides := places.map(func(p: Vector3) -> float: return 0.0 if absf(p.x)<0.05 else signf(p.x))
+        check(sides==want[1] and places.all(func(p: Vector3) -> bool: return gap(p,glass)<0.12),name+": a halo on each lamp of the group %s: %s" % [want[0],places])
+    halos.clear()
+    halos.queue_free()
 
 func near(a: Vector3, b: Vector3, d: float) -> bool:
     return a.distance_to(b)<=d
@@ -90,7 +153,10 @@ func _probe() -> void:
         check(lamps.energy("head")>1.0,name+": head lenses glow at night")
         var heads := lit_meshes("head",1.0)
         check(heads.filter(func(p: Vector3) -> bool: return p.z<-1.5).size()>=2,name+": glowing head meshes sit at the front")
-        check(beams_at(m.head,0.3) and lamps.beams.all(func(b: SpotLight3D) -> bool: return b.visible),name+": beams stand at the headlamps")
+        own_glass(variant,name)
+        # That these points lie on the glass of the models is checked in tests/eight_by_eight_model.gd.
+        check(lamps.tail_pool.position.distance_to(Vector3(0,m.tail[0].y,m.tail_z))<0.001 and lamps.reverse_pool.position.distance_to(m.reverse)<0.03,name+": the pools behind it start at its lamps")
+        check(beams_at(m.head,0.001) and lamps.beams.all(func(b: SpotLight3D) -> bool: return b.visible),name+": beams stand at the headlamps")
         check(fog_at(m.fog,m.fog_rear),name+": fog lamps moved to this body without duplicates")
         check(case_shown.call("FogCaseFlat") and not case_shown.call("FogCaseRound"),name+": rectangular fog lamps under the bumper")
         check(lamps.groups["fog_front"].size()==2 and lamps.groups["fog_rear"].size()==1,name+": one set of fog materials")

@@ -204,7 +204,7 @@ func _lamp_halos() -> void:
         halos.update(1.0)
         var big: Node3D = game.big_body_art[variant]
         var red := "rear" if variant==1 else "stop"
-        check(halos.strength(big,"head")>0.0 and halos.strength(big,red)>0.0 and halos.places(big,red).size()==2
+        check(halos.strength(big,"head")>0.0 and halos.strength(big,red)>0.0 and halos.places(big,red).size()==(2 if variant==1 else 3)
             and halos.strength(big,"reverse")>0.0,"8x8 %d has its halos" % variant)
         check(halos.strength(skin,"head")==0.0,"the hidden van shows none")
     game._set_eight_variant(-1)

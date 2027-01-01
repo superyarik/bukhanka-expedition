@@ -33,7 +33,6 @@ func _probe() -> void:
         root.add_child(part)
     check(van.find_child("VanShell",true,false)!=null,"8×8 van full shell")
     check(cab.find_child("CabShell",true,false)!=null and cab.find_child("FlatbedDeck",true,false)!=null,"Golovastik cab and open load platform")
-    check(cab.find_child("RearCabWindows",true,false)!=null,"Golovastik two rear cab window recesses")
     check(van.find_child("FrontArmor",true,false)!=null and cab.find_child("FrontArmor",true,false)!=null,"both models have the reference-style armored bumper")
     check(van.find_child("RearTowHook",true,false)!=null and cab.find_child("RearTowHook",true,false)!=null,"rear hitch on both bodies")
     var tire := bounds(tyre)
