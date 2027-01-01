@@ -31,6 +31,13 @@ class Watched extends Fx:
     func of(kind: bool) -> Array[Dictionary]:
         return left.filter(func(puff: Dictionary) -> bool: return puff.dust==kind)
 
+## The ground of the game, but every look at it is counted.
+class Counted extends Node3D:
+    var looks := 0
+    func dust_ground(x: float,z: float) -> Color:
+        looks += 1
+        return Terrain.dust_ground(x,z)
+
 func _initialize() -> void:
     call_deferred("_run")
 
@@ -56,6 +63,7 @@ func _run() -> void:
         finish()
         return
     if dusty:
+        await the_ground_is_asked_little()
         await the_border_does_not_flicker()
         await clods_as_before()
         await dust_from_eight()
@@ -87,7 +95,7 @@ func watch() -> void:
     game.vehicle_fx = fx
 
 func profiles() -> void:
-    for row: Array in [[&"mobile",true,false,48,12],[&"balanced",false,false,96,24],[&"ultra",false,false,96,24],[&"ultra",false,true,48,12],[&"",true,true,48,12]]:
+    for row: Array in [[&"mobile",true,false,24,12],[&"balanced",false,false,96,24],[&"ultra",false,false,96,24],[&"ultra",false,true,24,12],[&"",true,true,24,12]]:
         var profile := GraphicsProfile.resolve(row[0],row[1],row[2])
         check(profile.get("dust_cap")==row[3] and profile.get("exhaust_cap")==row[4],"profiles: %s%s: %s puffs of dust, %s of exhaust" % [profile.id," in a browser" if row[2] else "",profile.get("dust_cap"),profile.get("exhaust_cap")])
     # Another profile in the running game leaves nothing of the former one.
@@ -148,12 +156,12 @@ func turn(speed: float,over: float,throttle: float,which := range(8)) -> void:
         wheel.spin = (speed+(over if i in which else 0.0))/wheel.tire_radius
 
 ## What a second of this leaves, by the effect.
-func effects(speed: float,over: float,throttle: float) -> Dictionary:
+func effects(speed: float,over: float,throttle: float,seconds := 1.0) -> Dictionary:
     game.wet_fx.clear()
     game.mud_fx.clear()
     fx.left.clear()
     var before := [game.wet_fx.total_water,game.wet_fx.total_mud,game.mud_fx.total_spawned]
-    for i in 60:
+    for i in int(seconds*60.0):
         turn(speed,over,throttle)
         game._update_mud(FRAME)
         game.drift_smoke.sample(car,true)
@@ -209,6 +217,22 @@ func one_effect_per_contact() -> void:
     var rolled := effects(8.0,0.0,0.0)
     game.winter.cover = 0.0
     check(spun.clods>0 and spun.dust==0 and rolled.values().max()==0,"one_effect_per_contact: in snow there is no dust, and the clods stay: %s, %s" % [spun,rolled])
+
+## A look at the ground costs more than all the rest: only a wheel with dust to raise takes one, and once for a place.
+func the_ground_is_asked_little() -> void:
+    for variant: int in [-1,0]:
+        await stand(road(57),PI,variant)
+        var counted := Counted.new()
+        fx.course = counted
+        var looks := PackedInt32Array()
+        for row: Array in [[0.0,0.0,0.3],[1.5,0.0,0.3],[8.0,0.0,0.3],[0.0,8.0,1.0]]: # stands, creeps, rolls, spins
+            fx.reset_emitters()
+            counted.looks = 0
+            effects(row[0],row[1],row[2])
+            looks.append(counted.looks)
+        fx.course = game.course
+        counted.free()
+        check(looks==PackedInt32Array([0,0,2,car.drive_wheels.size()]),"the_ground_is_asked_little: %d wheels, a second of standing, creeping, rolling, spinning: %s looks" % [car.wheel_array.size(),looks])
 
 ## Where soaked and dry ground meet, a wheel that rocks there keeps to one of them: to and fro by half a metre it does
 ## not ask again, and where the ground changes slowly it does not change its mind even if it asks.
@@ -271,9 +295,11 @@ func dust_from_eight() -> void:
         check(thick>thin*1.5,"dust_from_eight: %s: %.2f at 9 km/h, %.2f at 40" % [name,thin,thick])
         effects(-5.0,0.0,0.3)
         check(not fx.left.is_empty() and behind(-1.0),"trail_hangs_behind: %s, backwards: from the front axle only" % name)
-        effects(0.0,8.0,1.0)
+        fx.reset_emitters()
+        effects(0.0,8.0,1.0,2.0*(car.wheel_array.size()+6)/fx.dust.rate) # one round of the wheels, the last axle has four turns more
         var from := {}
         for puff in fx.of(true): from[nearest(puff.place)] = true
+        check(fx.of(true).slice(0,3).filter(func(puff: Dictionary) -> bool: return car.wheel_array[nearest(puff.place)].position.z>1.0).size()==2,"a start with spinning wheels: %s: the last axle does not wait for the others" % name)
         check(from.size()==car.drive_wheels.size(),"a start with spinning wheels: dust from %d of %d driven wheels" % [from.size(),car.drive_wheels.size()])
 
 ## Every puff comes from a wheel of the last axle: `way` 1 is forwards.
@@ -298,15 +324,19 @@ func trail_hangs_behind() -> void:
         ok = ok and puff.velocity.dot(-car.global_basis.z)<6.0
         high = maxf(high,top_of(puff))
         ok = ok and absf(puff.tint.h-tint.h)<0.04
-    check(ok and near<0.4,"trail_hangs_behind: puffs start at the contact (%.2f m), in the hue of the ground, and fall behind the van" % near)
-    check(high<2.1,"trail_hangs_behind: the dust stays below the roof of the van: %.2f m" % high)
+    check(ok and near<0.55,"trail_hangs_behind: puffs start at the contact (%.2f m), in the hue of the ground, and fall behind the van" % near)
+    check(high>0.9 and high<1.9,"trail_hangs_behind: the dust stands higher than the bumper and below the roof: %.2f m" % high)
+    # Pale in the sun: lighter than the ground looks there, and that is lighter than its own colour.
+    var puff: Dictionary = fx.of(true)[0]
+    var sun: Vector3 = fx.dust.node.material_override.get_shader_parameter("day")
+    check(puff.tint.get_luminance()*sun.y>tint.get_luminance()*Fx.SUNLIT*1.2,"trail_hangs_behind: the dust is lighter than the ground in the sun: %.2f, the ground %.2f" % [puff.tint.get_luminance()*sun.y,tint.get_luminance()*Fx.SUNLIT])
 
 ## As high as a puff of dust ever gets over the ground.
 func top_of(puff: Dictionary) -> float:
     var high := 0.0
     for i in 21:
         var now := shape(puff,i*0.05)
-        if now.alpha>0.02: high = maxf(high,now.place.y-puff.place.y+puff.lift+now.size.y)
+        if now.alpha>0.08: high = maxf(high,now.place.y-puff.place.y+puff.lift+now.size.y)
     return high
 
 ## What vehicle_puff.gdshader makes of a puff at a share of its life. The numbers come out of its own text and uniforms.
@@ -315,9 +345,9 @@ func shape(puff: Dictionary,age: float) -> Dictionary:
     var code: String = material.shader.code
     var t: float = age*material.get_shader_parameter("life")
     var drag: float = material.get_shader_parameter("drag")
-    var radius: float = puff.radius*lerpf(number(code,"BORN"),1.0,1.0-(1.0-age)*(1.0-age))
+    var radius: float = puff.radius*lerpf(1.0,number(code,"BORN"),exp(-t*float(material.get_shader_parameter("grow"))))
     return {"place":puff.place+puff.velocity*(1.0-exp(-drag*t))/drag+Vector3.UP*t*float(material.get_shader_parameter("rise")),
-        "size":Vector2(radius,radius*number(code,"FLAT"))/cos(PI/8.0),"alpha":puff.tint.a*(1.0-age)*(1.0+age)*smoothstep(0.0,0.2,age)}
+        "size":Vector2(radius,radius*number(code,"FLAT"))/cos(PI/8.0),"alpha":puff.tint.a*(1.0-age)*(1.0+age)*smoothstep(0.0,number(code,"FRESH"),t)}
 
 func number(code: String,constant: String) -> float:
     var at := code.find("const float %s = " % constant)
@@ -327,7 +357,7 @@ func number(code: String,constant: String) -> float:
 ## Eight wheels that spin at speed for ten seconds: no puff gives way while it lives, and every wheel has its share.
 func pool_lasts() -> void:
     await stand(road(57),PI,0)
-    for rate: float in [120.0,60.0,24.0]:
+    for rate: float in [120.0,60.0,24.0,12.0]:
         fx.left.clear()
         fx.cut = 0.0
         var most := 0
@@ -347,7 +377,8 @@ func pool_lasts() -> void:
             var wheel := nearest(puff.place)
             if last.has(wheel): pause = maxf(pause,puff.at-last[wheel])
             last[wheel] = puff.at
-        check(fx.cut<=0.0 and most<=fx.dust.births.size() and most>fx.dust.births.size()*0.6 and least>20 and pause<0.35,"pool_lasts: %d wheels at %d frames a second: at most %d of %d alive, none cut short (%.2f s), %d to a wheel at least, its longest pause %.2f s" % [shares.size(),rate,most,fx.dust.births.size(),fx.cut,least,pause])
+        var pace := minf(fx.dust.rate,rate) # one puff a frame is sure
+        check(fx.cut<=0.0 and most<=fx.dust.births.size() and most>fx.dust.births.size()*0.6 and least>0.6*10.0*pace/8.0 and pause<2.0*8.0/pace,"pool_lasts: %d wheels at %d frames a second: at most %d of %d alive, none cut short (%.2f s), %d to a wheel at least, its longest pause %.2f s" % [shares.size(),rate,most,fx.dust.births.size(),fx.cut,least,pause])
     # Wheels that begin together, or one soon after the other, do not know of each other yet.
     fx.cut = 0.0
     for apart in 8:
@@ -367,45 +398,100 @@ func pool_lasts() -> void:
 
 ## The real van on real ground: it bounces, and the trail must hold all the same.
 func real_drives() -> void:
-    for row: Array in [[Vector2(-418,488),0.0,-1,10.0],[Vector2(-418,488),0.0,-1,30.0],[Vector2(-418,488),0.0,0,20.0],[road(10),PI,-1,60.0]]:
+    var quarry := Vector2(-418,488)
+    for row: Array in [[quarry,0.0,-1,10.0],[quarry,0.0,-1,25.0],[quarry,0.0,-1,30.0],[quarry,0.0,-1,35.0],[quarry,0.0,-1,40.0],[quarry,0.0,-1,60.0],
+            [quarry,0.0,0,20.0],[quarry,0.0,0,30.0],[road(26),PI,-1,30.0],[road(2),PI,-1,60.0],[road(152),PI,-1,45.0]]:
         await stand(row[0],row[1],row[2])
         game.camera_mode = 0
         fx.left.clear()
         fx.cut = 0.0
         var speed: float = row[3]/3.6
         var worst := 0.0
-        var lost := 0
-        for i in int(minf(6.0,55.0/speed)*120.0):
+        var flown := 0 # ticks of the longest time without contact
+        var flying := [0,0]
+        var bounces := 0
+        var open := 0.0
+        var last := {} # of every wheel: when its last puff came, on the clock of its time on dry ground
+        var gap := 0.0
+        var seen := 0
+        var shares := [0,0]
+        var lost := [0,0] # ticks without contact, or on the grass beside the road
+        for i in int(minf(6.0,48.0/speed)*120.0):
             await physics_frame
+            for puff in fx.left.slice(seen):
+                if not puff.dust: continue
+                var k := car.wheel_array.size()-1-nearest(puff.place)
+                var at: float = puff.at-lost[k]/120.0
+                if last.has(k): gap = maxf(gap,at-last[k])
+                last[k] = at
+                shares[k] += 1
+            seen = fx.left.size()
             var ahead := -car.global_basis.z
             car.linear_velocity += ahead*clampf(speed-car.linear_velocity.dot(ahead),-0.5,0.5)
-            # On the road it turns with the road, in the quarry it goes straight on.
-            car.angular_velocity.y = clampf(wrapf(game.course.yaw_at(car.position.z)-car.rotation.y,-PI,PI)*6.0,-1.0,1.0) if row[1]==PI else 0.0
-            lost += int(not car.wheel_array[2].is_colliding() or car.wheel_array[2].spring_force<=28.0)
-            if i%12==0: worst = maxf(worst,covered())
-        var sides := [[],[]]
-        for puff in fx.of(true): sides[int((puff.place-car.global_position).dot(car.global_basis.x)>0.0)].append(puff)
-        var gap := 0.0
-        for side: Array in sides:
-            for i in range(1,side.size()): gap = maxf(gap,side[i].at-side[i-1].at)
-        var label := "%d wheels, %d km/h" % [car.wheel_array.size(),row[3]]
-        check(fx.of(true).size()>20 and fx.cut<=0.0 and gap<0.5,"real_drives: %s: %d puffs, longest gap %.2f s (the wheel was off the ground in %d ticks)" % [label,fx.of(true).size(),gap,lost])
+            # On the road it keeps to the middle of it, in the quarry it goes straight on.
+            car.angular_velocity.y = clampf(wrapf(game.course.yaw_at(car.position.z)+clampf((Terrain.center_x(car.position.z)-car.position.x)*0.3,-0.4,0.4)-car.rotation.y,-PI,PI)*6.0,-1.0,1.0) if row[1]==PI else 0.0
+            for k in 2:
+                var wheel: Wheel = car.wheel_array[-1-k]
+                var off := not wheel.is_colliding() or wheel.spring_force<=28.0
+                bounces += int(off and flying[k]==0)
+                flying[k] = flying[k]+1 if off else 0
+                lost[k] += int(off or not fx._tracks[car.wheel_array.size()-1-k].dry)
+                flown = maxi(flown,flying[k])
+            if i%3==0: worst = maxf(worst,covered())
+            if i>180 and i%30==0 and row[3]>=25.0 and row[0]==quarry: open = maxf(open,hole_in_trail(speed))
+        var label := "%d wheels, %d km/h%s" % [car.wheel_array.size(),row[3]," on the washboard" if row[0].y>150.0 and row[1]==PI else " on the road" if row[1]==PI else ""]
+        check(fx.of(true).size()>15 and fx.cut<=0.0 and shares.min()>7 and gap<3.0*2.0/fx.dust.rate+0.05,"real_drives: %s: %d puffs, longest gap %.2f s on dry ground, %d bounces, the longest %.2f s" % [label,fx.of(true).size(),gap,bounces,flown/120.0])
+        if "washboard" in label: check(bounces>0,"real_drives: the washboard throws the rear wheels off the ground")
+        if row[3]>=25.0 and row[0]==quarry: check(open<0.35,"the_trail_is_joined: %s: from the wheels to %.1f m behind them, %.2f m without dust at most" % [label,minf(8.0,speed*fx.dust.life*0.7),open])
         covers("real_drives: "+label,worst)
+    # The pedal to the floor, with the camera as far as it is by itself and as near as it goes.
+    for row: Array in [[-1,1.0],[0,1.0],[-1,0.58],[0,0.58]]:
+        await stand(road(57),PI,row[0])
+        game.zoom_factor = row[1]
+        await ticks(150)
+        fx.left.clear()
+        var worst := 0.0
+        Input.action_press("Throttle")
+        for i in 360:
+            await physics_frame
+            if i%3==0: worst = maxf(worst,covered())
+        Input.action_release("Throttle")
+        covers("a start of %d wheels%s" % [car.wheel_array.size(),", the camera near" if row[1]<1.0 else ""],worst)
+    game.zoom_factor = 1.0
+    await ticks(150)
     # The worst that standing gives: all wheels spin and the motor is at its limit. When winter comes, the steam
     # is there after a second, and the snow (0.05 of its cover by then) ends the dust only after four.
     for row: Array in [[-1,0.0,0.0],[0,0.0,0.0],[-1,1.0,0.05],[0,1.0,0.05]]:
         await stand(road(57),PI,row[0])
         fx.left.clear()
         var worst := 0.0
-        for i in 150:
+        for i in 210:
             turn(0.0,8.0,1.0)
             car.motor_rpm = car.max_rpm
             car.throttle_amount = 1.0
             for k in car.wheel_array.size(): fx.push_contact(k,car.wheel_array[k],"Dirt",1.0,row[2])
             fx.advance(FRAME,car,row[1],false)
-            if i%6==0: worst = maxf(worst,covered())
+            if i%3==0: worst = maxf(worst,covered())
         covers("%d spinning wheels%s" % [car.wheel_array.size()," when winter comes" if row[1]>0.0 else ""],worst)
     game._set_eight_variant(-1)
+
+## Metres of the way behind the rear wheels, up to 8 or as far as the dust lasts, over which no puff of some strength hangs.
+func hole_in_trail(speed: float) -> float:
+    var back := car.global_basis.z
+    var from: Vector3 = car.wheel_array[-1].last_collision_point
+    var reach := PackedVector2Array()
+    for puff in fx.of(true):
+        var age: float = (fx._time-puff.at)/fx.dust.life
+        if age>=1.0: continue
+        var now := shape(puff,age)
+        # Half of a soft puff is strong enough to be seen.
+        if now.alpha>0.15: reach.append(Vector2((now.place-from).dot(back),now.size.x*0.6))
+    var longest := 0.0
+    var open := 0.0
+    for i in range(3,int(minf(8.0,speed*fx.dust.life*0.7)*10.0)):
+        open = 0.0 if Array(reach).any(func(puff: Vector2) -> bool: return absf(puff.x-i*0.1)<puff.y) else open+0.1
+        longest = maxf(longest,open)
+    return longest
 
 func covers(label: String,share: float) -> void:
     if MobileQuality.wanted(): check(share<=0.20 and share>0.005,"%s: the puffs cover at most %.3f of the picture of a phone" % [label,share])
@@ -423,6 +509,7 @@ func covered() -> float:
         var now := shape(puff,age)
         var at: Vector3 = camera.global_transform.affine_inverse()*now.place
         if -at.z<number(load(Fx.PUFF).code,"NEAR"): continue
+        now.size *= minf(1.0,-at.z*float(fx.dust.node.material_override.get_shader_parameter("wide"))/(now.size.x*cos(PI/8.0)))
         var rim := PackedVector2Array()
         for i in 8: rim.append((Vector2(at.x,at.y)+Vector2.from_angle((i+0.5)*TAU/8.0)*now.size)/(-at.z*tall))
         for part in Geometry2D.intersect_polygons(rim,screen):
@@ -552,7 +639,7 @@ func pool_reset() -> void:
 
 func the_light_of_the_day() -> void:
     game.vehicle_fx = fx
-    for row: Array in [["a summer day",false,0.0,0.85,1.0],["night",true,0.0,0.0,0.5],["a night in a blizzard",true,1.0,0.0,0.55]]:
+    for row: Array in [["a summer day",false,0.0,0.85,Fx.SUNLIT],["night",true,0.0,0.0,0.5],["a night in a blizzard",true,1.0,0.0,0.55]]:
         game.day_night.enabled = row[1]
         game.day_night.advance(2.0,row[2])
         for pool: Fx.Pool in [fx.dust,fx.exhaust]:

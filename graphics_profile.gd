@@ -68,9 +68,10 @@ static func _grass(id: StringName, web: bool) -> Dictionary:
         return {"grass_ratio":GRASS_RATIO_BALANCED,"grass_to_m":GRASS_TO_BALANCED_M}
     return {"grass_ratio":1.0,"grass_to_m":GRASS_TO_ULTRA_M}
 
-## Puffs of the dust and of the exhaust that live at once (vehicle_fx.gd), for the whole van with all its wheels.
+## Puffs of the dust and of the exhaust that live at once (vehicle_fx.gd), for the whole van with all its wheels,
+## and how wide one may look: its radius as a share of its distance. A phone pays for the covered picture.
 static func _puffs(full: bool) -> Dictionary:
-    return {"dust_cap":96,"exhaust_cap":24} if full else {"dust_cap":48,"exhaust_cap":12}
+    return {"dust_cap":96,"dust_life":1.6,"exhaust_cap":24,"puff_wide":0.32} if full else {"dust_cap":24,"dust_life":1.2,"exhaust_cap":12,"puff_wide":0.2}
 
 ## A group of new effects switched off by --gfx-disable=ao,glow. Read from the command line only.
 static func disabled(group: String) -> bool:
