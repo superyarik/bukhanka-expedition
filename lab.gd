@@ -316,6 +316,7 @@ func _ready() -> void:
     add_child(mud_fx)
     wet_fx = WetSpray.new()
     wet_fx.name = "WheelWetSpray"
+    wet_fx.waves = course.fords
     add_child(wet_fx)
     var points := PackedVector3Array()
     for section: Dictionary in STAGES:
@@ -463,6 +464,7 @@ func _warm_shaders() -> void:
     warmup.add(grime.coat)
     if course.fords != null:
         warmup.add_tree(course.fords.mesh_of(&"stone")) # the other ford has the same shader
+        warmup.add_tree(course.fords.get_node("WheelWaves"))
     # The cabin lamp reaches the van and the ground around it, where all of these are drawn.
     warmup.beside = find_child("CabinBounce",true,false)
     for beam in lamps.beams:

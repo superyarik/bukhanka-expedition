@@ -4,6 +4,7 @@ extends SceneTree
 ## Run plain, with -- --mobile-quality and with -- --gfx-disable=water.
 const Terrain = preload("res://expedition_terrain.gd")
 const Fords = preload("res://ford_visuals.gd")
+const WetSpray = preload("res://wheel_wet_spray.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const SINK := 0.022 # a contact is wet when it lies more than this under the water
@@ -45,12 +46,23 @@ func _run() -> void:
     else:
         masks_fit_the_ground()
         profiles_give_their_material()
+        waves_know_the_river()
+        for wheels: PackedVector2Array in [FOUR,EIGHT]:
+            contact_once(wheels)
+            pool_bounded(wheels)
+            teleport_resets(wheels)
     course.free()
     flow_does_not_jump()
     shaders_are_cheap()
     await in_the_game()
     print("FAILURES ",failures)
     quit(mini(failures,1))
+
+# Where the wheels of both vans stand, x to the side, y ahead (axle_art.gd, EIGHT_AXLE_Z of vehicle.gd).
+const FOUR: PackedVector2Array = [Vector2(-0.72,1.15),Vector2(0.72,1.15),Vector2(-0.72,-1.15),Vector2(0.72,-1.15)]
+const EIGHT: PackedVector2Array = [Vector2(-0.95,1.69),Vector2(0.95,1.69),Vector2(-0.95,0.64),Vector2(0.95,0.64),
+    Vector2(-0.95,-0.64),Vector2(0.95,-0.64),Vector2(-0.95,-1.69),Vector2(0.95,-1.69)]
+const FRAME := 1.0/60.0
 
 func mill() -> MeshInstance3D:
     return course.get_node("ShallowFord")
@@ -240,6 +252,132 @@ func profiles_give_their_material() -> void:
         and mill().material_override.shader==stone().material_override.shader,"both fords: one shader, a material each")
     check(mill().material_override.get_shader_parameter("phase")!=stone().material_override.get_shader_parameter("phase"),"the fords do not move in step")
 
+## The rings that live: [place, age].
+func rings(fords: Node3D) -> Array:
+    var found := []
+    for i in fords._waves.multimesh.visible_instance_count:
+        if fords._clock-fords._births[i]<Fords.WAVE_LIFE: found.append([fords._places[i],fords._clock-fords._births[i]])
+    return found
+
+## One frame of a van at `place` that goes towards +Z: what wheel_wet_spray.gd tells of each wheel. The water begins at `bank`.
+func roll(fords: Node3D,wheels: PackedVector2Array,place: Vector3,speed: float,bank: float=-INF) -> void:
+    for i in wheels.size():
+        var p := place+Vector3(wheels[i].x,0,wheels[i].y)
+        if p.z>=bank: fords.push_contact(i,p,Vector3(0,0,speed),FRAME)
+        else: fords.reset_wheel(i)
+    fords.advance(FRAME)
+
+## Another number of rings for the phone and the PC: the same checks with both.
+func each_pool(fords: Node3D) -> Array:
+    return [[false,16],[true,32]].map(func(pool: Array) -> Array: return [pool[1],func() -> void:
+        fords.bind_ford(&"stone",stone(),fords.length_of(&"stone"),{"water_detail":pool[0]})])
+
+func contact_once(wheels: PackedVector2Array) -> void:
+    var fords: Node3D = course.fords
+    var place := Vector3(468,STONE_Y+0.02,65)
+    for pool: Array in each_pool(fords):
+        pool[1].call()
+        var label := "contact_once: %d wheels, %d rings at most" % [wheels.size(),pool[0]]
+        check(not fords.get_node("WheelWaves").visible and rings(fords).is_empty(),label+": still water shows none")
+        roll(fords,wheels,place,3.0)
+        check(rings(fords).size()==wheels.size() and fords.get_node("WheelWaves").visible,"%s: a wheel that touches the water leaves one (%d)" % [label,rings(fords).size()])
+        for i in 20: roll(fords,wheels,place,3.0)
+        check(rings(fords).size()==wheels.size(),"%s: and no more on the spot (%d)" % [label,rings(fords).size()])
+        # Alone, so that no other wheel has left a ring there: after 0.45 m, and not within 0.08 s.
+        fords.clear_waves()
+        var left := PackedFloat32Array()
+        for i in 60:
+            fords.push_contact(0,place+Vector3(0,0,i*0.02),Vector3(0,0,1.2),FRAME)
+            if rings(fords).size()>left.size(): left.append(i*0.02)
+            fords.advance(FRAME)
+        check(left.size()==3 and absf(left[1]-0.45)<0.021 and absf(left[2]-left[1]-0.45)<0.021,"%s: the next ones follow after 0.45 m: %s" % [label,left])
+        fords.clear_waves()
+        for i in 4: fords.push_contact(0,place+Vector3(0,0,i*2.0),Vector3.ZERO,0.02); fords.advance(0.02)
+        check(rings(fords).size()==1,"%s: not within 0.08 s (%d)" % [label,rings(fords).size()])
+
+## The pool is enough at every speed: no ring gives way while it can be seen, and the wake has no hole.
+func pool_bounded(wheels: PackedVector2Array) -> void:
+    var fords: Node3D = course.fords
+    var nodes := Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
+    for pool: Array in each_pool(fords):
+        pool[1].call()
+        for kmh: float in [3.0,5.0,8.0,12.0,18.0,25.0,40.0]:
+            var speed := kmh/3.6
+            # An axle that comes later than WAVE_FRESH after the one that led has waves of its own.
+            var leaders := 2
+            var lead := wheels[0].y
+            for i in range(2,wheels.size(),2):
+                if lead-wheels[i].y>speed*Fords.WAVE_FRESH:
+                    lead = wheels[i].y
+                    leaders += 2
+            var step := maxf(Fords.WAVE_STEP,speed*maxf(Fords.WAVE_PAUSE,Fords.WAVE_LIFE*leaders/pool[0]))
+            var behind := speed*(Fords.WAVE_LIFE-Fords.WAVE_FRESH)
+            fords.clear_waves()
+            var most := 0
+            var cut := 0.0  # seconds of life that a ring has lost to a new one
+            var hole := 0.0 # metres without a ring behind the last wheel
+            for i in int((5.0+12.0/speed)/FRAME):
+                var before := rings(fords)
+                var z := 60.0+i*FRAME*speed
+                roll(fords,wheels,Vector3(468,STONE_Y+0.02,z),speed,62.0)
+                var now := rings(fords)
+                most = maxi(most,now.size())
+                for ring: Array in before:
+                    if not now.any(func(other: Array) -> bool: return other[0]==ring[0]): cut = maxf(cut,Fords.WAVE_LIFE-FRAME-ring[1])
+                if z+wheels[-1].y-behind<62.0: continue # still driving in
+                for side: float in [-1.0,1.0]:
+                    var from: float = z+wheels[-1].y
+                    var row := now.filter(func(ring: Array) -> bool: return signf(ring[0].x-468.0)==side and ring[0].z<from).map(func(ring: Array) -> float: return ring[0].z)
+                    row.append_array([from,from-behind])
+                    row.sort()
+                    for k in range(1,row.size()):
+                        if row[k]>from-behind: hole = maxf(hole,row[k]-row[k-1])
+            check(most<=pool[0] and fords._waves.multimesh.visible_instance_count<=pool[0] and cut<0.25 and hole<step*1.25+2.0*speed*FRAME,
+                "pool_bounded: %d wheels at %d km/h: %d of %d rings, %d wheels leave them, one dies %.2f s early, %.2f m from ring to ring (%.2f)" % [wheels.size(),kmh,most,pool[0],leaders,cut,hole,step])
+    check(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)==nodes,"pool_bounded: no node for a ring")
+
+func teleport_resets(wheels: PackedVector2Array) -> void:
+    var fords: Node3D = course.fords
+    var here := Vector3(468,STONE_Y+0.02,62)
+    var there := Vector3(-5,MILL_Y+0.02,239)
+    var at_wheels := func(place: Vector3) -> bool:
+        return rings(fords).size()==wheels.size() and rings(fords).all(func(ring: Array) -> bool:
+            return Array(wheels).any(func(wheel: Vector2) -> bool: return ring[0].distance_to(place+Vector3(wheel.x,0,wheel.y))<0.001))
+    roll(fords,wheels,here,3.0)
+    fords.clear_waves()
+    check(rings(fords).is_empty() and not fords.get_node("WheelWaves").visible,"teleport_resets: %d wheels: a new place of the van clears the water" % wheels.size())
+    roll(fords,wheels,there,3.0)
+    check(at_wheels.call(there),"teleport_resets: rings only under the wheels at the new place")
+    # A flight: no contact is told for a while, and nobody resets the wheels.
+    for i in 100: fords.advance(FRAME)
+    roll(fords,wheels,there+Vector3(0.1,0,0.1),3.0)
+    check(at_wheels.call(there+Vector3(0.1,0,0.1)),"teleport_resets: after a flight the wheels enter anew, also close by (%d)" % rings(fords).size())
+    for i in 100: fords.advance(FRAME)
+    for i in wheels.size(): fords.reset_wheel(i)
+    check(fords._tracks.is_empty() and rings(fords).is_empty(),"teleport_resets: reset_wheel forgets the way of a wheel")
+    fords.clear_waves()
+
+## The number of a ring that the shader needs: where the banks are and how the stream runs.
+func waves_know_the_river() -> void:
+    var fords: Node3D = course.fords
+    for ford: Array in [[&"mill",mill_sections(),MILL_Y],[&"stone",stone_sections(),STONE_Y]]:
+        var lines: Array = ford[1]
+        var wrong := PackedStringArray()
+        for i in lines.size()-1:
+            for share: Vector2 in [Vector2(0.02,0.1),Vector2(0.5,0.5),Vector2(0.97,0.8)]:
+                var lo := lerpf(lines[i][1],lines[i+1][1],share.x)
+                var hi := lerpf(lines[i][2],lines[i+1][2],share.x)
+                var way := Vector2(lines[i+1][0]-lines[i][0],(lines[i+1][1]+lines[i+1][2]-lines[i][1]-lines[i][2])*0.5).normalized()
+                var p := Vector3(lerpf(lines[i][0],lines[i+1][0],share.x),ford[2]+0.026,lerpf(lo,hi,share.y))
+                var river: Array = fords._river_at(p)
+                if river[0].distance_to(Vector3(way.x,way.y,Fords.FORDS[ford[0]].speed))>0.001 or absf(river[1].x-(p.z-lo)*way.x)>0.001 or absf(river[1].y-(hi-p.z)*way.x)>0.001:
+                    wrong.append("%s: %s" % [p,river])
+        check(wrong.is_empty(),"waves_know_the_river: %s, its banks and its stream at %d places %s" % [ford[0],(lines.size()-1)*3,", ".join(wrong.slice(0,2))])
+    check(fords._river_at(Vector3(-126,POND_Y+0.02,-339))[0]==Vector3.ZERO,"waves_know_the_river: the pond stands still")
+    var box: AABB = fords.get_node("WheelWaves").multimesh.custom_aabb
+    check([mill().get_aabb(),stone().get_aabb(),AABB(Vector3(-184,-1,-376),Vector3(116,1,74))].all(func(water: AABB) -> bool: return box.grow(-2.0).encloses(water)),
+        "waves_know_the_river: they are drawn at every water")
+
 func shader_of(water: MeshInstance3D) -> String:
     return water.material_override.shader.resource_path
 
@@ -307,7 +445,7 @@ func far(a: Color,b: Color) -> float:
     return maxf(absf(a.r-b.r),maxf(absf(a.g-b.g),absf(a.b-b.b)))
 
 func shaders_are_cheap() -> void:
-    for path: String in [Fords.SIMPLE,Fords.FULL]:
+    for path: String in [Fords.SIMPLE,Fords.FULL,Fords.WAVE]:
         var code := code_of(path)
         check(not code.contains("SCREEN_TEXTURE") and not code.contains("DEPTH_TEXTURE") and not code.contains("hint_screen") and not code.contains("hint_depth") and not code.contains("hint_normal_roughness"),
             "%s reads neither the screen nor its depth" % path.get_file())
@@ -315,6 +453,9 @@ func shaders_are_cheap() -> void:
     var fragment := simple.substr(simple.find("void fragment()"))
     check("unshaded" in simple and "shadows_disabled" in simple and not "ALPHA" in simple and not "void light()" in simple,"the simple water is opaque and asks for no light")
     check(fragment.count("texture(")==3 and simple.count("texture(")==3,"the simple water: three samples a pixel (%d)" % fragment.count("texture("))
+    var wave := code_of(Fords.WAVE)
+    check("unshaded" in wave and "shadows_disabled" in wave and "depth_draw_never" in wave and not "texture(" in wave and not "void light()" in wave
+        and is_equal_approx(number(wave,"LIFE"),Fords.WAVE_LIFE),"a wave asks for no light and no picture, and lives as long in the shader as in the pool")
     var bytes := 0
     for file in DirAccess.get_files_at(Fords.ART):
         if file.ends_with(".import"):
@@ -367,6 +508,102 @@ func in_the_game() -> void:
     await no_ruts_under_water(game)
     if not simple:
         check(of.call(&"snow")==1.0,"the water hides the snow of the bed")
+    game.winter.toggle()
+    game.winter.advance(25.0,false)
+    await the_wheels_make_waves(game,simple)
+
+## The van itself, with four and with eight wheels.
+func the_wheels_make_waves(game: Node3D,simple: bool) -> void:
+    var fords: Node3D = course.fords
+    var waves: MultiMeshInstance3D = fords.get_node("WheelWaves")
+    check(waves.multimesh.instance_count==(16 if simple else 32) and game.warmup.has(waves.multimesh.mesh.surface_get_material(0)),"the game has %d waves, warmed up" % waves.multimesh.instance_count)
+    check(MobileQuality.kept_nodes(game).any(func(node: Node) -> bool: return node.is_ancestor_of(waves)) and waves.visibility_range_end==0.0,"kept_on_mobile: a phone draws the waves at any distance")
+    for variant: int in [-1,0]:
+        game._set_eight_variant(variant)
+        var wheels: int = game.car.wheel_array.size()
+        var coast := func(speed: float,frames: int) -> void:
+            for i in frames:
+                await physics_frame
+                var ahead: Vector3 = -game.car.global_basis.z
+                game.car.linear_velocity += ahead*(speed-game.car.linear_velocity.dot(ahead))
+        # From the dry bank through the stone ford to the other one.
+        game._teleport(Vector3(468,ground(468,52)+0.64,52),PI)
+        for i in 60: await physics_frame
+        check(rings(fords).is_empty() and not waves.visible,"dry_exit: %d wheels: none on the dry bank" % wheels)
+        var most := 0
+        var dry := 0
+        var seen := {}
+        for i in 1200:
+            await coast.call(3.0,1)
+            most = maxi(most,rings(fords).size())
+            for ring: Array in rings(fords):
+                if not seen.has(ring[0]):
+                    seen[ring[0]] = true
+                    dry += int(not is_finite(course.water_y_at_contact(ring[0]-Vector3.UP*0.06)))
+            if game.car.position.z>77.0: break
+        check(game.car.position.z>76.0 and seen.size()>wheels*6 and dry==0 and most<=waves.multimesh.instance_count,"dry_exit: %d wheels leave %d rings on the way, %d of them on dry ground, %d at once" % [wheels,seen.size(),dry,most])
+        for i in 180: await physics_frame
+        check(rings(fords).is_empty() and not waves.visible and waves.multimesh.visible_instance_count==0,"dry_exit: %d wheels: nothing stays behind" % wheels)
+        # Stops in the water.
+        game._teleport(Vector3(468,ground(468,62)+0.64,62),PI)
+        for i in 60: await physics_frame
+        check(rings(fords).is_empty(),"standing_dies_out: %d wheels: a van put into the water makes none" % wheels)
+        await coast.call(2.0,120)
+        var moving := rings(fords).size()
+        game.car.linear_velocity = Vector3.ZERO
+        game.set_physics_process(false)
+        game.car.brake_input = 1.0
+        for i in 30:
+            await physics_frame
+            game.car.linear_velocity = Vector3.ZERO
+        var when: float = fords._last_birth
+        for i in 160:
+            await physics_frame
+            game.car.linear_velocity = Vector3.ZERO
+        game.set_physics_process(true)
+        check(moving>=wheels and rings(fords).is_empty() and not waves.visible,"standing_dies_out: %d wheels: %d rings die when the van stands (%d, the last born at %.2f s)" % [wheels,moving,rings(fords).size(),when])
+        # R, N and the change of the van.
+        for way: Array in [["R",game._recover],["another van",game._set_eight_variant.bind(-1 if variant==0 else 0)],["N",game._new_run]]:
+            game._set_eight_variant(variant)
+            game._teleport(Vector3(468,ground(468,62)+0.64,62),PI)
+            for i in 60: await physics_frame
+            await coast.call(3.0,60)
+            var before := rings(fords).size()
+            way[1].call()
+            await physics_frame
+            await process_frame
+            var car: Node3D = game.car
+            var stray := rings(fords).filter(func(ring: Array) -> bool: return ring[1]<0.02 and ring[0].distance_to(car.global_position)>3.5)
+            check(before>=wheels and stray.is_empty() and (way[0]=="another van" or rings(fords).is_empty()),"teleport_resets: %s with %d wheels: %d rings before, %d after, none on the way" % [way[0],wheels,before,rings(fords).size()])
+        game._open_world()
+    game._set_eight_variant(-1)
+    # Wet, but no water.
+    for place: Array in [["wash pad",253.0,-196.0],["mud pit",228.0,-199.0]]:
+        game._teleport(Vector3(place[1],ground(place[1],place[2])+0.64,place[2]),PI)
+        for i in 75: await physics_frame
+        game.car.linear_velocity = Vector3(0,0,3)
+        for i in 30: game._update_mud(0.05); await physics_frame
+        check(rings(fords).is_empty() and not waves.visible,"no_wave_on_the_wash_pad: nor on the %s" % place[0])
+    the_spray_is_the_old_one(fords)
+
+## The waves take nothing from the drops, the clods and the foam, and --gfx-disable=water leaves only these.
+func the_spray_is_the_old_one(fords: Node3D) -> void:
+    var sprays: Array[Node3D] = []
+    for waves: Node3D in [null,fords]:
+        var spray := WetSpray.new()
+        root.add_child(spray)
+        spray._rng.seed = 7
+        spray.waves = waves
+        for i in 90:
+            for wheel in 4: spray.water(wheel,Vector3(468+wheel,STONE_Y+0.026,60+i*0.05),Vector3(0,0,-1),Vector3.RIGHT,3.0,0.2,FRAME)
+            spray.advance(FRAME)
+        sprays.append(spray)
+    var same: bool = sprays[0].water_count==sprays[1].water_count and sprays[0].foam_count==sprays[1].foam_count
+    for batch: String in ["_water","_foam"]:
+        for i in sprays[0].get(batch).live: same = same and sprays[0].get(batch).pool[i].p==sprays[1].get(batch).pool[i].p
+    check(same and sprays[0].foam_count>20 and not rings(fords).is_empty(),"disable_gives_back_the_old_spray: %d drops and %d foam rings with and without the waves" % [sprays[0].water_count,sprays[0].foam_count])
+    for spray in sprays: spray.free()
+    fords.clear_waves()
 
 func the_headlights_reach_the_water(game: Node3D,of: Callable,simple: bool) -> void:
     var lit := func() -> Variant:
@@ -434,3 +671,9 @@ func the_old_look_is_back_in(game: Node3D) -> void:
     game.day_night.advance(2.0,0.0)
     await process_frame
     check(game.day_night.repainted.get_connections().is_empty(),"--gfx-disable=water: nobody asks for the light")
+    check(game.wet_fx.waves==null and game.find_children("WheelWaves","",true,false).is_empty(),"disable_gives_back_the_old_spray: no node for waves")
+    game._teleport(Vector3(468,ground(468,62)+0.64,62),PI)
+    for i in 75: await physics_frame
+    game.car.linear_velocity = Vector3(0,0,6)
+    game._update_mud(0.1)
+    check(game.wet_fx.water_count>=25 and game.wet_fx.foam_count>=4,"disable_gives_back_the_old_spray: %d drops, %d foam rings" % [game.wet_fx.water_count,game.wet_fx.foam_count])

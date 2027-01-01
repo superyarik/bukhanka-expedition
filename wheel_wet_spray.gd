@@ -35,6 +35,7 @@ var _mud := Batch.new()
 var _foam := Batch.new()
 var _rng := RandomNumberGenerator.new()
 var _credit: Dictionary = {}
+var waves: Node3D # ford_visuals.gd draws the waves of the same contacts; none with --gfx-disable=water
 var water_sources := 0
 var last_water_origin := Vector3.ZERO
 var last_water_velocity := Vector3.ZERO
@@ -123,9 +124,13 @@ func _make_batch(batch: Batch, label: String, cap: int, shape: Mesh) -> void:
 func reset_wheel(index: int) -> void:
     for kind in 3:
         _credit.erase(index*3+kind)
+    if waves != null:
+        waves.reset_wheel(index)
 
 func clear() -> void:
     _credit.clear()
+    if waves != null:
+        waves.clear_waves()
     water_sources = 0
     for b: Batch in [_water,_mud,_foam]:
         b.live = 0
@@ -143,6 +148,8 @@ func water(index: int, origin: Vector3, back: Vector3, out: Vector3, speed: floa
     var n := _bursts(index*3,lerpf(22.0,112.0,force),dt,12)
     var power := clampf(speed,1.0,12.5)
     last_water_origin = origin
+    if waves != null:
+        waves.push_contact(index,origin,-back*speed,dt)
     for i in n:
         var p := _water.start()
         if p == null:
@@ -174,6 +181,8 @@ func water(index: int, origin: Vector3, back: Vector3, out: Vector3, speed: floa
 func mud(index: int, origin: Vector3, normal: Vector3, back: Vector3, out: Vector3, speed: float, slip: float, dt: float) -> void:
     _credit.erase(index*3)
     _credit.erase(index*3+1)
+    if waves != null:
+        waves.reset_wheel(index)
     var force := maxf(smoothstep(.3,8.0,speed)*.73,smoothstep(.45,6.5,slip))
     var n := _bursts(index*3+2,lerpf(24.0,104.0,force),dt,10)
     for i in n:
@@ -189,6 +198,8 @@ func mud(index: int, origin: Vector3, normal: Vector3, back: Vector3, out: Vecto
         total_mud += 1
 
 func advance(dt: float) -> void:
+    if waves != null:
+        waves.advance(dt)
     _advance_batch(_water,dt,0)
     _advance_batch(_mud,dt,1)
     _advance_batch(_foam,dt,2)

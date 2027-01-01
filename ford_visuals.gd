@@ -7,6 +7,7 @@ const GraphicsProfile = preload("res://graphics_profile.gd")
 const SIMPLE := "res://ford_water_simple.gdshader" # phones and browsers: opaque, no lights of its own
 const FULL := "res://ford_water.gdshader" # PC
 const ART := "res://art/water/" # baked by tools/bake_fords.gd
+const WAVE := "res://wheel_waves.gdshader" # of both: the rings of the wheels on the water
 
 ## What the maps hold (tools/bake_fords.gd).
 const MAP_SIZE := Vector2i(256,32)
@@ -20,6 +21,14 @@ const FORDS := {
     &"stone":{"deep":2.0,"half_m":7.3,"speed":1.0,"phase":13.0,"shallow":Color("#8f8060"),"deep_tint":Color("#1f4450")},
 }
 
+## The waves of the wheels: rings at once on phones and in browsers, and on a PC. The oldest gives way.
+const WAVES := 16
+const WAVES_PC := 32
+const WAVE_LIFE := 1.2   # seconds, LIFE of wheel_waves.gdshader
+const WAVE_STEP := 0.45  # metres from ring to ring, more if the pool would not last: see push_contact
+const WAVE_PAUSE := 0.08 # seconds from ring to ring of one wheel
+const WAVE_FRESH := 0.6  # seconds: where a ring younger than this lies, another wheel leaves none
+
 var _bound := {} # id -> Ford
 var _light := {} # the uniforms of the last set_light
 var _snow := 0.0
@@ -32,9 +41,56 @@ class Ford:
     var length_m: float
     var full: bool
     var beaming := false # its material shows a beam
+    var box: AABB
+    var banks := PackedVector2Array() # z of both banks at every cross section, upstream first
+
+## The way of one wheel through the water.
+class Track:
+    var ring := -1           # its last one
+    var from := Vector3.ZERO # where that one was left
+    var leads := false       # by this wheel, not by one in front of it
+    var pause := 0.0         # seconds until the next may come
+    var turn := -2           # of the last contact
+
+var _waves := MultiMeshInstance3D.new()
+var _tracks := {}                     # wheel in the water -> Track
+var _leading := 0                     # how many of them leave rings
+var _births := PackedFloat32Array()   # of every ring, on _clock
+var _places := PackedVector3Array()   # where it was born
+var _next := 0                        # the oldest ring, or a free one
+var _clock := 0.0                     # seconds since there have been rings
+var _last_birth := 0.0
+var _turn := 0                        # counts the calls of advance()
 
 static func wanted() -> bool:
     return not GraphicsProfile.disabled("water")
+
+func _init() -> void:
+    var mesh := ArrayMesh.new()
+    var arrays := []
+    arrays.resize(Mesh.ARRAY_MAX)
+    # An octagon round the ring: a square would draw a fifth more of nothing.
+    var rim := PackedVector3Array()
+    for i in 8:
+        var at := Vector2.from_angle(TAU*(i+0.5)/8.0)/cos(TAU/16.0)
+        rim.append(Vector3(at.x,0.0,at.y))
+    arrays[Mesh.ARRAY_VERTEX] = rim
+    arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0,1,2,0,2,3,0,3,4,0,4,5,0,5,6,0,6,7])
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    var material := ShaderMaterial.new()
+    material.shader = load(WAVE)
+    material.render_priority = -1 # after the clear water (see sorting_offset), before the glass of the van
+    mesh.surface_set_material(0,material)
+    var many := MultiMesh.new()
+    many.transform_format = MultiMesh.TRANSFORM_3D
+    many.mesh = mesh
+    many.custom_aabb = AABB(Vector3(-900,-90,-750),Vector3(1800,390,1800)) # the map, as for the spray
+    _waves.name = "WheelWaves"
+    _waves.multimesh = many
+    _waves.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    _waves.sorting_offset = 2000.0
+    _waves.hide()
+    add_child(_waves)
 
 ## Gives the water its material. Call it again with another profile to change the look: nothing of the
 ## former one stays.
@@ -43,6 +99,8 @@ func bind_ford(id: StringName,mesh: MeshInstance3D,length_m: float,profile: Dict
     bound.mesh = mesh
     bound.length_m = length_m
     bound.full = profile.get("water_detail",false)
+    bound.box = mesh.get_aabb()
+    bound.banks = _banks_of(mesh.mesh)
     _bound[id] = bound
     var ford: Dictionary = FORDS[id]
     var material := ShaderMaterial.new()
@@ -63,6 +121,10 @@ func bind_ford(id: StringName,mesh: MeshInstance3D,length_m: float,profile: Dict
         material.set_shader_parameter(name,_light[name])
     mesh.material_override = material
     set_process(not bound.full)
+    clear_waves()
+    _waves.multimesh.instance_count = WAVES_PC if bound.full else WAVES
+    _births.resize(_waves.multimesh.instance_count)
+    _places.resize(_waves.multimesh.instance_count)
 
 func _process(_dt: float) -> void:
     var beam: SpotLight3D = null
@@ -93,6 +155,8 @@ func set_light(light: Dictionary) -> void:
     for id: StringName in _bound:
         for name: StringName in light:
             _bound[id].mesh.material_override.set_shader_parameter(name,light[name])
+    for name: StringName in light:
+        _wave_material().set_shader_parameter(name,light[name])
 
 ## How much snow lies on the ground, and so on the bed, which only the clear water shows.
 func set_snow(cover: float) -> void:
@@ -115,3 +179,111 @@ static func along(line: PackedVector2Array) -> PackedFloat32Array:
     for i in range(1,line.size()):
         way.append(way[i-1]+line[i].distance_to(line[i-1]))
     return way
+
+## A wheel stands or rolls in the water at p, which lies on its surface, with that velocity over the ground.
+## wheel_wet_spray.gd tells it once a frame for every contact it has. A ring comes at once, the next after
+## WAVE_STEP of way and WAVE_PAUSE.
+func push_contact(wheel_id: int,p: Vector3,velocity: Vector3,dt: float) -> void:
+    var track: Track = _tracks.get(wheel_id)
+    if track == null:
+        track = Track.new()
+        _tracks[wheel_id] = track
+    # Without a contact in the last frame (in the air, for one) it enters anew.
+    var enters := track.turn < _turn-1
+    track.turn = _turn
+    track.pause = 0.0 if enters else track.pause-dt
+    # So far apart that no ring has to give way while it lives: then the wake is whole at any speed.
+    var step := maxf(WAVE_STEP,velocity.length()*maxf(WAVE_PAUSE,WAVE_LIFE*_leading/_births.size()))
+    if not enters and (track.pause > 0.0 or p.distance_squared_to(track.from) < step*step):
+        return
+    track.pause = WAVE_PAUSE
+    # A wheel that runs in the wake of another one leaves none and goes on from the ring it finds there.
+    var near := _ring_near(p,velocity.normalized(),WAVE_STEP if enters else step*0.75,-1 if enters else track.ring)
+    track.leads = near < 0
+    _leading = 0
+    for other: Track in _tracks.values():
+        _leading += int(other.leads)
+    track.ring = near
+    if track.leads:
+        track.ring = _leave_ring(p,Vector3.ZERO if enters else velocity)
+    track.from = _places[track.ring]
+
+func reset_wheel(wheel_id: int) -> void:
+    _tracks.erase(wheel_id)
+
+## For a new place of the van.
+func clear_waves() -> void:
+    _tracks.clear()
+    _still_water()
+
+func _still_water() -> void:
+    _next = 0
+    _clock = 0.0
+    _waves.multimesh.visible_instance_count = 0
+    _waves.hide()
+
+## Once a frame, after the contacts.
+func advance(dt: float) -> void:
+    _turn += 1
+    if not _waves.visible:
+        return
+    _clock += dt
+    if _clock-_last_birth < WAVE_LIFE:
+        _wave_material().set_shader_parameter(&"now",_clock)
+    else:
+        _still_water()
+
+func _wave_material() -> ShaderMaterial:
+    return _waves.multimesh.mesh.surface_get_material(0)
+
+## The nearest living ring on the track of a wheel, which goes `way`, but not its own last one. -1: none, or
+## one that will soon be gone.
+func _ring_near(p: Vector3,way: Vector3,reach: float,own: int) -> int:
+    var found := -1
+    for i in _waves.multimesh.visible_instance_count:
+        if i == own or _clock-_births[i] >= WAVE_LIFE:
+            continue
+        var off := _places[i]-p
+        var along := off.dot(way)
+        if absf(along) < reach and (off-way*along).length_squared() < 0.25:
+            reach = absf(along)
+            found = i
+    return found if found >= 0 and _clock-_births[found] < WAVE_FRESH else -1
+
+func _leave_ring(p: Vector3,velocity: Vector3) -> int:
+    var many := _waves.multimesh
+    var river := _river_at(p)
+    var ring := _next
+    # No axes, the mesh is flat: numbers for the shader.
+    many.set_instance_transform(ring,Transform3D(Vector3(_clock,river[1].x,river[1].y),Vector3(velocity.x,velocity.z,0.0),river[0],p))
+    _births[ring] = _clock
+    _places[ring] = p
+    _last_birth = _clock
+    many.visible_instance_count = maxi(many.visible_instance_count,ring+1)
+    _next = (ring+1)%_births.size()
+    _waves.show()
+    return ring
+
+## The stream at p (its way in x and z, and metres a second) and the metres from there to both banks.
+func _river_at(p: Vector3) -> Array[Vector3]:
+    for id: StringName in _bound:
+        var ford: Ford = _bound[id]
+        if ford.box.grow(0.1).has_point(p):
+            var sections := ford.banks.size()-1
+            var at := clampf((p.x-ford.box.position.x)/ford.box.size.x,0.0,0.9999)*sections
+            var from := ford.banks[int(at)]
+            var to := ford.banks[int(at)+1]
+            var way := Vector2(ford.box.size.x/sections,(to.x+to.y-from.x-from.y)*0.5).normalized()
+            var here := from.lerp(to,at-int(at))
+            return [Vector3(way.x,way.y,FORDS[id].speed),Vector3(p.z-here.x,here.y-p.z,0.0)*way.x]
+    # The pond stands still, and its shore rises out of it.
+    return [Vector3.ZERO,Vector3(100.0,100.0,0.0)]
+
+## z of both banks at every cross section of the drawn water: each lies on one x, at equal steps.
+static func _banks_of(mesh: Mesh) -> PackedVector2Array:
+    var sections := {}
+    for p in mesh.get_faces():
+        var section: Vector2 = sections.get(p.x,Vector2(INF,-INF))
+        sections[p.x] = Vector2(minf(section.x,p.z),maxf(section.y,p.z))
+    sections.sort()
+    return PackedVector2Array(sections.values())
