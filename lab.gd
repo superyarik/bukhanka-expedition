@@ -35,6 +35,7 @@ const GraphicsLighting = preload("res://graphics_lighting.gd")
 const LampHalos = preload("res://lamp_halos.gd")
 const LightBeams = preload("res://light_beams.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
+const Rehearsal = preload("res://graphics_rehearsal.gd")
 const AtmosphereFx = preload("res://atmosphere_fx.gd")
 const FullScreen = preload("res://full_screen.gd")
 const Logbook = preload("res://logbook.gd")
@@ -515,6 +516,20 @@ func _warm_shaders() -> void:
         chase.global_transform = at
     else:
         warmup.let_go()
+        _rehearse_night()
+
+## A PC has no warm-up, and the first night of each start would hold the picture for a second and more: with the headlamps
+## all in sight asks for another shader. They are made now, a few things at a time, in a small picture that nobody sees,
+## while the game goes on.
+func _rehearse_night() -> void:
+    if DisplayServer.get_name()=="headless":
+        return
+    await RenderingServer.frame_post_draw
+    Rehearsal.run(get_viewport().get_camera_3d(),_night_settings(),get_viewport().scaling_3d_scale,get_viewport().msaa_3d)
+
+## What the night changes in the shaders, as [object, property, value]: how strong the lamps are does not matter.
+func _night_settings() -> Array:
+    return (lamps.beams+[lamps.tail_pool]).map(func(lamp: SpotLight3D) -> Array: return [lamp,&"visible",true])
 
 func _setup_actions() -> void:
     var bindings := {

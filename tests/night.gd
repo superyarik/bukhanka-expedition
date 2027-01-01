@@ -39,8 +39,13 @@ func _probe() -> void:
     await ticks(30)
     check(not atmosphere.enabled and not lamps.beams[0].visible,"normal daylight starts without light-casting beams")
     var day_ambient: float = atmosphere.env.ambient_light_energy
+    # A PC draws the night beforehand, hidden, so that the first L does not hold the picture (lab._rehearse_night).
+    var coming: Array = game._night_settings()
+    check(coming.size()==3 and coming.all(func(s: Array) -> bool: return s[0].get(s[1])!=s[2]),"the lamps of the coming night do not burn by day")
     await key(KEY_L)
     await ticks(165)
+    var burning: Array = game.find_children("*","SpotLight3D",true,false).filter(func(lamp: SpotLight3D) -> bool: return lamp.is_visible_in_tree())
+    check(coming.all(func(s: Array) -> bool: return s[0].get(s[1])==s[2]) and coming.all(func(s: Array) -> bool: return s[0] in burning) and burning.size()==coming.size(),"the night is drawn beforehand with the lamps that L lights: %s" % [burning])
     check(atmosphere.enabled and atmosphere.env.ambient_light_energy<day_ambient*0.41,"L actually transitions the world to night")
     check(lamps.beams.size()==2 and lamps.beams.all(func(beam: SpotLight3D) -> bool: return beam.visible and beam.spot_range>=115.0 and beam.light_energy>=7.0 and (-beam.transform.basis.z).z < -0.97),"two real high-power forward beams exceed 115 m")
     check(lamps.groups.size()==10 and lamps.groups["stop"].size()==1 and lamps.groups["tail"].size()==1 and lamps.energy("head")>1.0 and lamps.energy("tail")>0.0 and lamps.energy("corner_l")>0.0 and lamps.energy("corner_r")>0.0,"original forward lenses and running lights light up")
