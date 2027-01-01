@@ -1,8 +1,9 @@
 extends "res://tests/bus_lap_routes.gd"
 ## Whole laps of route 2 by drivers who do not watch the road, judged with the `ease` of that route: the ring road is
 ## broken, but driving over it without a care still costs stars.
-## Losses, five drives each with the speed ±1 m/s and the look ±2 m, 2026-12-23: 28.2…38.3 at 30 km/h, 33.8 for the
-## drive here, and 12.1…16.6 with 15 km/h on the saw-toothed part, 17.3 here. One star is over 30, three are up to 10:
+## Losses, five drives each with the speed ±1 m/s and the look ±2 m, 2026-12-23: 28.2…38.3 at 30 km/h, and
+## 12.1…16.6 with 15 km/h on the saw-toothed part. The drives here lose 28.9 and 13.0; it was 33.8 and 17.3 while their
+## line went round a hut that stood on the road at (144, 554). One star is over 30, three are up to 10:
 ## the first driver is on the line between one star and two, so his stars are printed and not checked.
 const STEADY_LOSS := Vector2(20.0,45.0)
 const SAW_LOSS := Vector2(10.0,21.0)

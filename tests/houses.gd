@@ -6,6 +6,10 @@ const Cardboard = preload("res://cardboard_town.gd")
 const AIR := 0.10 # m between two openings, and from an opening to the edge of its wall
 const HOUSES := 22 # 13 in the settlement, 2 at the station, 7 log cabins
 const MILL := Vector2(6,235) # stands over its stream, not on the ground
+const ROADSIDE := 1.0 # m from a house with its plinth and step to the edge of a road
+## A road line runs through these two, known and left where they are: the house of the forest cordon and one in the
+## outer row of the settlement.
+const ON_A_LINE := [Vector2(-11,1),Vector2(-400,-45)]
 
 class CapturedTerrain extends "res://expedition_terrain.gd":
     var parts := {} # kind -> [transform, size]
@@ -46,6 +50,9 @@ func _probe() -> void:
     var flush := [INF,""] # how far a door stands before the plinth or the wall behind it, the least
     var buried := PackedStringArray() # signs in a wall
     var boards: Array[Node] = course.find_children("*","Label3D",true,false)
+    var roads: Array[PackedVector2Array] = course.map_paths() # the same lines as in _road_distance and route_distance
+    var verge := [INF,""] # the least way from a house to the middle of a road
+    var known := PackedStringArray()
     for wall: Array in course.parts.box:
         var size: Vector3 = wall[1]
         var at: Transform3D = wall[0]
@@ -53,6 +60,7 @@ func _probe() -> void:
         found += 1
         var own_doors := 0
         var plinth := size.z*0.5
+        var foot: Array[Rect2] = [Rect2(-size.x*0.5,-size.z*0.5,size.x,size.z)]
         for board: Label3D in boards:
             for share: float in [-0.5,0.0,0.5]:
                 var inside: Vector3 = (at.affine_inverse()*(board.global_transform*Vector3(board.get_aabb().size.x*share,0,0))).abs()
@@ -61,6 +69,7 @@ func _probe() -> void:
             var box: Vector3 = part[1]
             var local: Vector3 = at.affine_inverse()*part[0].origin
             if absf(local.x)>0.01 or absf(local.z)>size.z*0.5+0.6 or box.z<0.5 or local.y-box.y*0.5>-size.y*0.5-0.05: continue
+            foot.append(Rect2(local.x-box.x*0.5,local.z-box.z*0.5,box.x,box.z))
             if absf(local.z)<0.01: plinth = box.z*0.5
             else:
                 var point := PhysicsPointQueryParameters3D.new()
@@ -72,6 +81,10 @@ func _probe() -> void:
                 var ray := PhysicsRayQueryParameters3D.create(Vector3(low.x,at.origin.y+9.0,low.z),Vector3(low.x,at.origin.y-9.0,low.z),1,walls)
                 var air: float = low.y-space.intersect_ray(ray).position.y # the drawn ground, not its formula
                 if air>hover[0]: hover = [air,"%.0f %.0f" % [at.origin.x,at.origin.z]]
+        var middle := Vector2(at.origin.x,at.origin.z)
+        var way := _to_road(roads,middle,at.basis.get_euler().y,foot)
+        if ON_A_LINE.any(func(one: Vector2) -> bool: return one.distance_to(middle)<1.0): known.append("%.0f %.0f: %.1f m" % [middle.x,middle.y,way])
+        elif way<verge[0]: verge = [way,"%.0f %.0f" % [middle.x,middle.y]]
         for side: float in [-1.0,1.0]:
             var openings: Array[Rect2] = [] # seen from the front, y upwards from the middle of the wall
             for part: Array in course.parts.box:
@@ -113,6 +126,8 @@ func _probe() -> void:
     check(soft.is_empty(),"every step stops a vehicle; not at: %s" % [soft])
     check(flush[0]>=0.02,"the doors stand before the plinth, so that they do not flicker: %.3f m at %s" % flush)
     check(boards.size()>50 and buried.is_empty(),"no sign is inside a wall (%d signs; %s)" % [boards.size(),buried])
+    var clear: float = course.HALF_WIDTH+ROADSIDE
+    check(verge[0]>=clear,"no house stands on a road, %.2f m from its middle or more: %.2f at %s (known: %s)" % [clear,verge[0],verge[1],known])
     _cardboard(course.get_node("CardboardTown/Buildings"))
     quit(int(failures>0))
 
@@ -159,6 +174,18 @@ func _is_frame(node: Node) -> bool:
 
 func _rect(box: Node3D) -> Rect2:
     return Rect2(box.position.x-box.scale.x*0.5,box.position.y-box.scale.y*0.5,box.scale.x,box.scale.y)
+
+## How near the middle of a road comes to the rectangles of a house that stands in `middle`, turned by `yaw`.
+func _to_road(roads: Array[PackedVector2Array], middle: Vector2, yaw: float, foot: Array[Rect2]) -> float:
+    var least := INF
+    for road in roads:
+        for i in road.size()-1:
+            if Geometry2D.get_closest_point_to_segment(middle,road[i],road[i+1]).distance_to(middle)>30.0: continue
+            var steps := ceili(road[i].distance_to(road[i+1])/0.25)
+            for k in steps+1:
+                var local := (road[i].lerp(road[i+1],float(k)/steps)-middle).rotated(yaw)
+                for rect in foot: least = minf(least,((local-rect.get_center()).abs()-rect.size*0.5).max(Vector2.ZERO).length())
+    return least
 
 func _roofed(at: Transform3D, roofs: Array) -> bool:
     return roofs.any(func(roof: Array) -> bool:

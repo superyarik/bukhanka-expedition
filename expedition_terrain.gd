@@ -931,7 +931,7 @@ func _open_scenery() -> void:
     _cabin(Vector3(-337,0,86),Vector3(7.1,3.4,5.1),-0.10,true)
     _cabin(Vector3(-337,0,59),Vector3(5.4,2.7,5.1),0.08,false)
     _sign(-346,71,"ХУТОР")
-    _cabin(Vector3(144,0,554),Vector3(7.5,3.2,5.7),0.09,false)
+    _cabin(Vector3(155,0,560),Vector3(7.5,3.2,5.7),1.45,false) # between the two roads at the store, looks at their junction
     _woodpile(125,572)
     _woodpile(127,576)
     _woodpile(130,575)
