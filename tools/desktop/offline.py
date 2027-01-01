@@ -1,8 +1,11 @@
 """Pack a single-threaded Godot 4.8 Web Offline export into a local HTML file."""
 import argparse
-from base64 import b64encode
+from base64 import b64decode, b64encode
 import gzip
+from hashlib import sha256
+import json
 from pathlib import Path
+import re
 
 
 def replace_once(text, old, new):
@@ -11,15 +14,29 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
+def check_shaders(html, src):
+    """The page needs the list of the shaders of this very export, or the game stops for seconds at each first sight."""
+    found = re.search(r'id="shader-list">([^<]*)<', html)
+    if not found:
+        raise ValueError("The page has no list of shaders. Run first: node tools/web/shader_list.cjs " + str(src))
+    made = json.loads(gzip.decompress(b64decode(found[1]))).get("made", {})
+    for part in ("pck", "wasm"):
+        if sha256((src / f"index.{part}").read_bytes()).hexdigest() != made.get(part):
+            raise ValueError(f"The list of shaders was made with another index.{part}. Run again: node tools/web/shader_list.cjs " + str(src))
+
+
 def pack(src, dest):
     html = (src / "index.html").read_text(encoding="utf-8")
+    check_shaders(html, src)
     js = (src / "index.js").read_text(encoding="utf-8")
     if '"serviceWorker":' in html or 'GODOT_THREADS_ENABLED = false;' not in html:
         raise ValueError("Use the Web Offline preset with PWA and threads disabled.")
-    for suffix in ("png", "icon.png", "apple-touch-icon.png"):
+    if '"index.png"' in html:
+        raise ValueError("The page has the heavy pictures of the export. Run first: python3 tools/web/page_pictures.py " + str(src))
+    for suffix in ("webp", "icon.png", "apple-touch-icon.png"):
         name = "index." + suffix
         image = b64encode((src / name).read_bytes()).decode("ascii")
-        html = replace_once(html, f'"{name}"', f'"data:image/png;base64,{image}"')
+        html = replace_once(html, f'"{name}"', f'"data:image/{suffix.split(".")[-1]};base64,{image}"')
 
     # Only redirect Godot's asset loader. Leave the browser's fetch API intact.
     js = replace_once(js, "return fetch(file).then(", "return bundledAsset(file).then(")

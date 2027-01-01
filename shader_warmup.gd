@@ -15,6 +15,13 @@ const DISTANCE := 3.0   # metres in front of the camera, where a sample is drawn
 var count := 0
 ## Each sample is drawn here and out of reach of it: the kinds of lamps that reach a mesh shape its shader.
 var beside: OmniLight3D
+## A browser has the shaders ready from the list in its page (tools/web/shader_primer.js), but each one drawn here still
+## makes a visit 10-20 ms longer. There what is at the van is drawn only where it will be, in the light of `beside` or not,
+## and the headlamp with a shadow does not burn alone: what that leaves out comes into sight later, a few at a time.
+var brief := OS.has_feature("web")
+## Asked after the first picture, in a browser: whether its list helps. Without that each shader drawn here would take as
+## long as at its first sight, and all of them together much longer than the start: then none is drawn.
+var helped := Callable()
 var running := false # the cover is up and the tree is paused
 var done := false
 var draws := DisplayServer.get_name()!="headless" # no renderer: there is no frame to wait for
@@ -34,9 +41,13 @@ static var _flags := {} # class of a material -> the names of its flags and enum
 static func wanted(web := OS.has_feature("web")) -> bool:
     return web or MobileQuality.wanted()
 
-## `mesh` should have the vertex format that the material will be drawn with.
-func add(material: Material, mesh: Mesh = null) -> void:
-    _register(material,mesh,false,false,true)
+## `mesh` should have the vertex format that the material will be drawn with. `lit`: in the light of `beside`, see `lights`.
+func add(material: Material, mesh: Mesh = null, lit := true) -> void:
+    _register(material,mesh,false,false,true,lit)
+
+## Whether `beside` lights a node that stands next to it: on a phone it leaves out the course.
+func lights(node: VisualInstance3D) -> bool:
+    return not is_instance_valid(beside) or node.layers&beside.light_cull_mask!=0
 
 ## Registers what `root` and the nodes under it draw: meshes, MultiMeshes and particles.
 func add_tree(root: Node) -> void:
@@ -46,14 +57,14 @@ func add_tree(root: Node) -> void:
 func add_kinds(root: Node) -> void:
     var shaders := {}
     var kinds := {}
-    _walk(root,func(wears: Object, mesh: Mesh, instanced: bool, custom: bool, shadow: bool) -> void:
+    _walk(root,func(wears: Object, mesh: Mesh, instanced: bool, custom: bool, shadow: bool, _lit: bool) -> void:
         if not shaders.has(wears):
             shaders[wears] = _shader_of(wears)
         var kind := [shaders[wears],instanced]
         if not kinds.has(kind) or (shadow and not kinds[kind][4]): # a mesh with a shadow has one shader more
-            kinds[kind] = [wears,mesh,instanced,custom,shadow])
+            kinds[kind] = [wears,mesh,instanced,custom,shadow,true])
     for sample: Array in kinds.values():
-        _register.callv(sample)
+        _register.callv(sample+[true])
 
 ## Calls `found` for each material that `root` and the nodes under it draw, with the passes after it, and for the labels,
 ## which hide theirs. `unseen` gets the nodes whose shader this cannot tell, and why: tests/gfx_warmup.gd wants none.
@@ -64,7 +75,7 @@ func _walk(root: Node, found: Callable, unseen := func(_node: Node, _why: String
     for node: GeometryInstance3D in nodes:
         var shadow := node.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         if node is Label3D:
-            found.call(node,null,false,false,false)
+            found.call(node,null,false,false,false,lights(node))
             continue
         var mesh: Mesh = null
         var instanced := node is MultiMeshInstance3D or node is CPUParticles3D
@@ -88,11 +99,11 @@ func _walk(root: Node, found: Callable, unseen := func(_node: Node, _why: String
             if material==null:
                 unseen.call(node,"has no material on surface %d" % surface)
             while material!=null:
-                found.call(material,mesh,instanced,custom,shadow)
+                found.call(material,mesh,instanced,custom,shadow,lights(node))
                 material = material.next_pass
         var overlay := node.material_overlay
         while overlay!=null:
-            found.call(overlay,mesh,instanced,false,false)
+            found.call(overlay,mesh,instanced,false,false,lights(node))
             overlay = overlay.next_pass
     for tiles in root.find_children("*","GridMap",true,false):
         unseen.call(tiles,"is a GridMap, which the walk does not know")
@@ -173,6 +184,16 @@ func _draw(camera: Camera3D) -> void:
     if draws:
         get_tree().paused = true # the van, the sounds and the controls wait
     _made.append(_make_cover())
+    if helped.is_valid():
+        if draws:
+            await frame_drawn # the start view is drawn
+        var helps: bool = running and await helped.call()
+        if not running: # the picture or the answer has come too late
+            return
+        _idle = 0.0
+        if not helps:
+            _samples.clear()
+            _lamps.clear()
     var lamps: Array[Light3D] = []
     for source in _lamps:
         var lamp := source.duplicate() as Light3D
@@ -183,7 +204,8 @@ func _draw(camera: Camera3D) -> void:
     var nodes: Array[GeometryInstance3D] = []
     var far: Array[GeometryInstance3D] = []
     for i in _samples.size():
-        for near: bool in [true,false] if is_instance_valid(beside) else [false]:
+        var sides: Array = [false] if not is_instance_valid(beside) else [_samples[i].lit] if brief and not _samples[i].world else [true,false]
+        for near: bool in sides:
             var node := _make_sample(_samples[i],i%PER_FRAME)
             camera.add_child(node)
             _made.append(node)
@@ -194,7 +216,7 @@ func _draw(camera: Camera3D) -> void:
                 far.append(node)
     var nights: Array = [[],lamps]
     # A lamp with a shadow lights in a pass of its own, and some things are in the light of one lamp only.
-    for shadow: bool in [true,false]:
+    for shadow: bool in [true,false] if not brief else [false]:
         var some := lamps.filter(func(lamp: Light3D) -> bool: return lamp.shadow_enabled==shadow)
         if not some.is_empty() and some.size()<lamps.size():
             nights.append(some)
@@ -236,6 +258,7 @@ func _make_sample(sample: Dictionary, slot: int) -> GeometryInstance3D:
     if sample.wears is Label3D:
         var label := sample.wears.duplicate(0) as Label3D
         label.text = "0"
+        label.layers = 1 # one of the course has another, where `beside` does not reach on a phone
         label.transform = Transform3D(Basis.IDENTITY,at)
         label.visible = false
         return label
@@ -265,21 +288,22 @@ func _make_sample(sample: Dictionary, slot: int) -> GeometryInstance3D:
     node.visible = false
     return node
 
-func _register(wears: Object, mesh: Mesh, instanced: bool, custom: bool, shadow: bool) -> void:
+## `world`: a thing that need not be at the van.
+func _register(wears: Object, mesh: Mesh, instanced: bool, custom: bool, shadow: bool, lit: bool, world := false) -> void:
     if wears==null:
         return
     var shader: Variant = _shader_of(wears)
     var ways: Array = _shaders.get_or_add(shader,[])
     if not instanced in ways:
         ways.append(instanced)
-    var key := [shader,_format(mesh),instanced,custom,shadow]
+    var key := [shader,_format(mesh),instanced,custom,shadow,world and brief,lit or not brief]
     if _keys.has(key):
         return
     _keys[key] = true
     var used: Mesh = mesh
     if used==null:
         used = QuadMesh.new()
-    _samples.append({"wears":wears,"mesh":used,"instanced":instanced,"custom":custom,"shadow":shadow})
+    _samples.append({"wears":wears,"mesh":used,"instanced":instanced,"custom":custom,"shadow":shadow,"lit":lit,"world":world})
     count += 1
 
 ## Materials with one shader compile once. A StandardMaterial3D builds its shader from its flags

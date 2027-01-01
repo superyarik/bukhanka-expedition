@@ -36,6 +36,7 @@ const LampHalos = preload("res://lamp_halos.gd")
 const LightBeams = preload("res://light_beams.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const Rehearsal = preload("res://graphics_rehearsal.gd")
+const WebShaders = preload("res://web_shaders.gd")
 const AtmosphereFx = preload("res://atmosphere_fx.gd")
 const FullScreen = preload("res://full_screen.gd")
 const Logbook = preload("res://logbook.gd")
@@ -488,15 +489,17 @@ func _guard_graphics() -> void:
     add_child(guard)
 
 func _warm_shaders() -> void:
+    # The cabin lamp reaches the van and what comes near it, and nothing else. On a phone it leaves out the course.
+    warmup.beside = find_child("CabinBounce",true,false)
     # What shows up later at the van: the snow, the spray of the ford, the clods, the dust, the smoke and the hover kit.
     for effect: Node in [winter.snow,wet_fx,mud_fx,drift_smoke,vehicle_fx,flight.fx,flight.smoke]:
         warmup.add_tree(effect)
     # Not on any node yet: the tyre tracks, the mud on the van and, without the new ground, the
     # material that the winter lays over it. The new ground shows its snow with its own shader.
     if GraphicsProfile.disabled("ground"):
-        warmup.add(winter.snow_mat,winter.layers[0].mesh)
+        warmup.add(winter.snow_mat,winter.layers[0].mesh,warmup.lights(winter.layers[0]))
     # The ground in its own format (COLOR and UV2), not only as the start view shows it.
-    warmup.add(winter.layers[0].mesh.surface_get_material(0),winter.layers[0].mesh)
+    warmup.add(winter.layers[0].mesh.surface_get_material(0),winter.layers[0].mesh,warmup.lights(winter.layers[0]))
     for tracks in [grass_tracks,winter.tracks]:
         warmup.add(tracks.mat,tracks.probe_mesh())
     var tree_samples: Node3D = course.get_node("Forest").warm_up_samples() # none with the old look
@@ -506,17 +509,21 @@ func _warm_shaders() -> void:
     if course.fords != null:
         warmup.add_tree(course.fords.mesh_of(&"stone")) # the other ford has the same shader
         warmup.add_tree(course.fords.get_node("WheelWaves"))
-    # The cabin lamp reaches the van and what comes near it, and nothing else.
-    warmup.beside = find_child("CabinBounce",true,false)
+    if warmup.brief:
+        _warm_dark_body()
     for beam in lamps.beams:
         warmup.add_lamp(beam)
     if ShaderWarmup.wanted():
-        warmup.add_kinds(self) # all the rest of the world
+        for part in _warmed_world():
+            warmup.add_kinds(part)
+        if OS.has_feature("web"):
+            warmup.helped = WebShaders.help.bind(get_tree())
         # From the chase position, not from where the camera still is before the first frame.
         var at := chase.global_transform
         _camera(1.0)
         await warmup.run(chase)
         chase.global_transform = at
+        WebShaders.stop()
     else:
         warmup.let_go()
         _rehearse_night()
@@ -537,6 +544,25 @@ func _rehearse_night() -> void:
 ## What the night changes in the shaders, as [object, property, value]: how strong the lamps are does not matter.
 func _night_settings() -> Array:
     return (lamps.beams+[lamps.tail_pool]).map(func(lamp: SpotLight3D) -> Array: return [lamp,&"visible",true])
+
+## On its way to the bonnet the camera has the cabin lamp behind it, which then lights nothing of the body. A browser draws
+## nothing else at the van without that lamp.
+func _warm_dark_body() -> void:
+    for part: MeshInstance3D in body_art.find_children("*","MeshInstance3D",true,false) if is_instance_valid(body_art) else []:
+        for i in part.mesh.get_surface_count() if part.mesh!=null else 0:
+            var paint := part.get_active_material(i) as BaseMaterial3D
+            if paint!=null and paint.cull_mode==BaseMaterial3D.CULL_DISABLED and paint.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED:
+                warmup.add(paint,part.mesh,false)
+
+## What the warm-up draws besides the things at the van: all the rest of the world. A browser has those shaders ready from
+## the list in its page (tools/web/shader_primer.js), and a few at a first sight do not hold its picture, while each one
+## here makes every visit longer. Only what comes into sight at once would hold it: the racks of the hangar and the marks
+## of the hauls at the first take-off, the fire and the writing of the temple from the air and at its door.
+func _warmed_world(web := OS.has_feature("web")) -> Array[Node]:
+    if web:
+        var temple := course.get_node("LostTemple")
+        return [course.get_node("MountainHangar"),hauls,temple.get_node("Flame"),temple.get_node("Glyphs")]
+    return [self]
 
 func _setup_actions() -> void:
     var bindings := {

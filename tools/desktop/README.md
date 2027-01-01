@@ -10,6 +10,8 @@ echo "$OUT"
 "$G" --headless --editor --import
 mkdir "$OUT/web"
 "$G" --headless --export-release "Web Offline" "$OUT/web/index.html"
+python3 tools/web/page_pictures.py "$OUT/web"
+node tools/web/shader_list.cjs "$OUT/web"
 python3 tools/desktop/offline.py "$OUT/web" "$OUT/Bukhanka.html"
 "$G" --headless --export-release "Windows Desktop" "$OUT/Bukhanka.exe"
 "$G" --headless --export-release macOS "$OUT/Bukhanka.app"
@@ -19,6 +21,10 @@ tools/desktop/macos.sh "$OUT/Bukhanka.app" "$OUT/mac"
 ## Скачать и запустить без установки
 
 Для этого сценария раздавай один файл Bukhanka.html. Открой его двойным щелчком в современном браузере с WebGL 2 и DecompressionStream. Для полного экрана нажми Enter. Файл содержит движок, игровые данные и звуковые модули. В отличие от PWA, для первого запуска не требуется интернет. Сохранения зависят от того, разрешает ли браузер постоянное хранилище для локальных файлов.
+
+`page_pictures.py` ставит в страницу лёгкие заставку и значок из `tools/web/pictures`: файл становится на 2 МБ меньше.
+
+`shader_list.cjs` вписывает в страницу список шейдеров игры, чтобы при первом запуске картинка не замирала (раздел «Веб-сборка» в [AGENTS.md](../../AGENTS.md)). Нужны Node.js и Playwright с Chromium: `NODE_PATH` — папка `node_modules`, `CHROMIUM_EXE` — браузер, если он лежит отдельно. Запись идёт около пяти минут. Страницу с тяжёлыми картинками, без списка или со списком другой сборки `offline.py` не упакует.
 
 Пресет Web Offline отдельный. Обычный Web оставь для GitHub Pages. После обновления Godot повтори проверку без сети из пустой папки, в том числе газ и поворот. Упаковщик проверяет структуру загрузчика версии 4.8 и останавливается, если она изменилась.
 

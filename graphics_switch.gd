@@ -22,6 +22,7 @@ const VehicleFx = preload("res://vehicle_fx.gd")
 const LampHalos = preload("res://lamp_halos.gd")
 const LightBeams = preload("res://light_beams.gd")
 const Rehearsal = preload("res://graphics_rehearsal.gd")
+const WebShaders = preload("res://web_shaders.gd")
 const SLICE := 4000 # microseconds of a frame that the long steps may take
 
 var settings: Settings
@@ -44,6 +45,7 @@ func begin(path: String) -> void:
     settings = Settings.new(path)
     choice = first_choice(OS.get_cmdline_user_args(),settings.load_choice())
     profile = resolve(choice)
+    WebShaders.choose(profile.id)
     MobileQuality.stays = MobileQuality.wanted()
     MobileQuality.light = profile.id == &"mobile" or MobileQuality.stays
 
@@ -175,7 +177,9 @@ func _pause() -> void:
 ## Between «Экономный» and the others, on a PC. On a phone none of this changes: see fit_device and "in_post". Smooth
 ## edges alone are no reason: «Сбалансированный» -> «Высокий» has a longest frame under 30 ms without this, of 165 ms with it.
 func _shaders(to: Dictionary, from: Dictionary) -> Error:
+    WebShaders.choose(to.id,MobileQuality.wanted())
     if (to.id == &"mobile") != (from.id == &"mobile") and not MobileQuality.wanted():
+        await WebShaders.ready(get_tree())
         await Rehearsal.run(get_viewport().get_camera_3d(),MobileQuality.shader_settings(_game,to.id == &"mobile"),to.scale_3d,_msaa(to))
     return OK
 
