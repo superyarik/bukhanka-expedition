@@ -566,6 +566,7 @@ func _make_car() -> void:
         cabin_light.light_energy = .30
         cabin_light.omni_range = 2.25
         cabin_light.omni_attenuation = .5
+        cabin_light.light_specular = 0.0 # no white dash on the gutter: without a shadow it shines through the roof
         cabin_light.shadow_enabled = false
         graphic.add_child(cabin_light)
     else:
@@ -1919,9 +1920,9 @@ func _camera(dt: float) -> void:
     chase.near = .035 if _inside_camera() else .075
     if _inside_camera():
         var rear := camera_mode == REAR_CABIN_MODE
-        var seat := Vector3(.09,1.395,-.73) if rear else Vector3(-.48,1.40,-1.19)
+        var seat := Vector3(.09,1.395,-.73) if rear else Vector3(-.48,1.35,-1.235)
         var bearing := Basis(Vector3.UP,cabin_look.x+(PI if rear else 0.0))
-        var local_view := bearing * Basis(Vector3.RIGHT,cabin_look.y+(-.237 if rear else -.23))
+        var local_view := bearing * Basis(Vector3.RIGHT,cabin_look.y+(-.237 if rear else -.19))
         chase.global_transform = body_art.global_transform * Transform3D(local_view,seat)
         return
     if camera_mode == ORBIT_MODE:

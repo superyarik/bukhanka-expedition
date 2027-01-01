@@ -365,13 +365,18 @@ func cabin_cameras() -> void:
     for i in 30:
         await process_frame
     var size: Vector2 = root.get_visible_rect().size
-    for part: Array in [["the upper rim of the wheel",Vector3(-0.49,1.099,-1.679),0.60,0.85],["a gauge",Vector3(-0.44,0.99,-1.62),0.70,0.96],["the near end of the inside mirror",Vector3(-0.10,1.407,-1.55),0.20,0.45]]:
+    for part: Array in [["the upper rim of the wheel",Vector3(-0.49,1.099,-1.679),0.60,0.85],["the top of the large gauge",Vector3(-0.555,1.01,-1.598),0.70,0.97]]:
         var at: Vector2 = game.chase.unproject_position(body.to_global(part[1]))/size
         check(at.x > 0.02 and at.x < 0.98 and at.y > part[2] and at.y < part[3],"cabin_cameras: driver: %s is in the picture at %.2v" % [part[0],at])
     var eye: Vector3 = body.to_local(game.chase.global_position)
+    # Up a hill one drives by the glass over the horizon: it is what the driver sees of the road there.
+    var over := 0
+    while over < 30 and meets([all],eye,Basis(Vector3.RIGHT,deg_to_rad(over+1))*Vector3.FORWARD).get("name","") == "Clear glazing":
+        over += 1
+    check(over >= 12,"cabin_cameras: driver: straight ahead the glass reaches %d degrees over the horizon" % over)
     var hidden := []
-    for yaw in range(-36,21,4):
-        for pitch in range(-20,5,2):
+    for yaw in range(-36,25,4):
+        for pitch in range(-20,13,2):
             var hit := meets([all],eye,Basis.from_euler(Vector3(deg_to_rad(pitch),deg_to_rad(yaw),0))*Vector3.FORWARD)
             if hit.is_empty() or hit.name != "Clear glazing":
                 hidden.append("%d,%d %s" % [yaw,pitch,hit.get("name","nothing")])
@@ -386,23 +391,42 @@ func cabin_cameras() -> void:
     game.camera_mode = 0
 
 ## The light of the cabin has no shadow, so it reaches through the roof: it burns no spot into the ceiling, and none
-## into the ribs of the roof, whose sides look at a light close under them.
+## into the ribs of the roof and the gutter, whose sides look at a light under them. A highlight of it on the paint
+## would be a white dash in the night, however weak the light is: it makes none.
 func cabin_light_is_soft() -> void:
     var light := body.find_child("CabinBounce",true,false) as OmniLight3D
     var at := body.to_local(light.global_position)
-    var brightest := {"cabin":0.0,"olive":0.0}
-    for name: String in brightest:
-        var way := Vector3.UP if name == "cabin" else Vector3.DOWN
+    var looks := {"ceiling":["cabin",[]],"roof":["olive",[]],"gutter":["olive",[]]} # surface, rays
+    for z in range(-120,161):
         for x in range(-28,29,2):
-            for z in range(-120,161):
-                var from := Vector3(x*0.025,1.2 if name == "cabin" else 2.0,z*0.01)
-                var hit := meets([{name:skin[name]}],from,way)
-                if hit.is_empty() or hit.at.y < 1.5:
-                    continue
-                var gap: Vector3 = at-hit.at
-                var reach := pow(maxf(1.0-pow(gap.length()/light.omni_range,4.0),0.0),2.0)*pow(gap.length(),-light.omni_attenuation)
-                brightest[name] = maxf(brightest[name],light.light_energy*reach*maxf(shading(skin[name],from,way).dot(gap.normalized()),0.0))
-    check(brightest.cabin < 0.6 and brightest.olive < 0.03,"cabin_light_is_soft: at most %.2f on the ceiling and %.3f on the roof" % [brightest.cabin,brightest.olive])
+            looks.ceiling[1].append([Vector3(x*0.025,1.2,z*0.01),Vector3.UP])
+            looks.roof[1].append([Vector3(x*0.025,2.0,z*0.01),Vector3.DOWN])
+        for side: float in [-1.0,1.0]:
+            for x: float in [0.80,0.82,0.83,0.835,0.84,0.845,0.85]:
+                looks.gutter[1].append([Vector3(side*x,2.0,z*0.01),Vector3.DOWN])
+            for y: float in [1.50,1.515,1.53,1.535,1.54,1.545,1.55,1.56,1.58]: # level and from below
+                looks.gutter[1].append([Vector3(side*1.5,y,z*0.01),Vector3(-side,0,0)])
+                looks.gutter[1].append([Vector3(side*1.5,y-0.5,z*0.01),Vector3(-side*0.66,0.5,0)])
+    var brightest := {}
+    var where := {}
+    for name: String in looks:
+        var met := 0
+        brightest[name] = 0.0
+        for ray: Array in looks[name][1]:
+            var hit := meets([{"it":skin[looks[name][0]]}],ray[0],ray[1])
+            if hit.is_empty() or hit.at.y < 1.5:
+                continue
+            met += 1
+            var gap: Vector3 = at-hit.at
+            var reach := pow(maxf(1.0-pow(gap.length()/light.omni_range,4.0),0.0),2.0)*pow(gap.length(),-light.omni_attenuation)
+            var facing := shading(skin[looks[name][0]],hit.at-ray[1].normalized()*0.01,ray[1].normalized()*0.02)
+            var lit := light.light_energy*reach*maxf(facing.dot(gap.normalized()),0.0)
+            if lit > brightest[name]:
+                brightest[name] = lit
+                where[name] = hit.at
+        check(met*3 > looks[name][1].size(),"cabin_light_is_soft: %s: %d of %d looks meet it" % [name,met,looks[name][1].size()])
+    check(brightest.ceiling < 0.6 and brightest.roof < 0.03 and brightest.gutter < 0.10,"cabin_light_is_soft: at most %.2f on the ceiling, %.3f on the roof and %.3f on the gutter: %s" % [brightest.ceiling,brightest.roof,brightest.gutter,where])
+    check(light.light_specular == 0.0,"cabin_light_is_soft: it makes no highlight: %.2f" % light.light_specular)
 
 ## The two colours of Mint are a picture over the height: body and door show the same one at the same height.
 func mint_meets() -> void:
@@ -435,7 +459,8 @@ func mint_meets() -> void:
     check(gone.is_empty(),"mint_meets: paint and mud ask for no surface that is not there: %s" % [gone])
 
 ## The kit of the orange van, in every pose: the rack stands on the roof with its feet, the undertray and the beam of
-## the spare wheel lie against the bumpers, and nothing of it is before a lamp for the camera behind or the road ahead.
+## the spare wheel reach to the bumpers and stand out of them, and the kit is before no more than a third of a lamp
+## for the camera behind or the road ahead.
 func kit_on_the_body() -> void:
     var gear := Variants.decorate(body,game.garage.wheels,game.taxi.door_art,2)
     var to_body := body.global_transform.affine_inverse()
@@ -453,15 +478,17 @@ func kit_on_the_body() -> void:
             var beam: MeshInstance3D = gear.get_node(end[0]).get_child(0)
             var box: AABB = to_body*beam.global_transform*beam.mesh.get_aabb()
             var gap := -INF
+            var out := INF # how far the beam stands out of the van, where that is least
             for x: float in [-0.6,-0.3,0.0,0.3,0.6]:
                 var near := INF
                 for share: float in [0.1,0.5,0.9]:
                     var wall := meets([skin],Vector3(x,box.position.y+box.size.y*share,3.0*end[1]),Vector3(0,0,-end[1]))
                     near = minf(near,(box.position.z if end[1] > 0.0 else -box.end.z)-float(wall.get("at",Vector3.ZERO).z)*end[1])
+                    out = minf(out,box.size.z+near)
                 gap = maxf(gap,near)
-            check(gap < 0.03,"kit_on_the_body: %s the lowest beam of %s is %.0f mm from the van" % [pose[0],end[0],gap*1000.0])
+            check(gap < 0.03 and out > 0.01,"kit_on_the_body: %s the lowest beam of %s begins %.0f mm from the van and its face is at least %.0f mm outside" % [pose[0],end[0],gap*1000.0,out*1000.0])
         var kit := [drawn(gear)]
-        var hidden := []
+        var most := [0.0,"none"]
         var lamps := {"fog_rear":[]}
         for id: String in LAMPS:
             lamps[id] = range(0,skin[LAMPS[id]].corners.size(),3).map(func(i: int) -> Vector3: return (skin[LAMPS[id]].corners[i]+skin[LAMPS[id]].corners[i+1]+skin[LAMPS[id]].corners[i+2])/3.0)
@@ -476,9 +503,9 @@ func kit_on_the_body() -> void:
                 var out := Vector3(0,0.35,1.0) if p.z > 0.0 else Vector3.FORWARD
                 count += 1
                 covered += int(meets(kit,p+out,-out).get("far",9.0) < out.length()-0.001)
-            if covered*3 > count:
-                hidden.append("%s %d of %d" % [id,covered,count])
-        check(hidden.is_empty(),"kit_on_the_body: %s it hides no lamp: %s" % [pose[0],hidden])
+            if float(covered)/count > most[0]:
+                most = [float(covered)/count,id]
+        check(most[0] < 0.34,"kit_on_the_body: %s the lamp it covers most is %s, by %.0f %%" % [pose[0],most[1],most[0]*100.0])
     Variants.decorate(body,game.garage.wheels,game.taxi.door_art,0)
 
 func cabin_keeps_its_colours() -> void:

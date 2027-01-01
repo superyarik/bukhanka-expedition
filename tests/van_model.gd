@@ -27,7 +27,7 @@ const DROOP := 0.24 # how far a wheel hangs under the body
 const INNER_LOCK := 48.4 # degrees: 40 of lab.gd and what the inner wheel of a curve turns more
 const OUTER_LOCK := 31.6
 const CASE := AABB(Vector3(0.05,-0.09,-0.26),Vector3(0.24,0.25,0.42)) # the transfer case, see axle_art.gd
-const EYE := Vector3(-0.48,1.40,-1.19) # of the driver, see lab.gd
+const EYE := Vector3(-0.48,1.35,-1.235) # of the driver, see lab.gd
 const HINGE := Vector3(0.950,0.0,-0.268) # of the side door
 const OPEN := 1.24 # radians
 const SWEEP := 0.71 # radians of a wiper, see winter_weather.gd
@@ -554,8 +554,8 @@ func old_parts(body: Dictionary) -> void:
 func driver_sees(body: Dictionary, door: Dictionary) -> void:
     var way := func(yaw: float, pitch: float) -> Vector3: return Basis.from_euler(Vector3(deg_to_rad(pitch),deg_to_rad(yaw),0))*Vector3.FORWARD
     var blocked := {}
-    for yaw in range(-36,25,4): # to the pillar; the sun visors begin 7 degrees over the horizon
-        for pitch in range(-17,5,2):
+    for yaw in range(-40,29,4): # from pillar to pillar, and up to the sun visors
+        for pitch in range(-17,13,2):
             var hit := meets([body,door],EYE,way.call(yaw,pitch))
             if hit.is_empty() or hit.name != "Clear glazing":
                 blocked["%d,%d" % [yaw,pitch]] = "nothing" if hit.is_empty() else hit.name
