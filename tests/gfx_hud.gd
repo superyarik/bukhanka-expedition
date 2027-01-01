@@ -161,7 +161,8 @@ func _instruments() -> void:
     check(tach>3 and tach<=45,"the tach is written no more than 15 times a second (%d in 3 s)" % tach)
     check(speed>0 and speed<=45,"so is the speed (%d in 3 s)" % speed)
 
-## A line that is another word for a moment is shaped and drawn anew in each frame: 15 ms of 40 on a hot weak phone.
+## A line that is another word for a moment is shaped and drawn anew in each frame. A phone wants that of one line at
+## the wheel, see docs/graphics/performance-0.46.md.
 func _lines() -> void:
     var place: Vector2 = game.garage.GARAGES[1]+Vector2(0,-9)
     game._teleport(Vector3(place.x,game.course.sample(place.x,place.y)+0.9,place.y),PI)
@@ -173,4 +174,8 @@ func _lines() -> void:
         game[line].draw.connect(func() -> void: draws[line] += 1)
     await frames(60)
     check("ГАРАЖ" in game.hint.text and "ракурс" in game.camera_help.text,"in the garage, at the wheel: «%s», «%s»" % [game.hint.text,game.camera_help.text])
-    check(draws.values().max()<=5,"the lines of a van that stands are not drawn again: %s in 60 frames" % draws)
+    var seen := draws.duplicate()
+    if game.touch_ui:
+        check(seen.camera_help>=55,"the help line at the wheel of a phone is drawn in each frame (%d of 60)" % seen.camera_help)
+        seen.erase("camera_help")
+    check(seen.values().max()<=5,"the lines of a van that stands are not drawn again: %s in 60 frames" % seen)

@@ -1668,6 +1668,8 @@ func _process(dt: float) -> void:
     elif not touch_ui and free_mode and not flight.active:
         help_line += "   ·   T — сойти с маршрута" if bus.active() else "   ·   T — такси"
     if _inside_camera():
+        if touch_ui: # Twice, on purpose. A hot weak phone draws this view 4.5 ms of 50 sooner: the work of a new line in each
+            camera_help.text = help_line # frame keeps the clock of its processor up. See docs/graphics/performance-0.46.md.
         help_line = ("Свайп — оглядеться  ·  ☰ → ВИД — сменить ракурс" if touch_ui else
                             "Тяни мышью — оглядеться  ·  C — сменить ракурс  ·  V — вид сзади")
     if not touch_ui:
