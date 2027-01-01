@@ -112,6 +112,8 @@ func request(wanted: StringName, keep := true) -> void:
         var kept := _keep
         _next = &""
         var error := await _change(meant(asked))
+        if error != OK: # said here, because `settled` tells of the last request only
+            push_warning("Graphics «%s» failed, the former ones stay: %s" % [asked,error_string(error)])
         if error == OK and kept:
             choice = asked
             chosen = true

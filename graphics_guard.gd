@@ -123,10 +123,8 @@ func _screen_hz() -> float:
 
 ## Of its own switch, with the words for the player, or of another one. A choice that the player has made meanwhile
 ## needs no words.
-func _on_settled(choice: StringName, error: Error) -> void:
+func _on_settled(_choice: StringName, _error: Error) -> void:
     _watch()
-    if _asked and error != OK:
-        push_warning("GraphicsGuard: no step down, «%s» failed: %s" % [choice,error_string(error)])
     if _asked and _graphics.choice == &"auto" and _graphics.profile.id == &"mobile":
         _notify.call(WORDS)
     if _asked:
