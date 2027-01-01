@@ -55,6 +55,12 @@ static func lamp_mounts(variant: int) -> Dictionary:
     return {"head":head,"tail":[Vector3(-0.863,0.855,2.095),Vector3(0.863,0.855,2.095)] as Array[Vector3],
         "fog":fog,"fog_round":false,"fog_rear":Vector3(-0.42,0.42,2.27),"reverse":Vector3(-0.55,0.90,2.135),"tail_z":2.12}
 
+## Where the exhaust leaves, in the frame of the body, +Z the way out. The stock van: the end of its pipe under the
+## rear bumper (`art/tools/build_van.py`). The 8×8 models have no pipe: from under the left half of the rear
+## bumper, between the rail of the frame and the tow hook.
+static func exhaust_mount(variant: int) -> Transform3D:
+    return Transform3D(Basis.IDENTITY,Vector3(-0.559,0.009,2.15) if variant<0 else Vector3(-0.33,0.25,2.17))
+
 ## Hover kit for `CyberFlight.configure`, in car coordinates. Variant -1 is the stock van with
 ## the original flight values. `pods`: centres of the wheels folded flat, each with a thruster on its lower face. `sweep`: the clearance box cast before
 ## every move, centred 0.93 m above the axle line. `face`/`rim`: half the wheel width

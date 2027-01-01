@@ -199,6 +199,11 @@ static func _wheel_mark(off: float,z: float) -> float:
 static func track_tint(x: float,z: float) -> Color:
     return _ground_color(x,z).darkened(0.48).lerp(Color("#4b4130"),0.16)
 
+## For the dust of the wheels (vehicle_fx.gd): the colour of the ground and, in a, how far it is from bare dry
+## soil, which alone raises dust. From 1 on it is soft or overgrown.
+static func dust_ground(x: float,z: float) -> Color:
+    return Color(_ground_color(x,z),maxf(_ground_masks(x,z).x/0.25,grass_coverage(x,z)/0.5))
+
 static func _ground_color(x: float,z: float) -> Color:
     var off: float = absf(x-center_x(z))
     var pat: float = 0.48+0.24*sin(z*1.91+x*2.26)+0.11*cos(z*3.13-x*0.87)+0.12*cos(x*0.31-z*0.21)
