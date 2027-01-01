@@ -1,7 +1,7 @@
 extends SceneTree
 ## The choice of the graphics: what each device gets for it, the file that keeps it, and the way from one
-## profile to another in the running game. Run plain, with -- --mobile-quality and with
-## -- --gfx-profile=ultra. Run with --fixed-fps 120.
+## profile to another in the running game. Run plain, with -- --mobile-quality, with
+## -- --gfx-profile=ultra and with -- --gfx-disable=msaa. Run with --fixed-fps 120.
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const Settings = preload("res://graphics_settings.gd")
@@ -144,7 +144,7 @@ func guard_and_slow_screens() -> void:
         var idle := GraphicsProfile.guard(Guard.at_60_hz(period*1.1,screen[0],screen[1]),&"balanced")
         var late := GraphicsProfile.guard(Guard.at_60_hz(period*2.0,screen[0],screen[1]),&"balanced")
         check(idle==&"balanced" and late==&"mobile","guard: %.0f Hz, cap %d: %.1f ms is a computer that waits, %.1f ms one that comes late" % [screen[0],screen[1],period*1.1,period*2.0])
-    for screen: Array in [[60.0,0],[75.0,0],[120.0,0],[144.0,0],[0.0,0],[-1.0,0],[144.0,90]]: # 0 and -1: the system does not know
+    for screen: Array in [[60.0,0],[75.0,0],[120.0,0],[144.0,0],[0.0,0],[-1.0,0],[1.0,0],[19.0,0],[144.0,90]]: # under 20: the system does not know
         var at := func(ms: float) -> StringName: return GraphicsProfile.guard(Guard.at_60_hz(ms,screen[0],screen[1]),&"balanced")
         check(at.call(21.9)==&"balanced" and at.call(22.1)==&"mobile","guard: %.0f Hz, cap %d: the limit is 22 ms" % screen)
 
@@ -218,6 +218,10 @@ func resources() -> int:
 func in_force(settings: Array) -> bool:
     return settings.size()>4 and settings.all(func(s: Array) -> bool: return s[0].get(s[1])==s[2])
 
+## The smooth edges that a profile has in this run.
+func edges(of: Dictionary) -> Viewport.MSAA:
+    return Viewport.MSAA_4X if of.id==&"ultra" and not phone and "--gfx-disable=msaa" not in OS.get_cmdline_user_args() else Viewport.MSAA_DISABLED
+
 ## Does the game look as its profile says: trees, grass, ground, water, halos, beams, haze, dust, shade of the van?
 func wears(want: Dictionary) -> Array:
     var wrong: Array[String] = []
@@ -247,7 +251,7 @@ func wears(want: Dictionary) -> Array:
                 shaded += 1
     say.call(shaded==0,"van shade or paint wrong on %d surfaces" % shaded)
     say.call(is_equal_approx(root.scaling_3d_scale,want.scale_3d) and is_equal_approx(game.day_night.sun.directional_shadow_max_distance,want.shadow_m),"scale or shadow")
-    say.call(root.msaa_3d==(Viewport.MSAA_4X if want.id==&"ultra" and not phone else Viewport.MSAA_DISABLED),"smooth edges")
+    say.call(root.msaa_3d==edges(want),"smooth edges")
     # A phone keeps these with every profile: another value is another shader of everything in sight.
     var spare: bool = phone or want.id==&"mobile"
     var beams: Array = game.lamps.beams+game.lamps.fog_beams
@@ -367,7 +371,7 @@ func settle_in(place: String) -> void:
 
 ## What decides together which shaders the whole picture needs.
 func pipeline(of: Dictionary) -> Array:
-    return [of.scale_3d<1.0,phone or of.id==&"mobile",of.msaa]
+    return [of.scale_3d<1.0,phone or of.id==&"mobile",edges(of)]
 
 ## Five places, four switches in each. A picture without trees or grass would be seen by `watch`, and so would one that
 ## has something of the old graphics and something of the new: nobody has drawn its shaders beforehand.
@@ -463,6 +467,7 @@ func error_gives_back() -> void:
     while game.graphics.busy:
         await process_frame
     check(told==[[&"mobile",ERR_BUG]] and game.graphics.profile.id==&"ultra" and game.graphics.choice==&"ultra" and Settings.new(TEST_FILE).load_choice()==&"ultra","error_gives_back: «Высокий» stays when «Экономный» after it fails, and is saved: %s" % Settings.new(TEST_FILE).load_choice())
+    check(wears(GraphicsProfile.resolve(&"ultra",phone,false)).is_empty(),"error_gives_back: and looks like it, with its smooth edges: %s" % [wears(GraphicsProfile.resolve(&"ultra",phone,false))])
     game.graphics.steps.erase(fail)
     check(await game.graphics._load("res://art/no_such_picture.png")==null,"error_gives_back: a file that is not there is found out before anything is touched")
     game.graphics.settled.disconnect(hear)
@@ -577,14 +582,41 @@ func drive(guard: Node, seconds: float, frame_ms: float, seen := true) -> float:
         guard.take(clock,drawn)
     return (clock-from)/1e6
 
-## A guard as the game makes it, in «Авто» and with the window in front. Feed it in the same frame.
-func new_guard() -> Node:
+## Such seconds too, but each `every`th frame takes `long_ms`.
+func drive_unevenly(guard: Node, seconds: float, frame_ms: float, long_ms: float, every: int) -> void:
+    var from := clock
+    var n := 0
+    while clock-from<seconds*1e6 and not game.graphics.busy:
+        n += 1
+        drive(guard,0.0001,long_ms if n%every==0 else frame_ms)
+
+## The same guard, and the test says how fast the screen is.
+class OnScreen extends Guard:
+    var hz := 60.0
+    func _screen_hz() -> float: return hz
+
+class Warnings extends Logger:
+    var heard := PackedStringArray()
+    func _log_error(_function: String,_file: String,_line: int,code: String,rationale: String,_notify: bool,type: int,_traces: Array[ScriptBacktrace]) -> void:
+        if type==ERROR_TYPE_WARNING:
+            heard.append(rationale if rationale else code)
+
+## A guard as the game makes it, in «Авто» and with the window in front. Feed it in the same frame. With `hz` it sees
+## a screen of that rate: without a window there is none.
+func new_guard(hz := 0.0) -> Node:
     var former := game.get_node_or_null("GraphicsGuard")
     if former!=null:
         former.free()
     game.graphics.slow = false
     await change(&"auto")
-    game._guard_graphics()
+    if hz==0.0:
+        game._guard_graphics()
+    else:
+        var made := OnScreen.new()
+        made.name = "GraphicsGuard"
+        made.hz = hz
+        made.setup(game.graphics,game._notify)
+        game.add_child(made)
     var guard: Node = game.get_node("GraphicsGuard")
     guard.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
     clock = -2000000000
@@ -600,12 +632,12 @@ func guard_steps_down() -> void:
     check(guard.is_processing(),"guard: in «Авто» it watches")
     drive(guard,60.0,16.7)
     check(not game.graphics.busy and guard.is_processing(),"guard: a minute at 60 Hz: it goes on watching and does nothing")
-    # Warm-up: 15 s that were really drawn, then 10 s.
+    # Warm-up: 15 s that were really drawn, then two bad looks of 10 s.
     guard = await new_guard()
     drive(guard,40.0,30.0,false)
     check(not game.graphics.busy,"guard: what is not drawn is no warm-up")
     var took := drive(guard,60.0,30.0)
-    check(game.graphics.busy and took>24.9 and took<25.3,"guard: 30 ms: it asks after 15 s and 10 s (%.1f)" % took)
+    check(game.graphics.busy and took>34.9 and took<35.3,"guard: 30 ms: it asks after 15 s and twice 10 s (%.1f)" % took)
     check(not guard.is_processing(),"guard: and then it has done its work")
     game._notify("-")
     await settled()
@@ -635,25 +667,79 @@ func guard_looks_again() -> void:
             guard.notification(Node.NOTIFICATION_UNPAUSED),
         "a hidden window":func(guard: Node) -> void: drive(guard,0.1,30.0,false),
         "another graphics":func(_guard: Node) -> void: game.graphics.settled.emit(&"auto",OK)}
+    # In the second look, and between the two: the next one is the first again.
     for what: String in breaks:
-        var guard := await new_guard()
-        drive(guard,24.0,30.0)
-        breaks[what].call(guard)
-        check(guard.is_processing(),"guard: %s is over, it watches again" % what)
-        drive(guard,9.5,30.0)
-        check(not game.graphics.busy,"guard: after %s it looks for 10 s anew" % what)
-        drive(guard,1.0,30.0)
-        check(game.graphics.busy,"guard: and then it asks")
-        await settled()
-    # One long frame is a load; a computer that has only such frames needs help more than any other.
+        for after: float in [34.0,25.05] if what=="a pause" else [34.0]:
+            var guard := await new_guard()
+            drive(guard,after,30.0)
+            breaks[what].call(guard)
+            check(guard.is_processing(),"guard: %s is over, it watches again" % what)
+            drive(guard,19.5,30.0)
+            check(not game.graphics.busy,"guard: after %s at %.0f s it looks twice for 10 s anew" % [what,after])
+            drive(guard,1.0,30.0)
+            check(game.graphics.busy,"guard: and then it asks")
+            await settled()
+    # A fast computer compiles the shaders of its first night, or another program takes its turn.
     var guard := await new_guard()
-    drive(guard,20.0,16.7)
-    drive(guard,3.0,3000.0)
-    drive(guard,20.0,16.7)
-    check(not game.graphics.busy,"guard: one frame of 3 s among fast ones does nothing")
-    drive(guard,40.0,300.0)
+    drive(guard,16.0,16.7)
+    drive(guard,2.4,80.0)
+    drive(guard,40.0,16.7)
+    check(not game.graphics.busy,"guard: thirty frames of 80 ms in one look do nothing")
+    guard = await new_guard()
+    drive(guard,15.03,16.7) # to the end of the warm-up: what follows is one look each
+    for i in 3:
+        drive(guard,10.02,30.0)
+        drive(guard,10.02,16.7)
+    check(not game.graphics.busy,"guard: nor do bad looks with good ones between them")
+    drive(guard,21.0,30.0)
+    check(game.graphics.busy,"guard: two in a row do")
+    await settled()
+    # One long frame is a load; a computer that has only such frames needs help more than any other.
+    guard = await new_guard()
+    drive(guard,16.0,16.7)
+    for i in 4:
+        drive(guard,3.0,3000.0)
+        drive(guard,9.5,16.7)
+    check(not game.graphics.busy,"guard: one frame of 3 s among fast ones does nothing, look after look")
+    drive(guard,60.0,300.0)
     check(game.graphics.busy,"guard: frames of 300 ms all the time do")
     await settled()
+
+## What the numbers of guard_and_slow_screens are fed with: the frames, the screen, the cap and the clock.
+func guard_is_wired() -> void:
+    for every: int in [25,15]: # 4 % of the frames, and 6.7 %
+        var mixed := await new_guard()
+        drive(mixed,16.0,16.7)
+        drive_unevenly(mixed,40.0,16.7,50.0,every)
+        check(game.graphics.busy==(every==15),"guard: one frame of 50 ms in %d: it asks %s" % [every,game.graphics.busy])
+        await settled()
+    for case: Array in [[60.0,30],[30.0,0]]: # [Hz of the screen, cap of the engine]
+        var guard := await new_guard(case[0])
+        Engine.max_fps = case[1]
+        drive(guard,60.0,33.4)
+        var idle: bool = not game.graphics.busy
+        drive(guard,40.0,66.8)
+        Engine.max_fps = 0
+        check(idle and game.graphics.busy,"guard: %.0f Hz, cap %d: 33 ms do nothing (%s), 67 ms do (%s)" % [case[0],case[1],idle,game.graphics.busy])
+        await settled()
+    var guard := await new_guard(1.0)
+    drive(guard,36.0,30.0)
+    check(game.graphics.busy,"guard: a system that reports 1 Hz does not know: 30 ms are too much")
+    await settled()
+    guard = await new_guard(60.0)
+    drive(guard,30.0,30.0)
+    guard.hz = 75.0
+    drive(guard,24.5,30.0)
+    check(not game.graphics.busy,"guard: another screen in the second look: that one does not count, and two more are needed")
+    drive(guard,1.0,30.0)
+    check(game.graphics.busy,"guard: and then it asks")
+    await settled()
+    # Not fed by the test: the engine calls it.
+    guard = await new_guard()
+    drive(guard,0.01,16.7)
+    for i in 5:
+        await process_frame
+    check(absi(Time.get_ticks_usec()-guard._last)<5000000 and absi(Engine.get_frames_drawn()-guard._drawn)<=1,"guard: each frame of the game goes to it, with the clock and the count of what was drawn")
 
 func guard_and_the_player() -> void:
     var guard := await new_guard()
@@ -665,13 +751,13 @@ func guard_and_the_player() -> void:
     for choice: StringName in [&"balanced",&"mobile",&"auto"]:
         guard = await new_guard()
         game._notify("-")
-        drive(guard,30.0,30.0)
+        drive(guard,40.0,30.0)
         game.apply_graphics(choice)
         await settled()
         check(game.graphics.choice==choice and Settings.new(TEST_FILE).load_choice()==choice and game.graphics.profile.id==(&"balanced" if choice==&"balanced" else &"mobile"),"guard: in the same frame the player chooses %s after it: %s is in force" % [choice,game.graphics.profile.id])
         check((game.message.text==Guard.WORDS)==(choice==&"auto"),"guard: it speaks of its own work only (%s: %s)" % [choice,game.message.text])
     guard = await new_guard()
-    drive(guard,24.0,30.0)
+    drive(guard,34.0,30.0)
     game.apply_graphics(&"ultra")
     for i in 400:
         clock += 30000
@@ -683,11 +769,15 @@ func guard_and_the_player() -> void:
     guard = await new_guard()
     game._notify("-")
     var fail := func(to: Dictionary,_from: Dictionary) -> Error: return ERR_BUG if to.id==&"mobile" else OK
+    var warnings := Warnings.new()
+    OS.add_logger(warnings)
     game.graphics.steps.append(fail)
-    drive(guard,30.0,30.0)
+    drive(guard,40.0,30.0)
     await settled()
     game.graphics.steps.erase(fail)
+    OS.remove_logger(warnings)
     check(game.graphics.profile.id==&"balanced" and game.graphics.choice==&"auto" and game.message.text=="-" and not guard.is_processing(),"guard: a switch that fails: «Сбалансированный» stays, no notice, no second try")
+    check(warnings.heard.size()==1 and "mobile" in warnings.heard[0] and error_string(ERR_BUG) in warnings.heard[0],"guard: and the log tells why: %s" % [warnings.heard])
     # It steps down while the player reads the menu: the menu says why it does not answer.
     guard = await new_guard()
     await key(KEY_COMMA)
@@ -698,7 +788,7 @@ func guard_and_the_player() -> void:
     await process_frame
     said.clear()
     guard.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
-    drive(guard,30.0,30.0)
+    drive(guard,40.0,30.0)
     await process_frame
     await process_frame
     check(game.graphics.busy and "Меняю графику…" in said,"guard: the open menu is drawn anew when it begins: %s" % [said])
@@ -1107,6 +1197,7 @@ func in_the_game() -> void:
     await guard_steps_down()
     if not phone:
         await guard_looks_again()
+        await guard_is_wired()
         await guard_and_the_player()
     await labels_fit()
     await failed_save()

@@ -8,8 +8,10 @@ const GraphicsProfile = preload("res://graphics_profile.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const WARM_UP := 15000000 # microseconds in which the game was really drawn: new places and shaders come then
 const LOOK := 10000000    # of the frames that one answer is made from
+const BAD_LOOKS := 2      # in a row: the shaders of a first night or another program spoil one, a slow PC all of them
 const LONGEST := 250000   # a longer frame counts as this one
 const BIN := 250          # the frames are counted by their length in such steps: nothing to sort, no array that grows
+const SLOWEST_HZ := 20.0  # no screen is slower: the system does not know (0 or -1, and Windows may say 1)
 const WORDS := "Графика: Экономный, чтобы было плавно"
 
 var _graphics: GraphicsSwitch
@@ -22,6 +24,7 @@ var _warm := 0
 var _bins := PackedInt32Array()
 var _count := 0
 var _span := 0
+var _bad := 0    # looks in a row
 var _hz := 0.0   # of the screen of the last look
 
 ## Not on a phone, nor in a browser, nor when somebody measures or tests the game or has named the graphics.
@@ -53,7 +56,8 @@ func _notification(what: int) -> void:
 func _process(_dt: float) -> void:
     take(Time.get_ticks_usec(),Engine.get_frames_drawn())
 
-## One frame. One that was not drawn (a hidden or a minimised window) and the first after a break begin a new look.
+## One frame. One that was not drawn (a hidden or a minimised window) and the first after a break begin a new look, and
+## the bad ones are counted anew.
 ## A long one does not: one load among hundreds of frames does not move the p95, and a computer that has nothing but
 ## such frames needs help most.
 func take(now: int, drawn: int) -> void:
@@ -62,6 +66,7 @@ func take(now: int, drawn: int) -> void:
     _last = now
     _drawn = drawn
     if not whole:
+        _bad = 0
         _begin()
     elif _warm < WARM_UP:
         _warm += gap
@@ -82,11 +87,13 @@ func _judge() -> void:
     var hz := _screen_hz()
     var p95 := at_60_hz(_rank(0.95),hz,Engine.max_fps)
     _begin()
-    if hz != _hz: # the window has gone to another screen meanwhile
-        _hz = hz
-        return
     var fitting := GraphicsProfile.guard(p95,_graphics.profile.id)
-    if fitting == _graphics.profile.id or _graphics.busy:
+    if hz != _hz or fitting == _graphics.profile.id or _graphics.busy: # another rate: the window has changed its screen
+        _hz = hz
+        _bad = 0
+        return
+    _bad += 1
+    if _bad < BAD_LOOKS:
         return
     _asked = true
     _graphics.slow = true
@@ -105,7 +112,7 @@ func _rank(share: float) -> float:
 ## On a screen or with a cap slower than 60 Hz every frame is long while the computer waits. So its time counts for
 ## what it would be at 60 Hz: the 33 ms of a screen of 30 Hz are 17, and only frames that miss their turn are more.
 static func at_60_hz(ms: float, hz: float, cap: int) -> float:
-    if hz <= 0.0: # the system does not know
+    if hz < SLOWEST_HZ:
         hz = 60.0
     return ms*minf((minf(hz,cap) if cap > 0 else hz)/60.0,1.0)
 
@@ -114,8 +121,10 @@ func _screen_hz() -> float:
 
 ## Of its own switch, with the words for the player, or of another one. A choice that the player has made meanwhile
 ## needs no words.
-func _on_settled(_choice: StringName, _error: Error) -> void:
+func _on_settled(choice: StringName, error: Error) -> void:
     _watch()
+    if _asked and error != OK:
+        push_warning("GraphicsGuard: no step down, «%s» failed: %s" % [choice,error_string(error)])
     if _asked and _graphics.choice == &"auto" and _graphics.profile.id == &"mobile":
         _notify.call(WORDS)
     if _asked:
