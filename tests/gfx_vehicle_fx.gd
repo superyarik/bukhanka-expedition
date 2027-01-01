@@ -182,11 +182,26 @@ func one_effect_per_contact() -> void:
         [Vector2(-418,430),"one_effect_per_contact: rolling in the quarry",8.0,0.0,0.0,"dust" if dusty else ""],
         [Vector2(-340,545),"one_effect_per_contact: the gravel beside the clay",8.0,0.0,0.0,"dust" if dusty else ""],
         [Vector2(-375,-91),"one_effect_per_contact: asphalt",8.0,8.0,1.0,""],
+        # Green ground where no plants may stand, so that grass_coverage is 0.
+        [Vector2(-79,-359),"no_dust_on_green: rolling on the bank of the pond",8.0,0.0,0.0,""],
+        [Vector2(-79,-359),"no_dust_on_green: spinning on the bank of the pond",0.0,8.0,1.0,"clods"],
+        [Vector2(482,82),"no_dust_on_green: rolling beside the stone ford",8.0,0.0,0.0,""],
+        [Vector2(482,82),"no_dust_on_green: spinning beside the stone ford",0.0,8.0,1.0,"clods"],
+        [Vector2(482,310),"no_dust_on_green: rolling at the hangar",8.0,0.0,0.0,""],
+        [Vector2(482,310),"no_dust_on_green: spinning at the hangar",0.0,8.0,1.0,"clods"],
     ]:
         await stand(row[0])
         var seen := effects(row[2],row[3],row[4])
         var shown := seen.keys().filter(func(kind: String) -> bool: return seen[kind]>0)
         check(shown==([] if row[5]=="" else [row[5]]),"%s: %s, %s" % [row[1],row[5] if row[5] else "nothing",seen])
+    var green := 0
+    var bare := 0
+    for x in range(-520,560,6):
+        for z in range(-500,720,6):
+            var ground_here := Terrain.dust_ground(x,z)
+            green += int(ground_here.a<1.0 and ground_here.g>ground_here.r)
+            bare += int(ground_here.a<1.0)
+    check(green==0 and bare>1000,"no_dust_on_green: of %d dry places of the map %d are green" % [bare,green])
     # In snow all is as it was: a spinning wheel throws its clods, and there is no dust.
     await stand(road(57))
     game.winter.cover = 1.0
