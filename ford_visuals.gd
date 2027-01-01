@@ -97,6 +97,15 @@ func _init() -> void:
     _waves.hide()
     add_child(_waves)
 
+## What the water of a profile is made of.
+static func files(profile: Dictionary) -> PackedStringArray:
+    var list := PackedStringArray([FULL if profile.water_detail else SIMPLE,ART+"ripples.png"])
+    for id: StringName in FORDS:
+        list.append(ART+"%s.png" % id)
+        if profile.water_detail:
+            list.append(ART+"%s_flow.png" % id)
+    return list
+
 ## Gives the water its material. Call it again with another profile to change the look: nothing of the
 ## former one stays.
 func bind_ford(id: StringName,mesh: MeshInstance3D,length_m: float,profile: Dictionary) -> void:

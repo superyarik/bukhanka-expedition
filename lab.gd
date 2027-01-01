@@ -26,6 +26,8 @@ const TempleLayout = preload("res://lost_temple_layout.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
+const GraphicsSettings = preload("res://graphics_settings.gd")
+const GraphicsSwitch = preload("res://graphics_switch.gd")
 const GroundVisuals = preload("res://ground_visuals.gd")
 const GraphicsLighting = preload("res://graphics_lighting.gd")
 const LampHalos = preload("res://lamp_halos.gd")
@@ -122,6 +124,7 @@ var grass_tracks: GrassTracks
 var winter: WinterWeather
 var day_night: DayNight
 var warmup: ShaderWarmup
+var graphics: GraphicsSwitch # which graphics are in force, and the way to others
 var ground_visuals := GroundVisuals.new()
 var lamps: VehicleLamps
 var halos: LampHalos # only where the profile has them
@@ -262,7 +265,7 @@ var signal_sound: AudioStreamPlayer
 var audio_on := true
 var touch_ui := false
 const HUD_SYMBOLS := preload("res://art/fonts/hud_symbols.ttf")
-var flight_far := 560.0 # camera far plane in flight; MobileQuality lowers it on phones
+var flight_far := 560.0 # camera far plane in flight; MobileQuality lowers it with «Экономный»
 
 # The engine's font has no arrows, «☰», «✓» or «✕». A PC and a phone take them from a
 # system font; a browser has none, so the web build carries eight glyphs of its own
@@ -280,6 +283,10 @@ func _ready() -> void:
     if touch_ui:
         tilt.load_setting()
     assist.load_setting()
+    graphics = GraphicsSwitch.new()
+    graphics.name = "Graphics"
+    graphics.begin(_graphics_path())
+    add_child(graphics)
     course = Course.new()
     course.profile = _graphics_profile() # the forest is batched once, by the size of this profile
     add_child(course)
@@ -432,11 +439,8 @@ func _ready() -> void:
     bus.setup(course,car,body_art,taxi.hinge,logbook,notices,touch_ui)
     bus.set_route(BusRoutes.VAN_ROUTE[garage.active_id])
     _open_world()
-    if MobileQuality.wanted():
-        # Deferred so props that modules add with call_deferred are covered too.
-        MobileQuality.fit_device.call_deferred(self)
-        MobileQuality.apply.call_deferred(self)
-    _apply_graphics.call_deferred(world_env.environment,sun) # after the phone limits
+    # Deferred so props that modules add with call_deferred are covered too.
+    _start_graphics.call_deferred(world_env.environment,sun)
     warmup = ShaderWarmup.new()
     warmup.name = "ShaderWarmup"
     add_child(warmup)
@@ -444,34 +448,18 @@ func _ready() -> void:
     if touch_ui:
         _make_version_label()
 
-## A phone always gets its own profile, stronger than --gfx-profile=.
 func _graphics_profile() -> Dictionary:
-    var asked := &"auto"
-    for arg in OS.get_cmdline_user_args():
-        if arg.begins_with("--gfx-profile="):
-            asked = StringName(arg.trim_prefix("--gfx-profile="))
-    if MobileQuality.wanted():
-        asked = &"mobile"
-    return GraphicsProfile.resolve(asked,MobileQuality.handheld(),OS.has_feature("web"))
+    return graphics.profile
 
-func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
-    var profile := _graphics_profile()
-    GraphicsLighting.new().apply(env,sun,profile)
-    if not GraphicsProfile.disabled("ground"):
-        course.dress_ground(ground_visuals.material_for(profile))
+## Asks for other graphics in the running game: one of GraphicsSettings.CHOICES. `graphics.settled` tells when
+## they are in place.
+func apply_graphics(choice: StringName) -> void:
+    graphics.request(choice)
+
+func _start_graphics(env: Environment, sun: DirectionalLight3D) -> void:
     if course.fords != null:
         course.fords.beams.assign([lamps.beams[0],lamps.fog_beams[0]])
-    if atmosphere != null:
-        atmosphere.apply_profile(profile,car,trailer_rig)
-    if profile.glow and not GraphicsProfile.disabled("glow"):
-        halos = LampHalos.new()
-        halos.name = "LampHalos"
-        add_child(halos)
-        halos.setup(lamps,body_art,big_body_art,trailer_rig.trailer_lamps)
-    if LightBeams.wanted(profile):
-        light_beams = LightBeams.new()
-        light_beams.name = "LightBeams"
-        light_beams.setup(lamps,car,trailer_rig,env)
+    graphics.start(self,env,sun)
 
 func _warm_shaders() -> void:
     # What shows up later: the snow, the spray of the ford and the tyre smoke.
@@ -1419,6 +1407,10 @@ func _step_jobs(dt: float) -> void:
 func _logbook_path() -> String:
     var args := OS.get_cmdline_args()
     return "user://logbook-test.cfg" if "--script" in args or "-s" in args else Logbook.DEFAULT_PATH
+
+## As the logbook: a test that is started without a HOME of its own leaves the player's choice alone.
+func _graphics_path() -> String:
+    return "user://graphics-test.cfg" if _logbook_path()!=Logbook.DEFAULT_PATH else GraphicsSettings.PATH
 
 func _keep_logbook(dt: float) -> void:
     _log_distance(dt)

@@ -546,7 +546,9 @@ func in_the_game() -> void:
     # The engine refuses a second connection of the same kind with an error.
     var errors := Errors.new()
     OS.add_logger(errors)
-    game._apply_graphics(game.day_night.env,game.day_night.sun)
+    for id: StringName in [&"ultra" if simple else &"mobile",&"auto"]:
+        game.apply_graphics(id)
+        if game.graphics.busy: await game.graphics.settled
     OS.remove_logger(errors)
     check(errors.seen.is_empty(),"another profile in the running game connects nothing twice %s" % ", ".join(errors.seen))
     await the_headlights_reach_the_water(game,of,simple)

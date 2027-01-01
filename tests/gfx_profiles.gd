@@ -1,9 +1,20 @@
 extends SceneTree
-## The choice of the graphics: what each device gets for it, and the file that keeps it.
+## The choice of the graphics: what each device gets for it, the file that keeps it, and the way from one
+## profile to another in the running game. Run plain, with -- --mobile-quality and with
+## -- --gfx-profile=ultra. Run with --fixed-fps 120.
 const GraphicsProfile = preload("res://graphics_profile.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
 const Settings = preload("res://graphics_settings.gd")
+const Switch = preload("res://graphics_switch.gd")
 const TEST_FILE := "user://graphics-test.cfg" # of every game that a test starts
+const OTHERS := ["user://settings.cfg","user://logbook.cfg","user://expedition-best-v2.cfg"]
+const BOAT := 2 # a trailer
+const BusRoutes = preload("res://bus_routes.gd")
+const HaulRoutes = preload("res://haul_routes.gd")
 var failures := 0
+var game: Node3D
+var car: Vehicle
+var phone := MobileQuality.wanted()
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -11,6 +22,10 @@ func _initialize() -> void:
 func check(ok: bool, label: String) -> void:
     print(("PASS " if ok else "FAIL ") + label)
     failures += int(not ok)
+
+func ticks(n: int) -> void:
+    for i in n:
+        await physics_frame
 
 func write(path: String, text: String) -> void:
     var file := FileAccess.open(path,FileAccess.WRITE)
@@ -42,6 +57,13 @@ func resolve_matrix() -> void:
             var grass := [0.25,25.0] if web else [0.6,45.0] if id==&"balanced" else [1.0,60.0]
             check([has.grass_ratio,has.grass_to_m]==grass and has.dust_cap==(24 if web else 96),"resolve_matrix: %s on %s: grass %s, %d puffs of dust" % [id,device,[has.grass_ratio,has.grass_to_m],has.dust_cap])
 
+## The command line, then the file, then Auto.
+func order_of_the_decision() -> void:
+    for case: Array in [[[],&"auto",&"auto"],[[],&"ultra",&"ultra"],[["--gfx-profile=mobile"],&"ultra",&"mobile"],[["--gfx-profile=auto"],&"ultra",&"auto"],
+        [["--gfx-profile=best"],&"ultra",&"ultra"],[["--gfx-profile=ultra","--mobile-quality"],&"balanced",&"mobile"],[["--gfx-disable=glow","--touch"],&"balanced",&"balanced"]]:
+        var got := Switch.first_choice(PackedStringArray(case[0]),case[1])
+        check(got==case[2],"order: %s with «%s» in the file starts with %s" % [case[0],case[1],got])
+
 func file_of(text: String) -> Settings:
     var settings := Settings.new(TEST_FILE)
     write(TEST_FILE,text)
@@ -67,8 +89,348 @@ func roundtrip_settings() -> void:
         check(settings.save_choice(&"mobile")==OK and settings.load_choice()==&"mobile","roundtrip_settings: %s is mended by the next save" % bad[0])
     DirAccess.remove_absolute(TEST_FILE)
 
+## exclude_filter of the packages without the maps of a PC, by name of the preset.
+func left_out() -> Dictionary:
+    var presets := ConfigFile.new()
+    presets.load("res://export_presets.cfg")
+    var found := {}
+    for section: String in presets.get_sections():
+        if presets.has_section_key(section,"exclude_filter"):
+            found[presets.get_value(section,"name")] = Array(str(presets.get_value(section,"exclude_filter")).split(",",false)).map(func(filter: String) -> String: return filter.strip_edges())
+    return found
+
+func package_has_the_files() -> void:
+    var filters := left_out()
+    for device: String in DEVICES:
+        for package: String in {"a phone":["Android"],"a touch browser":["Web","Web Offline"],"a PC":["Windows Desktop","macOS"],"a desktop browser":["Web","Web Offline"]}[device]:
+            var missing := {}
+            var count := 0
+            for choice in Settings.CHOICES:
+                for file in Switch.files(GraphicsProfile.resolve(choice,DEVICES[device][0],DEVICES[device][1])):
+                    count += 1
+                    if not ResourceLoader.exists(file) or filters[package].any(func(filter: String) -> bool: return file.trim_prefix("res://").matchn(filter)):
+                        missing[file] = true
+            check(count>12 and missing.is_empty(),"package_has_the_files: %s: the %s package has all %d that the profiles ask for, missing %s" % [device,package,count,missing.keys()])
+    var of_pc := Switch.files(GraphicsProfile.resolve(&"balanced",false,false))
+    for file: String in filters["Android"].filter(func(filter: String) -> bool: return filter.begins_with("art/")):
+        check("res://"+file in of_pc,"package_has_the_files: the list of a PC knows of %s" % file)
+
+# ---------------------------------------------------------------------------- the running game
+
+## The last request is in place, and a few frames more: what is freed with queue_free is gone.
+func change(choice: StringName) -> void:
+    game.apply_graphics(choice)
+    if game.graphics.busy:
+        await game.graphics.settled
+    await ticks(4)
+
+## Everything that a profile may change, by node: shadow and range of what is drawn, lamps, sun, the view.
+func looks() -> Dictionary:
+    var seen := {}
+    for g: GeometryInstance3D in game.find_children("*","GeometryInstance3D",true,false):
+        seen[g.get_instance_id()] = [g.cast_shadow,g.visibility_range_begin,g.visibility_range_end,g.visibility_range_end_margin]
+    for light: Light3D in game.find_children("*","Light3D",true,false):
+        seen[light.get_instance_id()] = [light.shadow_enabled,light.get("spot_range")]
+    var sun: DirectionalLight3D = game.day_night.sun
+    seen["sun"] = [sun.directional_shadow_mode,sun.directional_shadow_split_1,sun.directional_shadow_max_distance]
+    seen["view"] = [root.scaling_3d_mode,root.scaling_3d_scale,Engine.max_fps,game.flight_far]
+    seen["lamps"] = [game.lamps.running_tail_pool,game.lamps.beam_energy,game.course.ground_material().specular_mode]
+    return seen
+
+## The batches of the trees and of the grass are made anew at every switch, and so are the halos and the beams.
+func lasting() -> Dictionary:
+    var seen := looks()
+    for made: Node in [game.course.get_node("Forest"),game.course.get_node("Undergrowth"),game.vehicle_fx,game.atmosphere,game.light_beams]:
+        if made != null:
+            for g in made.find_children("*","GeometryInstance3D",true,false):
+                seen.erase(g.get_instance_id())
+    if game.halos != null:
+        for entry: Dictionary in game.halos.entries:
+            for g: Node in entry.nodes:
+                seen.erase(g.get_instance_id())
+    return seen
+
+func differing(a: Dictionary, b: Dictionary) -> Array:
+    return a.keys().filter(func(key: Variant) -> bool: return a[key]!=b.get(key)).map(func(key: Variant) -> String:
+        return "%s %s -> %s" % [game.get_path_to(instance_from_id(key)) if key is int and is_instance_id_valid(key) else str(key),a[key],b.get(key)])
+
+## Nodes, and the materials that something in the world wears.
+func stock() -> Array:
+    var worn := {}
+    for g: GeometryInstance3D in game.find_children("*","GeometryInstance3D",true,false):
+        if g.material_override != null:
+            worn[g.material_override] = true
+        if g is MeshInstance3D and g.mesh != null:
+            for i in g.mesh.get_surface_count():
+                worn[g.get_active_material(i)] = true
+    return [int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),worn.size()]
+
+## Without the few shaders that are kept on purpose, so that they are made once.
+func resources() -> int:
+    return int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))-game.graphics._made.size()
+
+## Does the game look as its profile says: trees, grass, ground, water, halos, beams, haze, dust, shade of the van?
+func wears(want: Dictionary) -> Array:
+    var wrong: Array[String] = []
+    var say := func(ok: bool, what: String) -> void:
+        if not ok: wrong.append(what)
+    say.call(game.graphics.profile==want and game._graphics_profile()==want and game.course.profile==want,"profile %s" % game.graphics.profile.id)
+    say.call(game.course.get_node("Forest").detail==want.forest_detail and game.course.get_node("Forest").get_child_count()>100,"trees")
+    var grass: Node3D = game.course.get_node("Undergrowth")
+    say.call([grass.ratio,grass.to_m,grass.detail]==[want.grass_ratio,want.grass_to_m,want.forest_detail] and grass.get_child_count()>50,"grass")
+    var ground: ShaderMaterial = game.winter.layers[0].mesh.surface_get_material(0)
+    say.call(ground.shader.resource_path==("res://ground_surface_full.gdshader" if want.ground_detail else "res://ground_surface.gdshader") and game.ground_visuals._materials.size()==1,"ground")
+    for id: StringName in [&"mill",&"stone"]:
+        say.call(game.course.fords.mesh_of(id).material_override.shader.resource_path==("res://ford_water.gdshader" if want.water_detail else "res://ford_water_simple.gdshader"),"water "+id)
+    say.call((game.halos!=null)==want.glow and (game.find_children("Halo_*","MeshInstance3D",true,false).size()>0)==want.glow,"halos")
+    say.call((game.light_beams!=null)==want.beams,"beams")
+    say.call(game.atmosphere.haze==want.haze and game.atmosphere.layers.size()==(4 if want.haze==GraphicsProfile.HAZE_LAYERS else 0),"haze")
+    var dust: ShaderMaterial = game.vehicle_fx.dust.node.material_override
+    say.call(game.vehicle_fx.dust.births.size()==want.dust_cap and game.vehicle_fx.exhaust.births.size()==want.exhaust_cap,"dust")
+    say.call([dust.get_shader_parameter("life"),dust.get_shader_parameter("wide")]==[want.dust_life,want.puff_wide],"life or width of the dust")
+    var shaded := 0
+    for part: MeshInstance3D in game.body_art.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count() if part.mesh is ArrayMesh else 0:
+            var material := part.get_active_material(i) as StandardMaterial3D
+            # The colours of the cabin and of the sharks that ride in the van are paint.
+            var paint: bool = part.owner!=game.body_art or (material!=null and material.resource_name=="cabin")
+            if material!=null and part.mesh.surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR and material.vertex_color_use_as_albedo!=(want.van_shade or paint):
+                shaded += 1
+    say.call(shaded==0,"van shade or paint wrong on %d surfaces" % shaded)
+    say.call(is_equal_approx(root.scaling_3d_scale,want.scale_3d) and is_equal_approx(game.day_night.sun.directional_shadow_max_distance,want.shadow_m),"scale or shadow")
+    # A phone keeps these with every profile: another value is another shader of everything in sight.
+    var spare: bool = phone or want.id==&"mobile"
+    var beams: Array = game.lamps.beams+game.lamps.fog_beams
+    say.call((game.day_night.sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)==spare and beams.any(func(b: SpotLight3D) -> bool: return b.shadow_enabled)!=spare,"splits of the sun or shadow of the headlamps")
+    say.call((game.course.ground_material().specular_mode==BaseMaterial3D.SPECULAR_DISABLED)==phone,"specular of the earth")
+    var panes := {}
+    for van: Node in [game.car,game.garage,game.mountain_fleet]:
+        for part: MeshInstance3D in van.find_children("*","MeshInstance3D",true,false):
+            for i in part.mesh.get_surface_count() if part.mesh!=null else 0:
+                var glass := part.get_active_material(i) as StandardMaterial3D
+                if glass!=null and glass.resource_name.begins_with("Clear glazing"):
+                    panes[glass] = glass.disable_receive_shadows
+    say.call(panes.size()>=6 and panes.values().all(func(unshaded: bool) -> bool: return unshaded==phone),"shadow on the glass of the vans, %d panes" % panes.size())
+    say.call(MobileQuality.light==(want.id==&"mobile") and game.flight_far==(300.0 if want.id==&"mobile" else 560.0),"props")
+    say.call(Engine.max_fps==(60 if phone else 0),"frame cap %d" % Engine.max_fps)
+    return wrong
+
+func restore_original_ranges() -> void:
+    await change(&"balanced")
+    var before := lasting()
+    var without: Array = before.keys().filter(func(key: Variant) -> bool: return key is int and before[key][0] is int and before[key][0]==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+    await change(&"mobile")
+    var spare := lasting()
+    var limited := 0
+    var cut := 0
+    for key: Variant in before:
+        if key is int and before[key].size()==4:
+            limited += int(before[key][2]==0.0 and spare[key][2]>0.0)
+            cut += int(before[key][0]!=0 and spare[key][0]==0)
+    check(limited>1000 and cut>300 and root.scaling_3d_scale<1.0,"restore_original_ranges: «mobile» limits %d props and takes the shadow from %d" % [limited,cut])
+    # A prop that appears meanwhile, one that is gone, and the kit of a parked van that is changed.
+    var late := MeshInstance3D.new()
+    late.mesh = BoxMesh.new()
+    game.add_child(late)
+    MobileQuality.limit(late)
+    var gone: Node = game.hauls.find_children("*","MeshInstance3D",true,false)[0]
+    before.erase(gone.get_instance_id())
+    gone.free()
+    var kit: Node3D = game.garage.slot_vis[1].art.get_node("FleetGear")
+    var of_van: float = game.garage.slot_vis[1].art.find_children("*","MeshInstance3D",true,false)[0].visibility_range_end
+    check(kit.find_children("*","MeshInstance3D",true,false).all(func(part: MeshInstance3D) -> bool: return part.visibility_range_end==of_van and part.cast_shadow==0) and of_van>130.0,
+        "restore_original_ranges: the kit of a parked van is drawn as far as its van, %.0f m %s" % [of_van,kit.find_children("*","MeshInstance3D",true,false).map(func(part: MeshInstance3D) -> Array: return [part.visibility_range_end,part.cast_shadow])])
+    check(late.visibility_range_end>0.0 and late.cast_shadow==0,"restore_original_ranges: a prop that appears later is limited too")
+    await change(&"balanced")
+    var after := lasting()
+    after.erase(late.get_instance_id())
+    var wrong := differing(before,after)
+    check(wrong.is_empty() and before.size()==after.size(),"restore_original_ranges: balanced again: %d nodes as they were, other are %s" % [before.size(),wrong.slice(0,5)])
+    check(without.size()>500 and without.all(func(key: int) -> bool: return not is_instance_id_valid(key) or instance_from_id(key).cast_shadow==0),"restore_original_ranges: the %d without a shadow have none" % without.size())
+    check(late.visibility_range_end==0.0 and late.cast_shadow==1 and MobileQuality._props.is_empty(),"restore_original_ranges: the late one is free again, nothing is remembered any more")
+    late.free()
+
+## What the ride is, in one list.
+func ride() -> Array:
+    var hauls: Node = game.hauls
+    return [game.winter.enabled,game.day_night.enabled,game.flight.active,game.car.eight_by_eight_variant,game.mode,game.free_mode,game.camera_mode,
+        hauls.hud().is_empty(),hauls.care(BOAT).integrity,game.trailer_rig.attached,game.bus.active(),game.bus.care.integrity,game.bus.sharks.seated().size(),
+        game.garage.active_id,game.grime.level,game.best,game.stage]
+
+func settle_in(place: String) -> void:
+    match place:
+        "in winter": game.winter.toggle()
+        "at night": game.day_night.toggle()
+        "in flight":
+            game.flight.start()
+        "in the ford with cargo":
+            game.flight.stop()
+            var rig: Node3D = game.trailer_rig
+            var boat: RigidBody3D = rig.trailers[BOAT]
+            var at := Vector2(468,62)
+            game._teleport(Vector3(at.x,game.course.sample(at.x,at.y)+0.65,at.y),PI)
+            await ticks(2)
+            var yaw: float = car.global_rotation.y-PI
+            boat.global_transform = Transform3D(Basis(Vector3.UP,yaw),car.global_position-Vector3(sin(yaw),0.0,cos(yaw))*(rig.LENGTHS[BOAT]+rig.hitch_offset().z))
+            PhysicsServer3D.body_set_state(boat.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,boat.global_transform)
+            rig._connect_hitch(boat)
+            Input.action_press("Brakes")
+        "on a lap with sharks":
+            Input.action_release("Brakes")
+            game.trailer_rig.detach()
+            game._teleport(Vector3(0,game.course.sample(0,20)+0.65,20),PI)
+            await ticks(30)
+            car.freeze = true
+            game.bus.seed = 10
+            var stop: Dictionary = BusRoutes.STOPS.proseka
+            car.global_transform = Transform3D(Basis(Vector3.UP,stop.yaw),Vector3(stop.park.x,game.course.sample(stop.park.x,stop.park.y)+0.41,stop.park.y))
+            PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,car.global_transform)
+            car.linear_velocity = Vector3.ZERO
+            car.angular_velocity = Vector3.ZERO
+            for i in 1200:
+                await physics_frame
+                if i>10 and not game.bus.locked(): break
+    await ticks(150)
+
+## Five places, four switches in each. A picture without trees or grass would be seen by `watch`.
+func switch_twenty_times() -> void:
+    await change(&"auto")
+    var bare := [0]
+    var watch := func() -> void:
+        bare[0] += int(game.course.get_node("Forest").get_child_count()==0 or game.course.get_node("Undergrowth").get_child_count()==0)
+    process_frame.connect(watch)
+    var auto: Dictionary = GraphicsProfile.resolve(&"auto",phone,false)
+    for place: String in ["in winter","at night","in flight","in the ford with cargo","on a lap with sharks"]:
+        await settle_in(place)
+        var was := ride()
+        match place:
+            "in flight": check(was[2],"switch_twenty_times: %s" % place)
+            "in the ford with cargo": check(was[9]!=null and not was[7] and is_finite(game.course.water_y_at_contact(car.wheel_array[0].last_collision_point)),"switch_twenty_times: %s, %.0f %%" % [place,was[8]])
+            "on a lap with sharks": check(was[10] and was[12]>0,"switch_twenty_times: %s, %d of them" % [place,was[12]])
+        var counts := {}
+        var wrong: Array = []
+        for turn in 2:
+            for choice: StringName in [&"mobile",&"ultra",&"balanced",&"auto"] if turn==0 else [&"ultra",&"auto"]:
+                await change(choice)
+                wrong.append_array(wears(GraphicsProfile.resolve(choice,phone,false)))
+                var id := String(game.graphics.profile.id)
+                var now := stock()
+                if place=="in winter" or place=="at night": # where nothing else comes and goes
+                    now.append(resources())
+                if counts.has(id) and counts[id]!=now:
+                    wrong.append("%s: nodes, materials, resources %s -> %s" % [id,counts[id],now])
+                counts[id] = now
+        check(wrong.is_empty(),"switch_twenty_times: %s: each switch brings its own look and leaves nothing behind %s, wrong %s" % [place,counts,wrong.slice(0,6)])
+        var now := ride()
+        check(was==now,"switch_twenty_times: %s: the ride goes on as it was %s" % [place,"" if was==now else "%s -> %s" % [was,now]])
+    process_frame.disconnect(watch)
+    check(bare[0]==0,"switch_twenty_times: no frame without trees or grass (%d)" % bare[0])
+    check(game.graphics._made.size()<=8 and game.graphics._made.all(func(r: Resource) -> bool: return r is Shader),"switch_twenty_times: only shaders are kept, %d" % game.graphics._made.size())
+    check(game.graphics.profile==auto and not game.graphics.is_processing() and not game.graphics.is_physics_processing(),"switch_twenty_times: back in Auto, and nothing of it runs in a frame")
+    car.freeze = false
+    game.bus.leave()
+    game.winter.toggle()
+    game.day_night.toggle()
+    await ticks(300)
+
+func quick_requests_last_wins() -> void:
+    await change(&"balanced")
+    var told: Array = []
+    var hear := func(choice: StringName, error: Error) -> void: told.append([choice,error])
+    game.graphics.settled.connect(hear)
+    for choice: StringName in [&"ultra",&"mobile",&"balanced",&"ultra"]:
+        game.apply_graphics(choice)
+    await process_frame
+    await process_frame
+    await process_frame
+    game.apply_graphics(&"balanced") # in the middle of the first one
+    game.apply_graphics(&"mobile")
+    while game.graphics.busy:
+        await process_frame
+    await ticks(4)
+    check(told==[[&"mobile",OK]] and wears(GraphicsProfile.resolve(&"mobile",phone,false)).is_empty() and game.graphics.choice==&"mobile","quick_requests_last_wins: %s is in place, told %s" % [game.graphics.choice,told])
+    check(Settings.new(TEST_FILE).load_choice()==&"mobile","quick_requests_last_wins: and it is what the file says")
+    game.graphics.settled.disconnect(hear)
+
+func error_gives_back() -> void:
+    await change(&"balanced")
+    var before := lasting()
+    var counts := stock()
+    var saved := bytes(TEST_FILE)
+    var told: Array = []
+    var hear := func(choice: StringName, error: Error) -> void: told.append([choice,error])
+    game.graphics.settled.connect(hear)
+    var all: int = game.graphics.steps.size()
+    for at: int in [0,4,all]: # the first step fails, one in the middle, the last
+        game.graphics.steps.insert(at,func(to: Dictionary,_from: Dictionary) -> Error: return ERR_BUG if to.id==&"mobile" else OK)
+        await change(&"mobile")
+        var wrong := differing(before,lasting())+wears(GraphicsProfile.resolve(&"balanced",phone,false))
+        check(told==[[&"mobile",ERR_BUG]] and wrong.is_empty() and counts==stock(),"error_gives_back: step %d fails: told %s, the former look is back %s, %s as %s" % [at,told,wrong.slice(0,5),stock(),counts])
+        check(game.graphics.choice==&"balanced" and bytes(TEST_FILE)==saved,"error_gives_back: step %d fails: the choice and the file are the former ones" % at)
+        game.graphics.steps.remove_at(at)
+        told.clear()
+    check(await game.graphics._load("res://art/no_such_picture.png")==null,"error_gives_back: a file that is not there is found out before anything is touched")
+    game.graphics.settled.disconnect(hear)
+
+func failed_save() -> void:
+    await change(&"balanced")
+    var file: String = game.graphics.settings.path
+    game.graphics.settings.path = "user://no/such/folder/graphics.cfg"
+    var said: Array[String] = []
+    for choice: StringName in [&"ultra",&"mobile",&"balanced"]:
+        game._notify("-")
+        await change(choice)
+        said.append(game.message.text)
+        check(game.graphics.choice==choice and game.graphics.profile.id==choice,"failed_save: %s holds for this run" % choice)
+    check("не сохранён" in said[0] and said[1]=="-" and said[2]=="-","failed_save: told once: %s" % [said])
+    game.graphics.settings.path = file
+
+## The maps and trees of a PC are not in the packages of a phone.
+func a_phone_loads_nothing_of_a_pc() -> void:
+    var loaded := {}
+    for choice: StringName in [&"balanced",&"ultra",&"auto"]:
+        await change(choice)
+        for file: String in left_out()["Android"].filter(func(filter: String) -> bool: return filter.begins_with("art/")):
+            if ResourceLoader.has_cached("res://"+file): loaded[file] = choice
+    check(loaded.is_empty(),"package_has_the_files: with no choice a phone loads what its package lacks %s" % loaded)
+
+func in_the_game() -> void:
+    var words := {}
+    for file: String in OTHERS:
+        write(file,"[driving]\nassist=2\n[tilt]\nenabled=false\n" if "settings" in file else "[expedition]\nbest_seconds=321.5\n")
+        words[file] = bytes(file)
+    Settings.new(TEST_FILE).save_choice(&"ultra")
+    var saved := bytes(TEST_FILE)
+    game = load("res://lab.tscn").instantiate()
+    root.add_child(game)
+    current_scene = game
+    await ticks(40)
+    car = game.car
+    var first := Switch.first_choice(OS.get_cmdline_user_args(),&"ultra")
+    check(game.graphics.choice==first and wears(GraphicsProfile.resolve(first,phone,false)).is_empty(),"order: the game starts with %s %s" % [first,wears(GraphicsProfile.resolve(first,phone,false))])
+    check(bytes(TEST_FILE)==saved,"order: and the start writes nothing")
+    if not phone:
+        await restore_original_ranges()
+    await switch_twenty_times()
+    await quick_requests_last_wins()
+    await error_gives_back()
+    await failed_save()
+    if phone:
+        await a_phone_loads_nothing_of_a_pc()
+    for file: String in OTHERS:
+        check(bytes(file)==words[file],"other_files_untouched: %s is the same byte for byte" % file)
+    DirAccess.remove_absolute(TEST_FILE)
+    game.queue_free()
+    for i in 3: # the audio thread lets go of a freed sound in real time
+        OS.delay_msec(100)
+        await process_frame
+
 func _run() -> void:
-    resolve_matrix()
-    roundtrip_settings()
+    if not phone:
+        resolve_matrix()
+        order_of_the_decision()
+        roundtrip_settings()
+        package_has_the_files()
+    await in_the_game()
     print("GFX_PROFILES failures=",failures)
     quit(1 if failures else 0)

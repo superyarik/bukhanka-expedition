@@ -1,0 +1,223 @@
+extends Node
+## Which graphics are in force, and the way to others in the running game. lab.gd puts it into the game before
+## anything is built; what is built afterwards asks `profile`. A new profile is not a new start: every part has a
+## step that changes only what differs, one step to a frame, and the trees and the grass take many. Nothing here
+## runs in _process, and nothing of the ride is touched.
+## For the menu: `request` asks, `settled` tells that the last request is in place, `choice` is what the player
+## has chosen and `profile.id` what is in force.
+signal settled(choice: StringName, error: Error) # with an error the former graphics are back
+
+const Settings = preload("res://graphics_settings.gd")
+const GraphicsProfile = preload("res://graphics_profile.gd")
+const GraphicsLighting = preload("res://graphics_lighting.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
+const GroundVisuals = preload("res://ground_visuals.gd")
+const Forest = preload("res://forest_visuals.gd")
+const Fords = preload("res://ford_visuals.gd")
+const AtmosphereFx = preload("res://atmosphere_fx.gd")
+const VehicleFx = preload("res://vehicle_fx.gd")
+const LampHalos = preload("res://lamp_halos.gd")
+const LightBeams = preload("res://light_beams.gd")
+const ShaderWarmup = preload("res://shader_warmup.gd")
+const SLICE := 4000 # microseconds of a frame that the long steps may take
+
+var settings: Settings
+var choice := &"auto"   # of the player or of the command line: one of Settings.CHOICES
+var profile: Dictionary # in force, of graphics_profile.gd
+var busy := false
+## Each takes the new profile and the former one, and returns an Error. To take it back it is called the other way round.
+var steps: Array[Callable] = [_props,_ground,_van,_water,_air,_halos,_beams,_dust,_grass,_trees]
+var _game: Node3D # lab.gd
+var _env: Environment
+var _sun: DirectionalLight3D
+var _next := &""  # the last request, "" when it is being served
+var _slice := 0   # when this frame began to work, in microseconds
+var _told := false
+var _made: Array[Resource] = [] # the shaders of the profiles seen so far: one that nobody holds is made again
+
+func begin(path: String) -> void:
+    settings = Settings.new(path)
+    choice = first_choice(OS.get_cmdline_user_args(),settings.load_choice())
+    profile = resolve(choice)
+    MobileQuality.light = profile.id == &"mobile"
+
+## The command line is stronger than the file, and nothing of it is ever written. --mobile-quality is the
+## preview of a phone, and the way to start when a saved choice will not.
+static func first_choice(args: PackedStringArray, saved: StringName) -> StringName:
+    if "--mobile-quality" in args:
+        return &"mobile"
+    for arg in args:
+        if arg.begins_with("--gfx-profile=") and StringName(arg.trim_prefix("--gfx-profile=")) in Settings.CHOICES:
+            return StringName(arg.trim_prefix("--gfx-profile="))
+    return saved
+
+## What a choice means on this device.
+static func resolve(asked: StringName) -> Dictionary:
+    return GraphicsProfile.resolve(asked,MobileQuality.wanted(),OS.has_feature("web"))
+
+## The files of a profile that are not in the memory of every game.
+static func files(wanted: Dictionary) -> PackedStringArray:
+    var list := GroundVisuals.files(wanted)+Forest.files(wanted)+Fords.files(wanted)
+    if wanted.haze == GraphicsProfile.HAZE_LAYERS and not GraphicsProfile.disabled("haze"):
+        list.append(AtmosphereFx.LAYER)
+    if LightBeams.wanted(wanted):
+        list.append(LightBeams.SHADER)
+    list.append(VehicleFx.PUFF)
+    return list
+
+## The rest of the start, when the game is built and before its first picture.
+func start(game: Node3D, env: Environment, sun: DirectionalLight3D) -> void:
+    _game = game
+    _env = env
+    _sun = sun
+    if MobileQuality.wanted():
+        MobileQuality.fit_device(game)
+    for file in files(profile):
+        if file.ends_with(".gdshader"):
+            _made.append(load(file))
+    for step: Callable in [_props,_ground,_air,_halos,_beams]: # the others were built for this profile
+        step.call(profile,{})
+
+## The last of quick requests wins.
+func request(wanted: StringName) -> void:
+    _next = wanted
+    if busy:
+        return
+    busy = true
+    while _next != &"":
+        var asked := _next
+        _next = &""
+        var error := await _change(resolve(asked))
+        if error == OK:
+            choice = asked
+        if _next == &"":
+            if error == OK:
+                _save()
+            busy = false
+            settled.emit(asked,error)
+            return
+
+func _save() -> void:
+    if settings.save_choice(choice) != OK and not _told:
+        _told = true
+        _game._notify("Выбор графики не сохранён: он действует до выхода")
+
+func _change(to: Dictionary) -> Error:
+    var from := profile
+    if to == from:
+        return OK
+    var held: Array[Resource] = []
+    for file in files(to):
+        var found := await _load(file)
+        if found == null:
+            return ERR_FILE_CANT_OPEN # and nothing has been touched
+        held.append(found)
+        if found is Shader and found not in _made:
+            _made.append(found)
+    for i in steps.size():
+        await _frame()
+        var error: Error = await steps[i].call(to,from)
+        if error != OK:
+            for k in range(i,-1,-1):
+                await steps[k].call(from,to)
+            return error
+    profile = to
+    return OK
+
+## In the background where there are threads: a browser has none, and all of it in its memory.
+func _load(file: String) -> Resource:
+    if ResourceLoader.has_cached(file) or OS.has_feature("web"):
+        return load(file)
+    if not ResourceLoader.exists(file) or ResourceLoader.load_threaded_request(file) != OK:
+        return null
+    while ResourceLoader.load_threaded_get_status(file) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+        await _frame()
+    return ResourceLoader.load_threaded_get(file)
+
+func _frame() -> void:
+    await get_tree().process_frame
+    _slice = Time.get_ticks_usec()
+
+## For a long step, between two pieces of its work.
+func _pause() -> void:
+    if Time.get_ticks_usec()-_slice > SLICE:
+        await _frame()
+
+# ---------------------------------------------------------------------------- the steps
+
+## Props, lamps and shadows of «Экономный», or all of them back.
+func _props(to: Dictionary, _from: Dictionary) -> Error:
+    if to.id == &"mobile":
+        MobileQuality.apply(_game)
+    else:
+        MobileQuality.restore()
+        if MobileQuality.wanted():
+            MobileQuality.spare_lights(_game,to.shadow_m)
+    GraphicsLighting.new().apply(_env,_sun,to)
+    return OK
+
+func _ground(to: Dictionary, _from: Dictionary) -> Error:
+    if not GraphicsProfile.disabled("ground"):
+        _game.course.dress_ground(_game.ground_visuals.material_for(to))
+        _game.ground_visuals.keep_only(to)
+    return OK
+
+func _van(to: Dictionary, from: Dictionary) -> Error:
+    if to.van_shade != from.van_shade and is_instance_valid(_game.body_art):
+        GraphicsLighting.shade_van(_game.body_art,to.van_shade and not GraphicsProfile.disabled("van_shade"))
+    return OK
+
+func _water(to: Dictionary, from: Dictionary) -> Error:
+    _game.course.profile = to
+    var fords: Fords = _game.course.fords
+    if fords == null or to.water_detail == from.water_detail:
+        return OK
+    for id: StringName in Fords.FORDS:
+        fords.bind_ford(id,fords.mesh_of(id),fords.length_of(id),to)
+    if MobileQuality.wanted(): # its shader takes a weak phone seconds: now, not on the way into the water
+        var water := fords.mesh_of(&"stone")
+        ShaderWarmup.draw_once(water,water.material_override,water.mesh)
+    return OK
+
+func _air(to: Dictionary, from: Dictionary) -> Error:
+    if _game.atmosphere != null and to.haze != from.get("haze",-1):
+        _game.atmosphere.apply_profile(to,_game.car,_game.trailer_rig)
+    return OK
+
+func _halos(to: Dictionary, _from: Dictionary) -> Error:
+    var glow: bool = to.glow and not GraphicsProfile.disabled("glow")
+    if glow and _game.halos == null:
+        _game.halos = LampHalos.new()
+        _game.halos.name = "LampHalos"
+        _game.add_child(_game.halos)
+        _game.halos.setup(_game.lamps,_game.body_art,_game.big_body_art,_game.trailer_rig.trailer_lamps)
+    elif not glow and _game.halos != null:
+        _game.halos.clear()
+        _game.halos.free()
+        _game.halos = null
+    return OK
+
+func _beams(to: Dictionary, _from: Dictionary) -> Error:
+    if LightBeams.wanted(to) and _game.light_beams == null:
+        _game.light_beams = LightBeams.new()
+        _game.light_beams.name = "LightBeams"
+        _game.light_beams.setup(_game.lamps,_game.car,_game.trailer_rig,_env)
+    elif not LightBeams.wanted(to) and _game.light_beams != null:
+        _game.light_beams.free()
+        _game.light_beams = null
+    return OK
+
+func _dust(to: Dictionary, from: Dictionary) -> Error:
+    if ["dust_cap","dust_life","exhaust_cap","puff_wide"].any(func(key: String) -> bool: return to[key] != from[key]):
+        _game.vehicle_fx.set_profile(to)
+    return OK
+
+func _grass(to: Dictionary, _from: Dictionary) -> Error:
+    var undergrowth: Node3D = _game.course.get_node_or_null("Undergrowth")
+    if undergrowth != null:
+        await undergrowth.apply_profile(to,_pause)
+    return OK
+
+func _trees(to: Dictionary, _from: Dictionary) -> Error:
+    await _game.course.get_node("Forest").apply_profile(to,_pause)
+    return OK

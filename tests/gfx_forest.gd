@@ -389,6 +389,7 @@ func in_the_game() -> void:
     check(cards_in_memory() == KEPT,"in the game: a PC profile has its trees")
     var pc_only := {"material":weakref(forest.levels[0].material),"shader":weakref(forest.levels[0].material.shader),
         "atlas":weakref(forest.levels[0].material.get_shader_parameter("atlas")),"fir":weakref(forest.models.fir_full),"birch":weakref(forest.models.birch_full)}
+    game.graphics._made.clear() # the switch of the graphics holds the shader, so that it is made once; nothing else does
     forest.apply_profile(profile(&"mobile"))
     var left := pc_only.keys().filter(func(what: String) -> bool: return pc_only[what].get_ref() != null)
     check(left.is_empty() and cards_in_memory().is_empty(),"in the game: a phone profile after it leaves nothing of them %s %s" % [left,cards_in_memory()])

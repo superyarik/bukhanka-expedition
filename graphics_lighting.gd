@@ -35,11 +35,16 @@ static func daylight(env: Environment, sun: DirectionalLight3D) -> Vector3:
     return Vector3(level.r,level.g,level.b)
 
 ## Shows the shade baked into the van body's vertex colours (art/tools/bake_van_shade.py), or the
-## plain paint. The materials belong to the imported body, so every van that uses it follows. Call it
-## before a van's paint is copied. The colours of `cabin` are its paint and always stay.
+## plain paint. The materials belong to the imported body, so every van that uses it follows, and with them go the
+## copies that this body wears: its paint, its lamps, the surfaces under the mud. The colours of `cabin` are its
+## paint and always stay.
 static func shade_van(body: Node3D, on: bool) -> void:
     for part: MeshInstance3D in body.find_children("*","MeshInstance3D",true,false):
-        for i in part.mesh.get_surface_count():
-            var material := part.mesh.surface_get_material(i) as StandardMaterial3D
-            if material!=null and material.resource_name!="cabin" and (part.mesh as ArrayMesh).surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR:
+        var mesh := part.mesh as ArrayMesh
+        for i in mesh.get_surface_count() if mesh!=null else 0: # a part made by code has none
+            var material := mesh.surface_get_material(i) as StandardMaterial3D
+            if material!=null and material.resource_name!="cabin" and mesh.surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR:
                 material.vertex_color_use_as_albedo = on
+                var worn := part.get_surface_override_material(i) as StandardMaterial3D
+                if worn!=null:
+                    worn.vertex_color_use_as_albedo = on

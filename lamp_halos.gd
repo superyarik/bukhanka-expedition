@@ -88,6 +88,13 @@ func _add(root: Node3D, id: String, kind: String, source: Node, places: Array) -
         nodes.append(node)
     entries.append({"root":root,"id":id,"kind":kind,"source":source,"material":material,"strength":0.0,"nodes":nodes})
 
+## The halos are children of the vehicles: call it before this node goes alone.
+func clear() -> void:
+    for entry in entries:
+        for node: MeshInstance3D in entry.nodes:
+            node.free()
+    entries.clear()
+
 ## Follows the lamps; by day a halo would only be haze, so it comes with the night.
 func update(night: float) -> void:
     var dark := smoothstep(0.0,0.52,night)

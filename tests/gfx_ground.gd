@@ -20,9 +20,10 @@ func check(ok: bool, label: String) -> void:
 
 func _run() -> void:
     if "--print-profile" in OS.get_cmdline_user_args():
-        var lab: Node = load("res://lab.gd").new()
-        print("PROFILE %s" % lab._graphics_profile().id)
-        lab.free()
+        var graphics: Node = load("res://graphics_switch.gd").new()
+        graphics.begin("user://graphics-test.cfg")
+        print("PROFILE %s" % graphics.profile.id)
+        graphics.free()
         quit()
         return
     course = Terrain.new()
