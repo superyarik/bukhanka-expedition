@@ -1,10 +1,12 @@
 extends SceneTree
 ## The big rock over the mountain hangar and its road: heights, faces, colliders and budget. The drives are in
 ## tests/summit_drive.gd. tests/fixtures/summit_land.json holds the land before there was a rock: sums of the
-## heights of every 4 m in blocks of 40 m, and the state of the random numbers after the trees were planted.
+## heights of every 4 m in blocks of 40 m, and the state of the random numbers after the trees were planted. After a
+## wanted change of the land or of the trees run the test with `-- --write-land`; near the rock bake it anew before.
 const Terrain = preload("res://expedition_terrain.gd")
 const L = preload("res://summit_layout.gd")
 const Hangar = preload("res://mountain_hangar_layout.gd")
+const LAND := "res://tests/fixtures/summit_land.json"
 const MOST_FACES := 12000
 const MOST_DRAWS := 10         # the rock, its signs, the two boards with letters and the far body
 const MOST_FAR := 999          # triangles of the coarse body behind the view distance
@@ -29,7 +31,10 @@ func _run() -> void:
     await physics_frame
     await physics_frame
     space = root.world_3d.direct_space_state
-    var fixture: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/summit_land.json"))
+    var fixture: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(LAND))
+    if writes():
+        fixture.rng = str(course._rng.state)
+        write(fixture)
     check(str(course._rng.state)==fixture.rng,"the trees are drawn in the old random order: %s" % course._rng.state)
     var inside := Array(course.scatter_spots).filter(func(p: Vector2) -> bool: return L.footprint(p) and p.x>462.0 or L.road_gap(p).x<2.5)
     check(inside.is_empty(),"no tree and no stone of the open land stands on the rock or beside its road: %s" % [inside])
@@ -42,11 +47,17 @@ func _run() -> void:
     print("SUMMIT failures=",errors)
     quit(int(errors>0))
 
+func writes() -> bool:
+    return "--write-land" in OS.get_cmdline_user_args()
+
+func write(fixture: Dictionary) -> void:
+    FileAccess.open(LAND,FileAccess.WRITE).store_string(JSON.stringify(fixture,"",false))
+
 ## The rock changes the height of the world on its own site only.
 func probe_land() -> void:
-    var fixture: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/summit_land.json"))
+    var fixture: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(LAND))
     var columns := int(fixture.columns)
-    var moved := 0
+    var moved: Array[Vector2] = []
     var spread := 0
     var low := 0.0
     var high := 0.0
@@ -65,8 +76,13 @@ func probe_land() -> void:
                     low = minf(low,now-land)
                     high = maxf(high,now-land)
                 elif block%7==0: spread += int(Terrain.sample(p.x,p.y)!=land)
-        if absf(sum-fixture.sums[block])>0.01: moved += 1
-    check(moved==0,"the land under and round the rock is the old one: %d of %d blocks moved" % [moved,fixture.sums.size()])
+        if absf(sum-fixture.sums[block])>0.01: moved.append(corner)
+        if writes(): fixture.sums[block] = snappedf(sum,0.001)
+    if writes():
+        write(fixture)
+        print("WRITTEN land, %d blocks moved, at %s" % [moved.size(),moved.slice(0,8)])
+        moved.clear()
+    check(moved.is_empty(),"the land under and round the rock is the old one: %d of %d blocks moved, at %s" % [moved.size(),fixture.sums.size(),moved.slice(0,8)])
     check(spread==0,"outside of its foot the rock changes no height: %d places" % spread)
     check(low>=0.0 and high>60.0,"the rock stands on the land, up to %.1f m high, nowhere under it (%.2f)" % [high,low])
     var bad := 0
