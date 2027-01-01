@@ -23,6 +23,7 @@ const CabinPlush = preload("res://cabin_plush.gd")
 const VanGrime = preload("res://van_grime.gd")
 const AxleArt = preload("res://axle_art.gd")
 const TempleLayout = preload("res://lost_temple_layout.gd")
+const SummitLayout = preload("res://summit_layout.gd")
 const SharkTaxi = preload("res://shark_taxi.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
@@ -357,7 +358,7 @@ func _ready() -> void:
         best = float(record.get_value("expedition", "best_seconds", 0.0))
     chase = Camera3D.new()
     chase.fov = 63.0
-    chase.far = 140.0
+    chase.far = SummitLayout.VIEW
     add_child(chase)
     chase.current = true
     _make_ui()
@@ -382,7 +383,8 @@ func _ready() -> void:
     day_night.repainted.connect(func() -> void:
         var level := GraphicsLighting.daylight(world_env.environment,sun)
         wet_fx.set_daylight(level)
-        vehicle_fx.set_daylight(level))
+        vehicle_fx.set_daylight(level)
+        course.summit.set_light(world_env.environment,sun))
     if AtmosphereFx.wanted(_graphics_profile()):
         atmosphere = AtmosphereFx.new()
         atmosphere.name = "Atmosphere"
@@ -1627,7 +1629,7 @@ func _update_transmission(dt: float) -> void:
 func _process(dt: float) -> void:
     if not is_instance_valid(car) or not is_instance_valid(chase) or not is_instance_valid(flight):
         return
-    chase.far = flight_far if flight.active else 140.0
+    chase.far = flight_far if flight.active else SummitLayout.view_far(chase.global_position,flight_far)
     _camera(dt)
     garage.update_modes(1.0 if car.eight_by_eight_variant>=0 else flight.gear_tuck,drift.blend)
     var signal_turn := ground_steer if not flight.active else 0.0

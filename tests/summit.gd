@@ -6,7 +6,8 @@ const Terrain = preload("res://expedition_terrain.gd")
 const L = preload("res://summit_layout.gd")
 const Hangar = preload("res://mountain_hangar_layout.gd")
 const MOST_FACES := 12000
-const MOST_DRAWS := 10         # the rock, its signs and the two boards with letters
+const MOST_DRAWS := 10         # the rock, its signs, the two boards with letters and the far body
+const MOST_FAR := 999          # triangles of the coarse body behind the view distance
 
 var course: Terrain
 var space: PhysicsDirectSpaceState3D
@@ -36,6 +37,8 @@ func _run() -> void:
     probe_surface()
     probe_faces()
     probe_signs()
+    probe_far_body()
+    probe_view()
     print("SUMMIT failures=",errors)
     quit(int(errors>0))
 
@@ -155,9 +158,12 @@ func probe_surface() -> void:
         seen += 1
         var found := hit(p)
         if found.is_empty() or found.position.y<height-0.05: low += 1
-        # Blocks and edge stones lie on it; a wall moves much in height over a centimetre.
-        elif found.position.y-height>4.2 or L.road_gap(p).x<-1.5 and found.position.y-height>0.05:
-            if found.position.y-height>worst:
+        # Higher only where a block or an edge stone lies on it.
+        elif found.position.y-height>maxf(0.05,worst):
+            var stone := false
+            for t in range(0,L.ROCK.loose_faces.size(),3):
+                stone = stone or L.ROCK.loose_faces[t].distance_to(found.position)<9.0 and Geometry3D.segment_intersects_triangle(found.position+Vector3.UP,found.position-Vector3.UP,L.ROCK.loose_faces[t],L.ROCK.loose_faces[t+1],L.ROCK.loose_faces[t+2])!=null
+            if not stone:
                 worst = found.position.y-height
                 at = p
     check(seen>2500 and low==0 and worst==0.0,"the collider is the height of the world: %d places, %d fall through, off by %.2f m at %s" % [seen,low,worst,at])
@@ -204,8 +210,85 @@ func probe_faces() -> void:
     for part: MeshInstance3D in parts: drawn += part.mesh.get_faces().size()/3
     var signs: MeshInstance3D = course.get_node("Summit/SummitSigns")
     drawn += signs.mesh.get_faces().size()/3
-    var draws := parts.size()+1+course.get_node("Summit").find_children("*","Label3D",true,false).size()
+    drawn += course.get_node("Summit/FarBody").mesh.get_faces().size()/3
+    var draws := parts.size()+2+course.get_node("Summit").find_children("*","Label3D",true,false).size()
+    # What the ground shaders read: dry gravel, and rock whose walls hold no snow (UV2.x less than 0).
+    var odd := 0
+    for arrays: Array in L.ROCK.chunks:
+        for m: Vector2 in arrays[Mesh.ARRAY_TEX_UV2]: odd += int(m!=Vector2.ZERO and (m.x!=-1.0 or m.y<0.5 or m.y>1.0))
+    var shaders := ["res://ground_surface.gdshader","res://ground_surface_full.gdshader"].filter(func(path: String) -> bool: return "UV2.x < 0.0 ? snow_held(upward) : upward" in load(path).code)
+    check(odd==0 and shaders.size()==2,"the snow slides off the walls of the rock and stays on the road: %d odd corners, %d of 2 shaders" % [odd,shaders.size()])
+    # The shadow comes from small pieces without the road, so that a phone draws only those near the camera into it.
+    var cast := 0
+    var widest := 0.0
+    for shade: MeshInstance3D in course.get_node("Summit").find_children("*","MeshInstance3D",false,false).filter(func(part: MeshInstance3D) -> bool: return part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY):
+        cast += shade.mesh.get_faces().size()/3
+        widest = maxf(widest,maxf(shade.get_aabb().size.x,shade.get_aabb().size.z))
+    check(cast==(L.ROCK.chunks.reduce(func(sum: int,arrays: Array) -> int: return sum+arrays[Mesh.ARRAY_INDEX].size()/3,0))-L.ROCK.road_corners/3 and widest<48.0 and parts.all(func(part: MeshInstance3D) -> bool: return part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF),
+        "all of the rock casts a shadow, in pieces of at most %.0f m: %d triangles" % [widest,cast])
     check(drawn<=MOST_FACES and draws<=MOST_DRAWS,"%d triangles in %d draw calls, %d and %d are allowed" % [drawn,draws,MOST_FACES,MOST_DRAWS])
+
+## What is seen of the rock behind the far plane: one mesh, few faces, no hole in it, the same outline.
+func probe_far_body() -> void:
+    var body: MeshInstance3D = course.get_node("Summit/FarBody")
+    var far := body.mesh.get_faces()
+    check(body.mesh.get_surface_count()==1 and far.size()/3<=MOST_FAR and body.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+        "the far body is one draw call of %d triangles without a shadow" % (far.size()/3))
+    var reach := 0.0
+    for v in far: reach = maxf(reach,v.length())
+    var code: String = load("res://summit_far.gdshader").code
+    var limit := float(code.get_slice("const float REACH = ",1).get_slice(";",0))
+    check(reach<limit,"its shader knows how far it reaches: %.0f of %.0f m" % [reach,limit])
+    var box := body.global_transform*body.custom_aabb
+    check(box.encloses(AABB(Vector3(-700,0,-700),Vector3(1400,200,1400))),"it is in the picture wherever the camera looks")
+    # From all sides: what one sees of the near rock one sees of the far body too, and not much beside it.
+    var at := body.global_position
+    var seen := 0
+    var open: Array[String] = []
+    var miss := 0.0
+    for side in 16:
+        var eye := Vector3(562,0,398)+Vector3(sin(TAU*side/16.0),0,cos(TAU*side/16.0))*300.0
+        eye.y = Terrain.land(clampf(eye.x,-600,700),clampf(eye.z,-600,600))+6.0+30.0*(side%3)
+        for k in 90:
+            var t := rng.randi_range(0,L.ROCK.faces.size()/3-1)*3
+            var goal := (L.ROCK.faces[t]+L.ROCK.faces[t+1]+L.ROCK.faces[t+2])/3.0
+            if goal.y<Terrain.land(goal.x,goal.z)+4.0: continue
+            var hit_near := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye,goal+(goal-eye)*0.02,1))
+            if hit_near.is_empty() or hit_near.position.distance_to(goal)>0.5: continue
+            seen += 1
+            var best := INF
+            var way := (goal-eye).normalized()
+            for f in range(0,far.size(),3):
+                var found: Variant = Geometry3D.ray_intersects_triangle(eye-at,way,far[f],far[f+1],far[f+2])
+                if found!=null: best = minf(best,(found as Vector3).distance_to(eye-at))
+            if best==INF: # at the very edge of the picture of the rock the coarse one may be a little smaller
+                way = (goal-Vector3(0,5,0)-eye).normalized()
+                for f in range(0,far.size(),3):
+                    if Geometry3D.ray_intersects_triangle(eye-at,way,far[f],far[f+1],far[f+2])!=null: best = eye.distance_to(goal)
+            if best==INF: open.append("(%.0f, %.0f, %.0f) from %d" % [goal.x,goal.y,goal.z,side])
+            else: miss += absf(best-eye.distance_to(goal))
+    check(seen>150 and open.is_empty(),"from 16 sides the far body has no hole: %d of %d places of the rock %s" % [open.size(),seen,open.slice(0,5)])
+    check(miss/maxi(seen-open.size(),1)<7.0,"and it stands where the rock stands: %.1f m off along the look" % (miss/maxi(seen-open.size(),1)))
+
+## One sees further the higher one stands on the rock, without a jump, and nowhere else.
+func probe_view() -> void:
+    for farthest: float in [560.0,300.0]:
+        var last := L.VIEW
+        var jump := 0.0
+        var back := 0.0
+        for p in L.ROCK.road:
+            var view := L.view_far(p+Vector3.UP*3.4,farthest)
+            jump = maxf(jump,absf(view-last))
+            back = maxf(back,last-view)
+            last = view
+        check(is_equal_approx(last,farthest) and back<0.001 and jump<4.0,"on the way up the view grows from %d to %d m, at most %.1f m in a metre" % [L.VIEW,last,jump])
+    var far_off := 0
+    for z in range(-560,561,20):
+        for x in range(-560,700,20):
+            if L.BOUNDS.grow(30).has_point(Vector2(x,z)): continue
+            far_off += int(not is_equal_approx(L.view_far(Vector3(x,Terrain.land(x,z)+4.0,z),560.0),L.VIEW))
+    var gate := L.view_far(Vector3(452,47.5,341),560.0)
+    check(far_off==0 and is_equal_approx(gate,L.VIEW),"everywhere else and before the gate it stays at %d m: %d places do not" % [L.VIEW,far_off])
 
 ## Before every hairpin a warning for both ways, in it arrows; all of it stands off the gravel and can be read.
 func probe_signs() -> void:

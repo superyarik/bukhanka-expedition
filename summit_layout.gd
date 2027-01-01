@@ -13,6 +13,8 @@ const SIGN := Vector2(603.5,400.5)         # beside the crags, one reads it on t
 const SIGN_FACES := Vector2(-0.86,0.51)
 const CAIRN := Vector2(607.5,407.0)
 const BOUNDS := Rect2(440.0,236.0,262.0,314.0) # nothing of the rock lies outside
+const FAR_MIDDLE := Vector3(566.0,64.0,398.0)  # of the coarse body that is seen from afar
+const VIEW := 140.0                        # metres that one sees on the ground
 const CELL := 4                            # metres, side of the squares in the lists of the faces
 ## Under the rock: the hall of the hangar and the stone round it, as it was before there was a road over it.
 const HALL := Rect2(478.2,332.4,27.4,17.2)
@@ -94,6 +96,12 @@ static func tint(p: Vector2,c: Color) -> Color:
 static func gravel(p: Vector2) -> Color:
     var fleck := 0.18*sin(p.x*1.04+p.y*.23)+0.13*sin(p.x*.62-p.y*.94)
     return Color("#837c6a").lerp(Color("#b0a994"),0.50+fleck)
+
+## How far the camera at `eye` sees: on the way up it grows from that of the ground to `farthest`, that of a flight.
+static func view_far(eye: Vector3,farthest: float) -> float:
+    var p := Vector2(eye.x,eye.z)
+    var beside := p.distance_to(p.clamp(BOUNDS.position,BOUNDS.end))
+    return lerpf(VIEW,farthest,smoothstep(4.0,26.0,eye.y-FLOOR)*(1.0-smoothstep(0.0,30.0,beside)))
 
 ## The line of the road for the map, from the fork before the hangar.
 static func path() -> PackedVector2Array:

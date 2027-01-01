@@ -1,10 +1,11 @@
 extends SceneTree
 ## Drives on the road over the mountain hangar, with the pedals and the steering keys and no recovery:
-## -- --run=van | winter | eight | flatbed | carrier | down | edge | rescue | flight
+## -- --run=van | winter | eight | flatbed | carrier | down | edge | rescue | flight | view
 ## van: the ordinary van in 2H from the gravel before the hangar to the top; winter: in 4H through the blizzard;
 ## eight and flatbed: the two 8×8; carrier: the van in 4H with the car transporter; down: from the top to the gate
 ## on the brakes; edge: at a walking pace against the stones of the edge; rescue: R and the fall into the ground;
-## flight: off the top and back, against the wall over the gate and over the rock.
+## flight: off the top and back, against the wall over the gate and over the rock; view: how far one sees on the
+## top and at its foot, and the light and the snow of the far body (-- --mobile-quality too).
 const L = preload("res://summit_layout.gd")
 const Hangar = preload("res://mountain_hangar_layout.gd")
 const CARRIER := 3
@@ -169,6 +170,8 @@ func _probe() -> void:
             await rescued()
         "flight":
             await flown()
+        "view":
+            await seen()
         "carrier":
             var at := 14
             put(at,(line[at+4]-line[at]).normalized())
@@ -314,6 +317,32 @@ func land() -> bool:
         if not game.flight.active: break
     await ticks(150)
     return not game.flight.active
+
+func seen() -> void:
+    var far: ShaderMaterial = game.course.get_node("Summit/FarBody").mesh.surface_get_material(0)
+    await ticks(30)
+    var day: Vector3 = far.get_shader_parameter("sun_light")
+    var start: float = game.chase.far
+    game._teleport(ground(L.TOP,0.7),PI/2.0)
+    await ticks(60)
+    var top: float = game.chase.far
+    game._teleport(ground(line[4],0.7),Hangar.YAW)
+    await ticks(60)
+    check(is_equal_approx(start,L.VIEW) and is_equal_approx(top,game.flight_far) and is_equal_approx(game.chase.far,L.VIEW),
+        "the camera sees %.0f m at the start, %.0f m on the top and %.0f m at the gate; in flight it is %.0f m" % [start,top,game.chase.far,game.flight_far])
+    var cut: Array = (game.course.get_node("SummitRoad").find_children("*","MeshInstance3D",false,false)+[game.course.get_node("Summit/FarBody"),game.course.get_node("Summit/SummitSigns")]).filter(func(part: MeshInstance3D) -> bool: return part.visibility_range_end>0.0)
+    check(cut.is_empty(),"no part of the rock goes out of sight by its distance: %s" % [cut])
+    game.day_night.toggle()
+    await ticks(240)
+    var night: Vector3 = far.get_shader_parameter("sun_light")
+    check(day.x>0.5 and night.x<day.x*0.3,"the far body has the light of the scene: the sun %.2f by day, %.2f by night" % [day.x,night.x])
+    game.day_night.toggle()
+    game.winter.toggle()
+    await ticks(900)
+    check(game.winter.cover>0.2 and is_equal_approx(far.get_shader_parameter("snow_cover"),game.winter.cover),"and its snow: %.2f" % game.winter.cover)
+    game.winter.toggle()
+    await ticks(240)
+    check(far.get_shader_parameter("snow_cover")==0.0,"which melts again")
 
 func flown() -> void:
     game._teleport(ground(L.TOP,0.7),PI/2.0)

@@ -56,7 +56,8 @@ void fragment() {
         tilt = mix(tilt, vec3(0.0, along_x.y, along_x.x) * side.x + vec3(along_z, 0.0) * side.y, steep);
     }
     float wet = ground_wet(UV2.x, tex.g);
-    vec4 snow = snow_cover > 0.0 ? ground_snow(tex.r, tex.g, tex.b, clamp(up.y, 0.0, 1.0)) : vec4(0.0);
+    float upward = clamp(up.y, 0.0, 1.0);
+    vec4 snow = snow_cover > 0.0 ? ground_snow(tex.r, tex.g, tex.b, UV2.x < 0.0 ? snow_held(upward) : upward) : vec4(0.0);
     // Water fills the hollows: wet ground is smoother, and it must not turn into a mirror.
     // Snow fills them too, and hides the water and the stone under it.
     float relief_left = (1.0 - 0.6 * wet) * (1.0 - SNOW_SMOOTH * snow.a);

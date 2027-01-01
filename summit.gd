@@ -2,6 +2,7 @@ extends Node3D
 ## The big rock over the mountain hangar with the road to its top: what stands in the world of the baked shape
 ## (summit_layout.gd). The ground material, the snow and the tracks come by the meta of the bodies, as for the land.
 const L = preload("res://summit_layout.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
 const WHITE := Color("#e9e5d8")
 const RED := Color("#a8392c")
 const BLACK := Color("#26282a")
@@ -14,7 +15,10 @@ const FIFTEEN: Array[PackedVector2Array] = [
     [Vector2(-.04,-.01),Vector2(.005,.01),Vector2(.07,.045),Vector2(.14,.02),Vector2(.17,-.045),Vector2(.125,-.035),Vector2(.105,-.01),Vector2(.07,.003),Vector2(.0,-.02)],
     [Vector2(.17,-.045),Vector2(.14,-.115),Vector2(.07,-.14),Vector2(-.04,-.125),Vector2(-.03,-.085),Vector2(.07,-.095),Vector2(.11,-.075),Vector2(.125,-.035)]]
 
+const FAR := preload("res://summit_far.gdshader")
+
 var _st: SurfaceTool
+var _far: ShaderMaterial
 
 func build(course: Node3D) -> void:
     var ground := _body(course,"SummitRoad",L.ROCK.faces.slice(0,L.ROCK.road_corners),["Dirt"])
@@ -26,8 +30,49 @@ func build(course: Node3D) -> void:
         mesh.surface_set_material(0,course.ground_material())
         var part := MeshInstance3D.new()
         part.mesh = mesh
+        part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         ground.add_child(part)
+    for arrays: Array in L.ROCK.shades:
+        var mesh := ArrayMesh.new()
+        mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+        var shade := MeshInstance3D.new()
+        shade.mesh = mesh
+        shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+        add_child(shade)
+    _far_body()
     _signs(course)
+
+## What one sees of the rock behind the view distance. It is drawn before all else that is not solid, and wherever the
+## camera looks: the box of a mesh behind the far plane would never be in the picture. So the start view has it too, and
+## the warm-up needs no sample of its shader.
+func _far_body() -> void:
+    _far = ShaderMaterial.new()
+    _far.shader = FAR
+    _far.render_priority = Material.RENDER_PRIORITY_MIN
+    var mesh := ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,L.ROCK.far_body)
+    mesh.surface_set_material(0,_far)
+    var body := MeshInstance3D.new()
+    body.name = "FarBody"
+    body.mesh = mesh
+    body.position = L.FAR_MIDDLE
+    body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    body.custom_aabb = AABB(Vector3.ONE*-2000.0,Vector3.ONE*4000.0)
+    add_child(body)
+
+## The light and the haze of the scene for the far body, which takes none itself: after each change of it (day_night.gd).
+func set_light(env: Environment,sun: DirectionalLight3D) -> void:
+    var ambient := env.ambient_light_color.srgb_to_linear()*env.ambient_light_energy
+    var beam := sun.light_color.srgb_to_linear()*sun.light_energy
+    _far.set_shader_parameter("ambient",Vector3(ambient.r,ambient.g,ambient.b))
+    _far.set_shader_parameter("sun_light",Vector3(beam.r,beam.g,beam.b))
+    _far.set_shader_parameter("sun_way",sun.global_basis.z)
+    var haze := env.fog_light_color.srgb_to_linear()*env.fog_light_energy
+    _far.set_shader_parameter("haze",Vector3(haze.r,haze.g,haze.b))
+    _far.set_shader_parameter("haze_density",env.fog_density if env.fog_enabled else 0.0)
+
+func set_snow(cover: float) -> void:
+    _far.set_shader_parameter("snow_cover",cover)
 
 ## A child of the course itself: there the winter and the ground material look for the ground.
 func _body(course: Node3D,title: String,faces: PackedVector3Array,groups: Array) -> StaticBody3D:
@@ -62,6 +107,8 @@ func _signs(course: Node3D) -> void:
     all.name = "SummitSigns"
     all.mesh = _st.commit()
     all.material_override = mat
+    if MobileQuality.wanted(): # the signs of the whole road are one mesh: a phone would draw all of them into the shadow
+        all.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(all)
     _st = null
 

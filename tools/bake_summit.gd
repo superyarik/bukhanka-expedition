@@ -531,6 +531,8 @@ func _join() -> void:
         var mid := (places[a]+places[b]+places[c])/3.0
         var on_road := Geometry2D.is_point_in_polygon(mid,road_shape) or Geometry2D.is_point_in_polygon(mid,top_shape)
         if not on_road and not inside(mid): continue
+        # Under the ground: between corners of the foot, and the one that reaches past the gravel before the gate.
+        if kinds[a]==FOOT and kinds[b]==FOOT and kinds[c]==FOOT or places[a].distance_to(places[b])>30.0 or places[b].distance_to(places[c])>30.0: continue
         if (places[b]-places[a]).cross(places[c]-places[a])<0.0:
             var s := b
             b = c
@@ -793,6 +795,7 @@ const MOSS := Color("#5b6043")
 const STONE := Color("#8f856c")
 const TRODDEN := Color("#796c54")  # the gravel of the road is darker and warmer than that before the gate
 
+const DRY := -1.0 # no water, and no snow on the walls (ground_surface.gdshaderinc)
 var parts := {} # square of the chunk -> [places, normals, colours, masks]
 
 func _put(faces: PackedVector3Array,paint: Callable,rock: float) -> void:
@@ -804,7 +807,7 @@ func _put(faces: PackedVector3Array,paint: Callable,rock: float) -> void:
             part[0].append(faces[t+k])
             part[1].append(n)
             part[2].append(paint.call(faces[t+k],n,t/3))
-            part[3].append(Vector2(0,rock))
+            part[3].append(Vector2(DRY,rock))
 
 func _part(mid: Vector3) -> Array:
     var key := Vector2i(clampi(int((mid.x-452.0)/104.0),0,1),clampi(int((mid.z-246.0)/97.0),0,2))
@@ -883,7 +886,7 @@ func _paint_and_store() -> void:
                 color = color.darkened(clampf(hollow*0.6,0.0,0.34)) if hollow>0.0 else color.lightened(clampf(-hollow*0.2,0.0,0.12))
                 if kinds[t[k]]==FOOT: color = color.lerp(Terrain._ground_color(at.x,at.z) if to_road(places[t[k]])>6.0 else Layout.gravel(places[t[k]]),0.7)
                 part[2].append(color)
-                part[3].append(Vector2(0,1))
+                part[3].append(Vector2(DRY,1))
         look[Vector3i(t[0],t[1],t[2])] = (part[2][painted]+part[2][painted+1]+part[2][painted+2])*(1.0/3.0)
     out.road_corners = road_faces.size()
     var wall := _wall()
@@ -921,9 +924,39 @@ func _paint_and_store() -> void:
         out.chunks.append(_shared(arrays))
         total += parts[key][0].size()/3
         print("CHUNK %s %d faces, %d corners" % [key,parts[key][0].size()/3,out.chunks[-1][Mesh.ARRAY_VERTEX].size()])
+    _shades()
     var tallest := 0.0
     for p in rock_faces: tallest = maxf(tallest,p.y)
     print("FACES %d: road %d, rock %d (wall %d, thin %d), edge stones %d, blocks %d; highest %.1f m" % [total,road_faces.size()/3,rock_faces.size()/3,wall.size()/3,thin,stones.size(),blocks.size(),tallest])
+
+## The shadow of the sun reaches 35 m on a phone: there a piece of 100 m would be drawn into it whole.
+func _shades() -> void:
+    const SIDE := 28.0
+    var cells := {}
+    for key: Vector2i in parts:
+        var at: PackedVector3Array = parts[key][0]
+        for t in range(0,at.size(),3):
+            if parts[key][3][t].x!=DRY: continue # the road lies on the rock: its shadow is nowhere
+            var mid := (at[t]+at[t+1]+at[t+2])/3.0
+            var cell := Vector2i((Vector2(mid.x,mid.z)/SIDE).floor())
+            if not cells.has(cell): cells[cell] = [{},PackedVector3Array(),PackedInt32Array()]
+            var piece: Array = cells[cell]
+            for k in 3:
+                if not piece[0].has(at[t+k]):
+                    piece[0][at[t+k]] = piece[1].size()
+                    piece[1].append(at[t+k])
+                piece[2].append(piece[0][at[t+k]])
+    var order := cells.keys()
+    order.sort()
+    var most := 0
+    for cell: Vector2i in order:
+        var arrays := []
+        arrays.resize(Mesh.ARRAY_MAX)
+        arrays[Mesh.ARRAY_VERTEX] = cells[cell][1]
+        arrays[Mesh.ARRAY_INDEX] = cells[cell][2]
+        out.shades.append(arrays)
+        most = maxi(most,cells[cell][2].size()/3)
+    print("SHADES %d, at most %d faces" % [order.size(),most])
 
 ## Corners that are the same in everything are stored once.
 func _shared(arrays: Array) -> Array:
@@ -946,7 +979,7 @@ func _shared(arrays: Array) -> Array:
 ## The rock as it is seen from behind the view distance. Of its corners those are taken one after the other that the
 ## faces so far miss by most; round it lies the hill down to where the haze takes it.
 func _far_body() -> void:
-    const CORNERS := 395
+    const CORNERS := 420
     var at := PackedVector2Array()
     var y := PackedFloat32Array()
     for k in range(0,foot.size(),3):
@@ -959,9 +992,27 @@ func _far_body() -> void:
     for z: float in [WALL_SOUTH-0.6,329.0,341.0,353.0,WALL_NORTH+0.8]:
         at.append(Vector2(WALL_X-0.3,z))
         y.append(land(WALL_X,z)-0.5)
+    # Both edges of the road and of the top: the line of the road is what one knows this rock by.
+    var metres := PackedInt32Array()
+    var metre := 14
+    while metre<road.size()-16:
+        metres.append(metre)
+        metre += 8 if half[metre]>HALF+0.3 else 23
+    metres.append(road.size()-16)
+    var way_first := at.size()
+    for m in metres:
+        for side: float in [-1.0,1.0]:
+            at.append(beside(m,side*(half[m]+0.6)))
+            y.append(road[m].y)
+    for k in 9:
+        var p := TOP+Vector2.from_angle(TAU*(k+0.5)/9.0)*(TOP_RADIUS+0.5)
+        if to_road(p)<4.0: continue
+        at.append(p)
+        y.append(Layout.TOP_Y)
+    var way_end := at.size()
     var free := PackedInt32Array()
     for i in places.size():
-        if kinds[i]!=FOOT and kinds[i]!=WALL: free.append(i)
+        if kinds[i]==ROCK and to_road(places[i])>2.0 and places[i].distance_to(TOP)>TOP_RADIUS+1.0: free.append(i)
     var origin := Vector2(560,400)
     var tri := PackedInt32Array()
     const ROUNDS_FAR := 14
@@ -999,9 +1050,9 @@ func _far_body() -> void:
     var faces := [PackedVector3Array(),PackedVector3Array(),PackedColorArray(),PackedVector2Array()]
     var hill := 0
     # The hill first: it is the part that lets the sky through.
-    const SIDES := 24
-    const RINGS := [[0.0,1.0],[20.0,1.0],[52.0,0.8],[95.0,0.35],[150.0,0.0]]
-    var middle := Vector2(566,398)
+    const SIDES := 22
+    const RINGS := [[0.0,1.0],[30.0,1.0],[80.0,0.55],[150.0,0.0]]
+    var middle := Vector2(Layout.FAR_MIDDLE.x,Layout.FAR_MIDDLE.z)
     for k in SIDES:
         for ring in RINGS.size()-1:
             var four: Array[Vector3] = []
@@ -1018,7 +1069,8 @@ func _far_body() -> void:
             for t: Array in [[0,1,2],[0,2,3]]: hill += _far_face(faces,four[t[0]],four[t[1]],four[t[2]],[tints[t[0]],tints[t[1]],tints[t[2]]],0.0)
     for t in range(0,tri.size(),3):
         var mid := (at[tri[t]]+at[tri[t+1]]+at[tri[t+2]])/3.0
-        if not inside(mid) and not (mid.x>WALL_X-0.3 and mid.y>WALL_SOUTH-1.0 and mid.y<WALL_NORTH+1.0): continue
+        var wall := mid.x>WALL_X-1.5 and mid.y>WALL_SOUTH-1.0 and mid.y<WALL_NORTH+1.0
+        if not wall and not on_start(mid) and not Geometry2D.is_point_in_polygon(mid,foot): continue
         var three: Array[Vector3] = []
         for k in 3: three.append(Vector3(at[tri[t+k]].x,y[tri[t+k]],at[tri[t+k]].y))
         var tint := Color(0,0,0)
@@ -1029,24 +1081,31 @@ func _far_body() -> void:
             if under.a==0.0: continue
             tint += under
             count += 1
-        tint = tint*(1.0/count) if count>0 else DARK.lerp(PALE,0.45)
+        var tall := maxf(y[tri[t]],maxf(y[tri[t+1]],y[tri[t+2]]))-land(mid.x,mid.y)>3.0
+        tint = tint*(1.0/count) if count>0 else (DARK.lerp(PALE,0.36) if wall or tall else Terrain._ground_color(mid.x,mid.y))
+        if tall: tint *= Color(0.95,0.99,1.06) # with the shadows of the ledges, which it does not have
+        if mini(tri[t],mini(tri[t+1],tri[t+2]))>=way_first and maxi(tri[t],maxi(tri[t+1],tri[t+2]))<way_end and (to_road(mid)<0.5 or mid.distance_to(TOP)<TOP_RADIUS): tint = Layout.gravel(mid).lerp(TRODDEN,0.62)
         tint.a = 1.0
         _far_face(faces,three[0],three[1],three[2],[tint,tint,tint],0.0)
     # The gate: a ring of concrete and the dark in it.
-    for arch: Array in [[8.4,8.3,Color("#8d8674")],[7.0,6.9,Color("#26251f")]]:
+    for arch: Array in [[8.4,8.3,Color("#8d8674"),1.0],[7.0,6.9,Color("#26251f"),2.0]]:
         var line: Array[Vector3] = []
         for k in 7:
             var a := PI*k/6.0
             line.append(Vector3(Layout.Hangar.MOUTH.x-0.7,Layout.FLOOR+(arch[1]*sin(a) if k>0 and k<6 else -0.5),341.0-cos(a)*arch[0]))
-        for k in range(1,6): _far_face(faces,line[0],line[k],line[k+1],[arch[2],arch[2],arch[2]],1.0)
+        for k in range(1,6): _far_face(faces,line[0],line[k],line[k+1],[arch[2],arch[2],arch[2]],arch[3])
     var arrays := []
     arrays.resize(Mesh.ARRAY_MAX)
+    var reach := 0.0
+    for k in faces[0].size():
+        faces[0][k] -= Layout.FAR_MIDDLE
+        reach = maxf(reach,faces[0][k].length())
     arrays[Mesh.ARRAY_VERTEX] = faces[0]
     arrays[Mesh.ARRAY_NORMAL] = faces[1]
     arrays[Mesh.ARRAY_COLOR] = faces[2]
     arrays[Mesh.ARRAY_TEX_UV] = faces[3]
     out.far_body = arrays
-    print("FAR %d faces, %d of them hill" % [faces[0].size()/3,hill])
+    print("FAR %d faces, %d of them hill, %.0f m round its middle" % [faces[0].size()/3,hill,reach])
 
 func _far_face(to: Array,a: Vector3,b: Vector3,c: Vector3,tints: Array,on_top: float) -> int:
     var n := (c-a).cross(b-a).normalized()

@@ -68,6 +68,7 @@ var profile: Dictionary = {}
 var _forest: Forest
 var _undergrowth: Undergrowth # none with --gfx-disable=forest
 var fords: Fords # the look of the water; none with --gfx-disable=water
+var summit: Summit
 var _ground_mat: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
 
@@ -337,7 +338,7 @@ func _ready() -> void:
     drift_pad.name = "DriftPad"
     add_child(drift_pad)
     drift_pad.build(self)
-    var summit := Summit.new()
+    summit = Summit.new()
     summit.name = "Summit"
     add_child(summit)
     summit.build(self)
