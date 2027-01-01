@@ -3,6 +3,7 @@ extends SceneTree
 const MobileQuality = preload("res://mobile_quality.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const GraphicsLighting = preload("res://graphics_lighting.gd")
+const ShaderWarmup = preload("res://shader_warmup.gd")
 const SharkBus = preload("res://shark_bus.gd")
 const BusRoutes = preload("res://bus_routes.gd")
 var failures := 0
@@ -20,6 +21,22 @@ func ticks(n: int) -> void:
 
 func ranged(of: Node) -> Array:
     return of.find_children("*","GeometryInstance3D",true,false).filter(func(g: GeometryInstance3D) -> bool: return g.visibility_range_end>0.0)
+
+## The materials of the vans' clear glass: the driven van with its side door, those in the garages, both 8x8.
+func van_glass(game: Node3D) -> Dictionary:
+    var found := {}
+    for part: MeshInstance3D in game.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count() if part.mesh!=null else 0:
+            var glass := part.get_active_material(i) as StandardMaterial3D
+            if glass!=null and glass.resource_name.begins_with("Clear glazing"):
+                found[glass] = game.get_path_to(part)
+    return found
+
+func shaders_of(materials: Dictionary) -> Dictionary:
+    var shaders := {}
+    for material: Material in materials:
+        shaders[ShaderWarmup._shader_of(material)] = true
+    return shaders
 
 func _run() -> void:
     var game: Node3D = load("res://lab.tscn").instantiate()
@@ -41,6 +58,10 @@ func _run() -> void:
         "desktop keeps the ground specular")
     game.lamps.advance(1.0/120.0,1.0,false,false,0.0)
     check(is_equal_approx(game.lamps.beams[0].light_energy,13.5),"desktop headlights keep their energy")
+    var panes := van_glass(game)
+    check(panes.size()>=6 and panes.keys().all(func(glass: StandardMaterial3D) -> bool: return not glass.disable_receive_shadows),
+        "desktop: the glass of the vans takes the sun's shadow: %d materials" % panes.size())
+    var looks := shaders_of(panes)
     var changed := MobileQuality.apply(game)
     # As the game goes on: the owner of the lighting puts the phone's profile over its limits.
     var env: Environment = (game.find_children("*","WorldEnvironment",true,false)[0] as WorldEnvironment).environment
@@ -51,6 +72,12 @@ func _run() -> void:
     check(is_equal_approx(viewport.scaling_3d_scale,MobileQuality.SCALE_3D) and viewport.scaling_3d_mode==Viewport.SCALING_3D_MODE_BILINEAR,
         "phone renders 3D at 0.7 scale")
     check(Engine.max_fps==60,"phone caps the frame rate at 60")
+    for variant: int in [0,1,-1]: # the 8x8 that is driven is built at the first change to it
+        game._set_eight_variant(variant)
+        panes = van_glass(game)
+        var lit := panes.keys().filter(func(glass: StandardMaterial3D) -> bool: return not glass.disable_receive_shadows)
+        check(panes.size()>=6 and lit.is_empty(),"phone: no glass of a van takes a shadow, vehicle %d: %s" % [variant,lit.map(func(glass: StandardMaterial3D) -> String: return str(panes[glass]))])
+    check(shaders_of(panes).size()==looks.size(),"phone: the glass has as many shaders as on a desktop: %d" % looks.size())
     check(sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS and is_equal_approx(sun.directional_shadow_max_distance,35.0),
         "phone sun shadow: 2 splits, 35 m")
     # The sharp near split must hold the van and its trailer at the default orbit zoom

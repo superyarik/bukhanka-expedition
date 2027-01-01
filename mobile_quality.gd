@@ -45,6 +45,13 @@ static func apply(game: Node3D) -> int:
     # night frame. Lambert instead of Burley gained nothing measurable and darkened the road.
     var ground: StandardMaterial3D = game.course.ground_material()
     ground.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    # The clear glass of the vans fills two fifths of the driver's picture, and the shadow costs five samples a pixel.
+    for root: Node in [game.car,game.garage,game.mountain_fleet]:
+        for part: MeshInstance3D in root.find_children("*","MeshInstance3D",true,false):
+            for i in part.mesh.get_surface_count() if part.mesh!=null else 0:
+                var glass := part.get_active_material(i) as StandardMaterial3D
+                if glass!=null and glass.resource_name.begins_with("Clear glazing"):
+                    glass.disable_receive_shadows = true
     game.lamps.running_tail_pool = false
     game.lamps.beam_energy *= HEADLIGHT_GAIN
     game.flight_far = FLIGHT_FAR
