@@ -2,7 +2,7 @@ extends SceneTree
 ## Phone UI: five translucent driving buttons stay on screen, the rest hides behind the ☰ button.
 var game: Node3D
 var fails := 0
-const MENU := ["mode","overview","switch_mode","reset_car","full_map","toggle_night","toggle_winter","toggle_fullscreen","toggle_taxi","toggle_lights","toggle_fog","toggle_tilt","cycle_assist","toggle_transmission","toggle_flight"]
+const MENU := ["mode","overview","switch_mode","reset_car","full_map","toggle_night","toggle_winter","toggle_fullscreen","toggle_taxi","toggle_lights","toggle_fog","toggle_tilt","cycle_assist","graphics_menu","toggle_transmission","toggle_flight"]
 const MAIN := ["Steer Left","Steer Right","touch_throttle","touch_brakes","touch_reverse"]
 
 func _initialize() -> void:
@@ -61,6 +61,140 @@ func disjoint(names: Array, tag: String) -> void:
                 print("overlap ",names[i]," with ",names[j]," ",rect_of(a)," ",rect_of(b))
     check(ok,tag)
 
+## A finger as the system sends it, with the mouse that follows the first one. `at` in the units of the HUD.
+func finger(i: int, at: Vector2, down: bool) -> void:
+    var e := InputEventScreenTouch.new()
+    e.index = i
+    e.position = root.get_final_transform()*at
+    e.pressed = down
+    Input.parse_input_event(e)
+    await ticks(3)
+
+func tap(at: Vector2) -> void:
+    await finger(3,at,true)
+    await finger(3,at,false)
+
+func swipe(i: int, at: Vector2, by: Vector2) -> void:
+    var e := InputEventScreenDrag.new()
+    e.index = i
+    e.position = root.get_final_transform()*(at+by)
+    e.relative = by
+    Input.parse_input_event(e)
+    await ticks(3)
+
+func middle(action: String) -> Vector2:
+    return rect_of(btn(action)).get_center()
+
+func in_menu() -> bool:
+    return game.graphics_menu!=null and game.graphics_menu.visible
+
+## «ГРАФИКА» in the open ☰: real fingers, some of them on the pedals when it opens.
+func graphics_menu() -> void:
+    var car: Vehicle = game.car
+    check(game.graphics_menu==null,"graphics: nothing of the menu exists before its first opening")
+    await finger(0,middle("touch_throttle"),true)
+    await finger(1,middle("Steer Left"),true)
+    await ticks(20)
+    check(car.throttle_input>0.5 and car.steering_input>0.1,"graphics: one finger on the gas, one on the wheel (%.2f, %.2f)" % [car.throttle_input,car.steering_input])
+    await finger(2,middle("graphics_menu"),true)
+    await finger(2,middle("graphics_menu"),false)
+    check(in_menu(),"graphics: «ГРАФИКА» opens the menu")
+    if not in_menu():
+        return
+    var menu: Control = game.graphics_menu
+    await ticks(40)
+    check(car.throttle_input==0.0 and absf(car.steering_input)<0.01,"graphics: the pedals and the wheel are let go under the fingers (%.2f, %.2f)" % [car.throttle_input,car.steering_input])
+    check(not shown("toggle_lights") and not shown("toggle_tilt") and not shown("cycle_assist") and not shown("graphics_menu"),"graphics: the side buttons make room, as for the map")
+    await finger(0,middle("touch_throttle"),false)
+    await finger(1,middle("Steer Left"),false)
+    check(in_menu() and menu.picked==game.graphics.choice,"graphics: lifting them picks nothing and closes nothing")
+    for i in 4:
+        check(menu.row(i).size.y>=44.0,"graphics: row %d is high enough for a finger (%.0f)" % [i,menu.row(i).size.y])
+    check(menu.APPLY.size.y>=44.0 and menu.CANCEL.size.y>=44.0 and not menu.APPLY.intersects(menu.CANCEL),"graphics: so are «Применить» and «Отмена»")
+    # New fingers on the pedals, on ☰ and on the menu itself: none reaches the game.
+    var before := [game.camera_mode,game.orbit_yaw,game.orbit_pitch,game.zoom_factor,game.touch_menu_open,game.mode]
+    for action: String in ["touch_throttle","touch_brakes","Steer Right","touch_menu","mode"]:
+        await finger(0,middle(action),true)
+        check(not Input.is_action_pressed(action) and not btn(action).is_pressed(),"graphics: a finger on %s does not press it" % action)
+        await swipe(0,middle(action),Vector2(40,-30))
+        await finger(0,Vector2(480,100),false)
+    await finger(0,Vector2(480,100),true)
+    await finger(1,Vector2(300,100),true)
+    await swipe(0,Vector2(480,100),Vector2(90,40))
+    await swipe(1,Vector2(300,100),Vector2(-60,40))
+    await finger(0,Vector2(480,100),false)
+    await finger(1,Vector2(300,100),false)
+    check(game.camera_touches.is_empty() and before==[game.camera_mode,game.orbit_yaw,game.orbit_pitch,game.zoom_factor,game.touch_menu_open,game.mode] and in_menu(),"graphics: and swipes over the menu do not turn the camera")
+    # Rows, on all shapes of a screen.
+    for window: Vector2i in [Vector2i(1200,540),Vector2i(1024,768),Vector2i(960,540)]:
+        root.size = window
+        await ticks(2)
+        var picked: Array[StringName] = []
+        for i in [3,0,2,1]:
+            await tap(menu.row(i).get_center())
+            picked.append(menu.picked)
+        check(picked==[&"ultra",&"auto",&"balanced",&"mobile"],"graphics: %s: each row takes its finger %s" % [window,picked])
+    await finger(0,menu.row(3).get_center(),true)
+    await finger(0,menu.row(0).get_center(),false)
+    check(menu.picked==&"mobile","graphics: a finger that slides off its row picks nothing")
+    await finger(0,middle("touch_throttle"),true)
+    await tap(menu.row(3).get_center())
+    await finger(0,middle("touch_throttle"),false)
+    check(menu.picked==&"ultra" and in_menu(),"graphics: a second finger picks while the first rests on the gas")
+    var choice: StringName = game.graphics.choice
+    await tap(menu.CANCEL.get_center())
+    check(not in_menu() and game.graphics.choice==choice and not game.graphics.busy,"graphics: «Отмена» changes nothing")
+    check(game.touch_menu_open and shown("graphics_menu"),"graphics: ☰ is as it was")
+    await finger(0,middle("touch_throttle"),true)
+    await finger(1,middle("Steer Left"),true)
+    await ticks(20)
+    check(car.throttle_input>0.5 and car.steering_input>0.1,"graphics: afterwards the same pedals work again (%.2f, %.2f)" % [car.throttle_input,car.steering_input])
+    await finger(0,middle("touch_throttle"),false)
+    await finger(1,middle("Steer Left"),false)
+    await tap(middle("graphics_menu"))
+    await tap(middle("touch_menu"))
+    check(not in_menu() and game.touch_menu_open,"graphics: a tap beside the menu, on «✕» too, closes only the menu")
+    # The tilt waits meanwhile.
+    var gravity: Callable = game.tilt.gravity_source
+    var on: bool = game.tilt.enabled
+    game.tilt.enabled = true
+    game.tilt.calibrate(Vector3(0,-9.8,0))
+    game.tilt.gravity_source = func() -> Vector3: return Vector3(5,-8.4,0)
+    await ticks(40)
+    var turned: float = car.steering_input
+    await tap(middle("graphics_menu"))
+    await ticks(40)
+    check(turned<-0.3 and absf(car.steering_input)<0.01,"graphics: the tilt does not steer under the menu (%.2f, then %.2f)" % [turned,car.steering_input])
+    # Back on Android leaves the menu, not the game.
+    check(not quit_on_go_back,"graphics: with the menu open «back» does not leave the game")
+    root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+    if not quit_on_go_back: # else the run would end here, without a word
+        root.go_back_requested.emit()
+    await ticks(40)
+    check(not in_menu() and car.steering_input<-0.3,"graphics: «back» closes the menu, the game goes on and the tilt steers again")
+    check(quit_on_go_back,"graphics: the next «back» leaves the game as ever")
+    game.tilt.enabled = on
+    game.tilt.gravity_source = gravity
+    await tap(middle("graphics_menu"))
+    await tap(menu.row(2).get_center())
+    await tap(menu.APPLY.get_center())
+    while game.graphics.busy:
+        await process_frame
+    await ticks(4)
+    check(not in_menu() and game.graphics.choice==&"balanced","graphics: «Применить» brings «Сбалансированный» and closes the menu")
+    await ticks(120)
+
+## In the air: the finger on «ВЫШЕ» and the tilt.
+func graphics_in_flight() -> void:
+    await finger(0,middle("flight_up"),true)
+    check(Input.is_action_pressed("flight_up"),"graphics: a finger on «ВЫШЕ»")
+    await press("graphics_menu")
+    await ticks(10)
+    check(in_menu() and not Input.is_action_pressed("flight_up") and game.flight.active,"graphics: in flight the menu lets go of «ВЫШЕ» too")
+    await finger(0,middle("flight_up"),false)
+    await press("graphics_menu")
+    check(not in_menu(),"graphics: and closes again")
+
 func _probe() -> void:
     game = load("res://lab.tscn").instantiate()
     root.add_child(game)
@@ -95,7 +229,7 @@ func _probe() -> void:
     touch(0,light_spot,false)
     await press("touch_menu")
     check(game.touch_menu_open,"touch_menu opens the menu")
-    for a in ["mode","overview","switch_mode","reset_car","full_map","toggle_night","toggle_winter","toggle_fullscreen","toggle_lights","toggle_fog","cycle_assist","toggle_transmission"]:
+    for a in ["mode","overview","switch_mode","reset_car","full_map","toggle_night","toggle_winter","toggle_fullscreen","toggle_lights","toggle_fog","cycle_assist","graphics_menu","toggle_transmission"]:
         check(shown(a),a+" is shown with the menu open")
     touch(0,light_spot,true)
     check(not game.camera_touches.has(0),"menu open: a touch on the light button does not start a swipe")
@@ -121,8 +255,9 @@ func _probe() -> void:
     var pages := []
     for step in 4:
         await press("full_map")
-        pages.append([game.full_map,game.map_page,shown("full_map"),shown("toggle_lights") or shown("toggle_fog") or shown("toggle_tilt") or shown("cycle_assist")])
+        pages.append([game.full_map,game.map_page,shown("full_map"),shown("toggle_lights") or shown("toggle_fog") or shown("toggle_tilt") or shown("cycle_assist") or shown("graphics_menu")])
     check(pages==[[true,0,true,false],[true,1,true,false],[true,2,true,false],[false,0,true,true]],"«КАРТА»: map, logbook, routes, closed (%s)" % [pages])
+    await graphics_menu()
     await press("touch_menu")
     check(not game.touch_menu_open and MENU.all(func(a: String) -> bool: return not shown(a)),"second press hides the menu again")
     await ticks(5)
@@ -144,6 +279,7 @@ func _probe() -> void:
     check(shown("flight_cut_engines") and shown("flight_up") and shown("toggle_flight"),"flight, menu open: engine cut appears")
     check(not shown("toggle_taxi"),"flight, menu open: taxi stays hidden")
     disjoint(MAIN+["touch_menu"]+MENU+["flight_cut_engines","flight_up","flight_down"],"flight, menu open: nothing overlaps")
+    await graphics_in_flight()
     await press("touch_menu")
     await press("toggle_flight")
     await ticks(240)

@@ -28,6 +28,7 @@ const MobileQuality = preload("res://mobile_quality.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const GraphicsSettings = preload("res://graphics_settings.gd")
 const GraphicsSwitch = preload("res://graphics_switch.gd")
+const GraphicsMenu = preload("res://graphics_menu.gd")
 const GroundVisuals = preload("res://ground_visuals.gd")
 const GraphicsLighting = preload("res://graphics_lighting.gd")
 const LampHalos = preload("res://lamp_halos.gd")
@@ -125,6 +126,7 @@ var winter: WinterWeather
 var day_night: DayNight
 var warmup: ShaderWarmup
 var graphics: GraphicsSwitch # which graphics are in force, and the way to others
+var graphics_menu: GraphicsMenu # null until it is opened for the first time
 var ground_visuals := GroundVisuals.new()
 var lamps: VehicleLamps
 var halos: LampHalos # only where the profile has them
@@ -157,6 +159,9 @@ var assist_button: TouchScreenButton
 var assist_button_label: Label
 ## Right of НАКЛОН, above ПТФ.
 const ASSIST_BUTTON := Rect2(131,312,118,32)
+var graphics_button: TouchScreenButton
+## Above НАКЛОН: what is set once stands together.
+const GRAPHICS_BUTTON := Rect2(23,260,100,32)
 var tilt := TiltControl.new() # optional phone-tilt steering, plus climbing in flight
 var ground_steer := 0.0 # driver's steering on the ground, -1..1, + is left; keys, buttons and tilt
 const FLIGHT_CUT_BUTTON := Rect2(633,315,88,50)
@@ -172,6 +177,8 @@ const SCREEN_BUTTON := Rect2(573,273,100,29)
 const TOUCH_FILL_REST := 0.34
 const TOUCH_FILL_PRESSED := 0.8
 const TOUCH_LABEL_REST := 0.5
+## What the driver holds down. It is let go when the window loses the focus and while «Графика» is open.
+const HELD := ["Throttle","drive_backward","Brakes","touch_throttle","touch_brakes","Steer Left","Steer Right","Handbrake","flight_up","flight_down"]
 ## No gravity reading (no sensor, or it is not running): tilt stays neutral until one arrives.
 const TILT_NO_SENSOR := "Датчик наклона недоступен"
 ## A browser may have no tilt sensor or keep it from the page (Godot's web build reads none at all):
@@ -506,7 +513,7 @@ func _setup_actions() -> void:
         "toggle_transmission": [KEY_G], "gear_up": [KEY_X], "gear_down": [KEY_Z],
         "zoom_in": [KEY_EQUAL, KEY_KP_ADD], "zoom_out": [KEY_MINUS, KEY_KP_SUBTRACT],
         "toggle_flight": [KEY_H], "flight_cut_engines": [KEY_Y], "flight_up": [KEY_SPACE], "flight_down": [KEY_SHIFT],
-        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P], "toggle_tilt": [], "touch_menu": [], "cycle_assist": [KEY_I],
+        "toggle_taxi": [KEY_T], "toggle_winter": [KEY_J], "toggle_night": [KEY_L], "toggle_lights": [KEY_Q], "toggle_fog": [KEY_O], "garage_swap": [KEY_U], "trailer_hitch": [KEY_P], "toggle_tilt": [], "touch_menu": [], "cycle_assist": [KEY_I], "graphics_menu": [KEY_COMMA],
         "toggle_fullscreen": [KEY_ENTER, KEY_KP_ENTER, KEY_F11]
     }
     for i in STAGES.size():
@@ -867,6 +874,10 @@ func _recover() -> void:
 func _physics_process(dt: float) -> void:
     if not is_instance_valid(car) or not is_instance_valid(flight):
         return
+    if Input.is_action_just_pressed("graphics_menu"):
+        _show_graphics(not _graphics_open())
+    if _graphics_open():
+        _let_go() # the same arrows choose there
     if Input.is_action_just_pressed("toggle_winter"):
         winter.toggle()
         _notify("Метель. Дворники включены." if winter.enabled else "Летний режим")
@@ -991,7 +1002,7 @@ func _physics_process(dt: float) -> void:
         var drive := maxf(Input.get_action_strength("Throttle"),Input.get_action_strength("touch_throttle")) - maxf(Input.get_action_strength("drive_backward"),Input.get_action_strength("touch_brakes"))
         var yaw_stick := Input.get_axis("Steer Right","Steer Left")
         var climb := Input.get_axis("flight_down","flight_up")
-        if tilt.enabled:
+        if tilt.enabled and not _graphics_open():
             var lean := tilt.read(tilt.gravity_source.call())
             yaw_stick = clampf(yaw_stick-lean.x,-1.0,1.0) # tilt: + is right, get_axis("Steer Right","Steer Left"): + is left
             climb = clampf(climb+lean.y,-1.0,1.0)
@@ -1125,7 +1136,7 @@ func _assist_drive(dt: float, pedals: Vector2) -> Vector2:
 ## restored at start the neutral is taken at the first pedal press, when the phone is already in hand.
 func _ground_steering() -> float:
     var stick := Input.get_axis("Steer Right","Steer Left")
-    if not tilt.enabled:
+    if not tilt.enabled or _graphics_open():
         return stick
     var gravity: Vector3 = tilt.gravity_source.call()
     if not tilt.is_calibrated():
@@ -1350,6 +1361,8 @@ func _places_text() -> String:
 ## Opens the map panel on a page (0 map, 1 logbook, 2 bus routes) or closes it.
 func _show_map(open: bool, page := 0) -> void:
     _cancel_orbit_pointer()
+    if open:
+        _show_graphics(false)
     full_map = open
     map_page = page if open else 0
     map_popup.visible = open
@@ -1363,6 +1376,26 @@ func _show_map(open: bool, page := 0) -> void:
         _refresh_journal(_journal_sections())
     elif map_page==2:
         _refresh_routes()
+
+func _graphics_open() -> bool:
+    return graphics_menu != null and graphics_menu.visible
+
+## Opens or closes the menu «Графика». As with the map the ride goes on, but the pedals and the wheel are let go.
+func _show_graphics(open: bool) -> void:
+    if not open:
+        if _graphics_open():
+            graphics_menu.close()
+        return
+    if graphics_menu == null:
+        graphics_menu = GraphicsMenu.new()
+        graphics_menu.setup(graphics,apply_graphics,_notify,touch_ui)
+        map_popup.get_parent().add_child(graphics_menu)
+    _show_map(false)
+    graphics_menu.open()
+
+func _let_go() -> void:
+    for action: String in HELD:
+        Input.action_release(action)
 
 ## Which key comes next; under the map also the colours that are on it now.
 func _map_caption() -> String:
@@ -1632,13 +1665,14 @@ func _process(dt: float) -> void:
         if is_instance_valid(screen_button_label):
             screen_button_label.text = "ЭКРАН ✓" if FullScreen.on(get_window()) else "ЭКРАН"
         assist_button_label.text = DrivingAssist.NAMES[assist.level].to_upper()
-        var panel_open := full_map or (is_instance_valid(finish_panel) and finish_panel.visible)
+        var panel_open := full_map or _graphics_open() or (is_instance_valid(finish_panel) and finish_panel.visible)
         light_button.visible = touch_menu_open and not panel_open
         fog_button.visible = touch_menu_open and not panel_open
         if not tilt_answers and (tilt.gravity_source.call() as Vector3).length() >= 1.0:
             tilt_answers = true
         tilt_button.visible = touch_menu_open and not panel_open and tilt_answers
         assist_button.visible = touch_menu_open and not panel_open and not flight.active
+        graphics_button.visible = touch_menu_open and not panel_open
         for menu_button in touch_menu_plain:
             menu_button.visible = touch_menu_open
     _update_audio(dt)
@@ -1727,7 +1761,7 @@ func _process(dt: float) -> void:
     haul_label.text = hauls.hud()
     if haul_label.text.is_empty():
         haul_label.text = bus.status()
-    haul_label.visible = not haul_label.text.is_empty() and not full_map
+    haul_label.visible = not haul_label.text.is_empty() and not full_map and not _graphics_open()
     free_map.set_haul(hauls.target())
     expanded_map.set_haul(hauls.target())
     var bus_line := bus.map_state()
@@ -1780,7 +1814,7 @@ func _cancel_orbit_pointer() -> void:
     camera_touches.clear()
 
 func _orbit_allowed() -> bool:
-    return is_instance_valid(chase) and not full_map and         (not is_instance_valid(finish_panel) or not finish_panel.visible)
+    return is_instance_valid(chase) and not full_map and not _graphics_open() and (not is_instance_valid(finish_panel) or not finish_panel.visible)
 
 func _enter_orbit() -> void:
     if camera_mode != ORBIT_MODE:
@@ -2173,7 +2207,7 @@ func _make_ui() -> void:
     haul_label.modulate = Color("#e6bc7e")
     haul_label.hide()
     canvas.add_child(haul_label)
-    var help := _label("W / ↑ вперёд   ·   S / ↓ назад   ·   Space тормоз   ·   Ctrl ручник   ·   G КПП   ·   Z / X передачи   ·   E режим   ·   K карта   ·   M раздатка   ·   I помощь",Vector2(20,501),13)
+    var help := _label("W / ↑ вперёд  ·  S / ↓ назад  ·  Space тормоз  ·  Ctrl ручник  ·  G КПП  ·  Z / X передачи  ·  E режим  ·  K карта  ·  M раздатка  ·  I помощь  ·  «,» графика",Vector2(20,501),12)
     if not touch_ui:
         canvas.add_child(help)
     else:
@@ -2237,6 +2271,8 @@ func _make_ui() -> void:
         assist_button = _touch(canvas,"cycle_assist","ЭКСПЕДИЦИЯ",ASSIST_BUTTON.position,ASSIST_BUTTON.size)
         assist_button_label = assist_button.get_child(1) as Label
         _reserve(assist_button,ASSIST_BUTTON.grow(4.0))
+        graphics_button = _touch(canvas,"graphics_menu","ГРАФИКА",GRAPHICS_BUTTON.position,GRAPHICS_BUTTON.size)
+        _reserve(graphics_button,GRAPHICS_BUTTON.grow(4.0))
         garage_button = _touch(canvas,"garage_swap","СМЕНА",GARAGE_BUTTON.position,GARAGE_BUTTON.size)
         garage_button.hide()
         trailer_button = _touch(canvas,"trailer_hitch","СЦЕПКА",TRAILER_BUTTON.position,TRAILER_BUTTON.size)
@@ -2260,7 +2296,7 @@ func _make_ui() -> void:
     flight_down_button.hide()
     if touch_ui:
         # Nothing but the five driving buttons, ☰ and the situational ones is on screen until ☰ is pressed.
-        for hidden_at_start in [taxi_button,flight_button,gearbox_button]:
+        for hidden_at_start in [taxi_button,flight_button,gearbox_button,graphics_button]:
             hidden_at_start.hide()
         for plain in touch_menu_plain:
             plain.hide()
@@ -2532,9 +2568,7 @@ func _notification(what: int) -> void:
         logbook.flush()
     if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
         _cancel_orbit_pointer()
-        for action in ["Throttle","drive_backward","Brakes","touch_throttle","touch_brakes","Steer Left","Steer Right","Handbrake"]:
-            if InputMap.has_action(action):
-                Input.action_release(action)
+        _let_go()
 
 ## Build version in the corner on phones, so a report names the installed APK.
 func _make_version_label() -> void:

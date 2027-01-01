@@ -7,6 +7,7 @@ const MobileQuality = preload("res://mobile_quality.gd")
 const Settings = preload("res://graphics_settings.gd")
 const Switch = preload("res://graphics_switch.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
+const Menu = preload("res://graphics_menu.gd")
 const TEST_FILE := "user://graphics-test.cfg" # of every game that a test starts
 const OTHERS := ["user://settings.cfg","user://logbook.cfg","user://expedition-best-v2.cfg"]
 const BOAT := 2 # a trailer
@@ -500,6 +501,280 @@ func a_request_that_is_not_kept() -> void:
     await change(&"auto")
     check(game.graphics.profile.id==auto,"a_request_that_is_not_kept: «Авто» asked again is %s" % auto)
 
+# ---------------------------------------------------------------------------- the menu «Графика»
+
+## What comes through to the game: a key or a touch that the menu takes is not among it.
+class Ear extends Node:
+    var heard: Array[InputEvent] = []
+    func _unhandled_input(event: InputEvent) -> void: heard.append(event)
+    func count(action: StringName) -> int: return heard.filter(func(e: InputEvent) -> bool: return e.is_action_pressed(action)).size()
+
+var ear := Ear.new()
+
+func send(event: InputEvent) -> void:
+    Input.parse_input_event(event) # as from the system: the actions change, and the event goes through the tree
+    await ticks(3)
+
+func key_is(code: Key, down: bool, echo := false) -> void:
+    var e := InputEventKey.new()
+    e.physical_keycode = code
+    e.keycode = code
+    e.pressed = down
+    e.echo = echo
+    await send(e)
+
+func key(code: Key) -> void:
+    await key_is(code,true)
+    await key_is(code,false)
+
+## `at` in the units of the HUD.
+func mouse(at: Vector2, down: bool, button := MOUSE_BUTTON_LEFT) -> void:
+    var e := InputEventMouseButton.new()
+    e.button_index = button
+    e.pressed = down
+    e.factor = 1.0
+    e.position = root.get_final_transform()*at
+    await send(e)
+
+func click(at: Vector2) -> void:
+    await mouse(at,true)
+    await mouse(at,false)
+
+func open() -> bool:
+    return game.graphics_menu!=null and game.graphics_menu.visible
+
+func view() -> Array:
+    return [game.camera_mode,game.orbit_yaw,game.orbit_pitch,game.zoom_factor,game.camera_mouse_button]
+
+func menu() -> void:
+    game.can_fullscreen = false # no key of this test may ever take the whole screen of a window
+    root.add_child(ear)
+    if game.full_map:
+        game._show_map(false)
+    await change(&"balanced")
+    await menu_opens()
+    await menu_keys()
+    await menu_mouse()
+    await menu_busy()
+    await menu_error()
+    await menu_says_what_auto_is()
+    ear.queue_free()
+
+func menu_opens() -> void:
+    check(game.graphics_menu==null and game.find_children("*","Control",true,false).all(func(c: Control) -> bool: return c.get_script()!=Menu),"menu_opens: nothing of it exists before the first opening")
+    await key_is(KEY_W,true)
+    await key_is(KEY_D,true)
+    await ticks(20)
+    check(car.throttle_input>0.5 and car.steering_input<-0.1,"menu_opens: the van drives and steers before (%.2f, %.2f)" % [car.throttle_input,car.steering_input])
+    var nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+    await key(KEY_COMMA)
+    check(open() and int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))==nodes+1,"menu_opens: «,» opens it, one node")
+    if not open():
+        return
+    var shown: Control = game.graphics_menu
+    check(car.throttle_input==0.0 and not Input.is_action_pressed("Throttle") and not Input.is_action_pressed("Steer Right"),"menu_opens: the pedals and the wheel are let go (%.2f)" % car.throttle_input)
+    await key_is(KEY_W,true,true)
+    await ticks(40)
+    check(car.throttle_input==0.0 and absf(car.steering_input)<0.01,"menu_opens: and stay so with the keys held down (%.2f, %.2f)" % [car.throttle_input,car.steering_input])
+    check(shown.picked==&"balanced" and not shown.is_processing() and not shown.is_physics_processing(),"menu_opens: the choice in force is marked, and nothing runs in a frame")
+    await key(KEY_COMMA)
+    await ticks(20)
+    check(not open() and not shown.is_processing_input(),"menu_opens: «,» closes it, and it hears nothing any more")
+    check(car.throttle_input==0.0,"menu_opens: a key that is still held gives no gas by itself")
+    await key_is(KEY_W,false)
+    await key_is(KEY_D,false)
+    await key_is(KEY_W,true)
+    check(car.throttle_input>0.5,"menu_opens: pressed again it does")
+    await key_is(KEY_W,false)
+    # The map and the menu take turns.
+    await key(KEY_K)
+    await key(KEY_COMMA)
+    check(open() and not game.full_map and not game.map_popup.visible,"menu_opens: it takes the place of the map")
+    await key(KEY_K)
+    check(not open() and game.full_map and game.map_page==0,"menu_opens: and the map takes the place of the menu")
+    for i in 3:
+        await key(KEY_K)
+    check(not game.full_map,"menu_opens: the map is closed")
+
+func menu_keys() -> void:
+    await change(&"balanced")
+    var saved := bytes(TEST_FILE)
+    await key(KEY_COMMA)
+    var shown: Control = game.graphics_menu
+    var seen: Array[StringName] = []
+    for i in 4:
+        await key(KEY_UP)
+        seen.append(shown.picked)
+    for i in 4:
+        await key(KEY_DOWN)
+        seen.append(shown.picked)
+    check(seen==[&"mobile",&"auto",&"auto",&"auto",&"mobile",&"balanced",&"ultra",&"ultra"],"menu_keys: the arrows choose and stop at the ends %s" % [seen])
+    await key(KEY_ESCAPE)
+    check(not open() and game.graphics.choice==&"balanced" and game.graphics.profile.id==&"balanced" and not game.graphics.busy and bytes(TEST_FILE)==saved,"menu_keys: Esc changes nothing, neither the choice nor the file")
+    await key(KEY_COMMA)
+    check(shown.picked==&"balanced","menu_keys: what was left without «Применить» is forgotten")
+    await key(KEY_DOWN)
+    ear.heard.clear()
+    await key(KEY_ENTER)
+    while game.graphics.busy:
+        await process_frame
+    await ticks(4)
+    check(game.graphics.choice==&"ultra" and wears(GraphicsProfile.resolve(&"ultra",phone,false)).is_empty() and Settings.new(TEST_FILE).load_choice()==&"ultra","menu_keys: Enter applies «Высокий», and the file says it")
+    check(not open(),"menu_keys: in place, the menu closes itself")
+    check(ear.count(&"toggle_fullscreen")==0 and root.mode!=Window.MODE_FULLSCREEN,"menu_keys: Enter never reaches the full screen")
+    await key(KEY_COMMA)
+    await key(KEY_KP_ENTER) # nothing new: it is there at once
+    check(not open() and not game.graphics.busy and ear.count(&"toggle_fullscreen")==0,"menu_keys: the same choice again closes at once, with the other Enter too")
+    # «Авто» and what it stands for here are the same graphics: `settled` comes before the request returns.
+    await change(&"auto")
+    var same: StringName = game.graphics.profile.id
+    await key(KEY_COMMA)
+    shown._pick(same)
+    await key(KEY_ENTER)
+    check(not open() and game.graphics.choice==same and not game.graphics.busy and Settings.new(TEST_FILE).load_choice()==same,"menu_keys: from «Авто» to %s, which is the same here: saved, and the menu closes at once" % same)
+    await key(KEY_ENTER)
+    check(ear.count(&"toggle_fullscreen")==1,"menu_keys: with the menu closed Enter is the key of the full screen again")
+    await key(KEY_COMMA)
+    await key(KEY_F11)
+    check(ear.count(&"toggle_fullscreen")==2 and open(),"menu_keys: F11 stays one in the menu")
+    await key(KEY_ESCAPE)
+
+func menu_mouse() -> void:
+    await change(&"balanced")
+    await key(KEY_COMMA)
+    var shown: Control = game.graphics_menu
+    var before := view()
+    for at: Vector2 in [Vector2(480,120),Vector2(60,300)]: # on the menu and beside it
+        await mouse(at,true)
+        var e := InputEventMouseMotion.new()
+        e.position = root.get_final_transform()*(at+Vector2(0,20))
+        e.relative = Vector2(90,20)
+        e.button_mask = MOUSE_BUTTON_MASK_LEFT
+        await send(e)
+        await mouse(Vector2(480,120),false)
+        await mouse(at,true,MOUSE_BUTTON_WHEEL_UP)
+        await mouse(at,false,MOUSE_BUTTON_WHEEL_UP)
+    await key(KEY_EQUAL)
+    check(open() and view()==before,"menu_mouse: dragging and the wheel do not reach the camera %s %s" % [before,view()])
+    await click(shown.row(0).get_center())
+    check(shown.picked==&"auto","menu_mouse: a click picks «Авто»")
+    await click(Menu.CANCEL.get_center())
+    check(not open() and game.graphics.choice==&"balanced","menu_mouse: «Отмена» changes nothing")
+    await key(KEY_COMMA)
+    await click(shown.row(1).get_center())
+    await mouse(Menu.APPLY.get_center(),true)
+    await mouse(Menu.CANCEL.get_center(),false)
+    check(open() and not game.graphics.busy,"menu_mouse: a button that the mouse leaves before it is let go does nothing")
+    await click(Vector2(60,300))
+    check(not open() and game.graphics.choice==&"balanced","menu_mouse: a click beside the menu is «Отмена»")
+    await key(KEY_COMMA)
+    await click(shown.row(1).get_center())
+    await click(Menu.APPLY.get_center())
+    while game.graphics.busy:
+        await process_frame
+    await ticks(4)
+    check(not open() and game.graphics.choice==&"mobile" and wears(GraphicsProfile.resolve(&"mobile",phone,false)).is_empty(),"menu_mouse: «Применить» brings «Экономный»")
+
+func menu_busy() -> void:
+    await change(&"balanced")
+    var told: Array = []
+    var hear := func(choice: StringName, error: Error) -> void: told.append([choice,error])
+    game.graphics.settled.connect(hear)
+    await key(KEY_COMMA)
+    var shown: Control = game.graphics_menu
+    var idle: String = shown.words()
+    var hold := [true]
+    game.graphics.steps.insert(0,func(_to: Dictionary,_from: Dictionary) -> Error: # a switch that takes its time
+        while hold[0]:
+            await process_frame
+        return OK)
+    await click(shown.row(3).get_center())
+    await key(KEY_ENTER)
+    check(open() and game.graphics.busy and "Меняю" in shown.words() and shown.words()!=idle,"menu_busy: while a switch runs the menu says so: %s" % shown.words())
+    await key(KEY_UP)
+    await click(shown.row(0).get_center())
+    await key(KEY_ENTER)
+    await click(Menu.APPLY.get_center())
+    check(shown.picked==&"ultra" and game.graphics._next==&"","menu_busy: no other choice and no second «Применить» meanwhile")
+    await key(KEY_ESCAPE)
+    check(not open() and game.graphics.busy,"menu_busy: it can be closed, the switch goes on")
+    await key(KEY_COMMA)
+    check(shown.picked==&"ultra" and "Меняю" in shown.words(),"menu_busy: opened again it still says what is on its way")
+    hold[0] = false
+    while game.graphics.busy:
+        await process_frame
+    await ticks(4)
+    check(told==[[&"ultra",OK]] and not open() and game.graphics.profile.id==&"ultra","menu_busy: one request, one switch %s" % [told])
+    game.graphics.steps.remove_at(0)
+    # Somebody else changes the graphics while the player reads: the menu stays and shows what is in force.
+    await key(KEY_COMMA)
+    await change(&"balanced")
+    check(open() and shown.words()==idle,"menu_busy: a switch that the player has not asked for does not close it")
+    await key(KEY_ESCAPE)
+    game.graphics.settled.disconnect(hear)
+
+func menu_error() -> void:
+    await change(&"balanced")
+    await key(KEY_COMMA)
+    var shown: Control = game.graphics_menu
+    game.graphics.steps.append(func(to: Dictionary,_from: Dictionary) -> Error: return ERR_BUG if to.id==&"ultra" else OK)
+    await key(KEY_DOWN)
+    await key(KEY_ENTER)
+    while game.graphics.busy:
+        await process_frame
+    await ticks(4)
+    check(open() and "прежней" in shown.words() and game.graphics.choice==&"balanced","menu_error: a switch that fails: %s" % shown.words())
+    await key(KEY_DOWN)
+    await key(KEY_UP)
+    check("прежней" not in shown.words(),"menu_error: and the next choice makes it forgotten")
+    await key(KEY_DOWN)
+    await key(KEY_ENTER)
+    await key(KEY_ESCAPE)
+    game._notify("-")
+    while game.graphics.busy:
+        await process_frame
+    await ticks(4)
+    check(not open() and "прежней" in game.message.text,"menu_error: told in the game when the menu is closed: %s" % game.message.text)
+    game.graphics.steps.pop_back()
+    # The choice cannot be written: it holds for this run, one notice, and the menu is not over it.
+    var file: String = game.graphics.settings.path
+    game.graphics.settings.path = "user://no/such/folder/graphics.cfg"
+    game.graphics._told = false
+    await key(KEY_COMMA)
+    await key(KEY_UP)
+    await key(KEY_ENTER)
+    while game.graphics.busy:
+        await process_frame
+    await ticks(4)
+    check(not open() and game.graphics.choice==&"mobile" and "не сохранён" in game.message.text and game.message.visible,"menu_error: a failed save: «Экономный» holds, and the notice can be read: %s" % game.message.text)
+    game.graphics.settings.path = file
+    game.graphics._told = false # for failed_save
+
+func menu_says_what_auto_is() -> void:
+    var here := "Экономный" if phone else "Сбалансированный"
+    for choice: StringName in [&"ultra",&"auto"]:
+        await change(choice)
+        await key(KEY_COMMA)
+        var note: String = game.graphics_menu.note(0)
+        check((("сейчас: " if choice==&"auto" else "будет: ")+here) in note,"menu_says_what_auto_is: with %s: %s" % [choice,note])
+        await key(KEY_ESCAPE)
+
+## Every row on every device, in the font it is drawn with.
+func menu_words_fit() -> void:
+    var font := ThemeDB.fallback_font
+    var width := func(words: String, size: int) -> float: return font.get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+    for device: String in DEVICES:
+        var notes: Array[String] = Menu.notes(DEVICES[device][0],DEVICES[device][1])
+        check(notes.size()==4 and notes.all(func(note: String) -> bool: return width.call(note,Menu.NOTE_FONT)<=Menu.ROOM),"menu_words_fit: %s: %s" % [device,notes])
+        check(notes.all(func(note: String) -> bool: return not ["вод","оре","луч","пыл"].any(func(part: String) -> bool: return part in note.to_lower())),"menu_words_fit: %s: no word of water, halos, beams or dust" % device)
+        check(DEVICES[device][0]==("греет" in notes[2]) and ("медленнее" in notes[2]),"menu_words_fit: %s: «Сбалансированный» says what it costs" % device)
+        var b := GraphicsProfile.resolve(&"balanced",DEVICES[device][0],DEVICES[device][1])
+        var u := GraphicsProfile.resolve(&"ultra",DEVICES[device][0],DEVICES[device][1])
+        check(("трава" in notes[3])==(u.grass_ratio>b.grass_ratio) and ("ени" in notes[3])==(u.shadow_m>b.shadow_m),"menu_words_fit: %s: «Высокий» promises only what it brings" % device)
+    for choice in Settings.CHOICES:
+        check(width.call(Menu.NAMES[choice],Menu.NAME_FONT)+width.call(Menu.IN_FORCE,Menu.NOTE_FONT)+20.0<=Menu.ROOM,"menu_words_fit: %s and its mark" % Menu.NAMES[choice])
+        check(width.call(Menu.notes(true,false)[0]+Menu.NOW+Menu.NAMES[choice],Menu.NOTE_FONT)<=Menu.ROOM,"menu_words_fit: «Авто» as %s" % Menu.NAMES[choice])
+
 # ---------------------------------------------------------------------------- two labels that were too long
 
 ## The speed panel ends with the tach, 133 units right of where the words over it begin.
@@ -591,6 +866,7 @@ func in_the_game() -> void:
     await wrong_names_do_nothing()
     await a_request_that_is_not_kept()
     await error_gives_back()
+    await menu()
     await labels_fit()
     await failed_save()
     if phone:
@@ -610,6 +886,7 @@ func _run() -> void:
         order_of_the_decision()
         roundtrip_settings()
         package_has_the_files()
+        menu_words_fit()
     await in_the_game()
     print("GFX_PROFILES failures=",failures)
     quit(1 if failures else 0)
