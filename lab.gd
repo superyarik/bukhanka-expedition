@@ -1672,7 +1672,7 @@ func _process(dt: float) -> void:
     tach_fill.visible = not flight.active
     tach_text.visible = not flight.active
     if flight.active:
-        timer.text = "СТАБИЛИЗАЦИЯ" if flight.drop_flare else ("СВОБОДНОЕ ПАДЕНИЕ" if flight.engine_cut else ("ПОСАДКА" if flight.landing else _flight_name(true)))
+        timer.text = "СТАБИЛИЗАЦИЯ" if flight.drop_flare else ("ПАДЕНИЕ" if flight.engine_cut else ("ПОСАДКА" if flight.landing else _flight_name(true)))
     _write_info()
     if touch_ui:
         taxi_button.visible = touch_menu_open and free_mode and not flight.active and car.eight_by_eight_variant<0
@@ -2127,7 +2127,7 @@ func _make_ui() -> void:
     speed_display = _label("00",Vector2(10,4),33)
     instrument.add_child(speed_display)
     instrument.add_child(_label("КМ/Ч",Vector2(14,46),11))
-    timer = _label("",Vector2(75,9),16)
+    timer = _label("",Vector2(75,10),14) # the widest word is «СВОБОДНАЯ ЕЗДА»
     instrument.add_child(timer)
     info = _label("",Vector2(75,32),12)
     info.modulate = Color("#a6c3a6")
@@ -2254,7 +2254,7 @@ func _make_ui() -> void:
     flight_button_label = flight_button.get_child(1) as Label
     flight_up_button = _touch(canvas,"flight_up","ВЫШЕ",FLIGHT_UP_BUTTON.position,FLIGHT_UP_BUTTON.size)
     flight_down_button = _touch(canvas,"flight_down","НИЖЕ",FLIGHT_DOWN_BUTTON.position,FLIGHT_DOWN_BUTTON.size)
-    flight_cut_button = _touch(canvas,"flight_cut_engines","ВЫКЛ. ДВИГ.",FLIGHT_CUT_BUTTON.position,FLIGHT_CUT_BUTTON.size)
+    flight_cut_button = _touch(canvas,"flight_cut_engines","ВЫКЛ.\nДВИГ.",FLIGHT_CUT_BUTTON.position,FLIGHT_CUT_BUTTON.size)
     flight_cut_button.hide()
     flight_up_button.hide()
     flight_down_button.hide()

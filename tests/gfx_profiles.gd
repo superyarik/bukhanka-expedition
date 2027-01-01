@@ -500,6 +500,74 @@ func a_request_that_is_not_kept() -> void:
     await change(&"auto")
     check(game.graphics.profile.id==auto,"a_request_that_is_not_kept: «Авто» asked again is %s" % auto)
 
+# ---------------------------------------------------------------------------- two labels that were too long
+
+## The speed panel ends with the tach, 133 units right of where the words over it begin.
+const TIMER_ROOM := 133.0
+
+## Brings out every text of the speed panel and measures it, and the button of the engines too.
+func labels_fit() -> void:
+    var timer: Label = game.timer
+    var flight: Node = game.flight
+    var seen := {}
+    var take := func() -> void:
+        game._process(0.0)
+        seen[timer.text] = timer.get_theme_font("font").get_string_size(timer.text,HORIZONTAL_ALIGNMENT_LEFT,-1,timer.get_theme_font_size("font_size")).x
+    var variant: int = car.eight_by_eight_variant
+    for window: Vector2i in [Vector2i(960,540),Vector2i(1200,540),Vector2i(1024,768)]: # 16:9, 20:9, 4:3
+        root.size = window
+        await process_frame
+        for i: int in [-1,0,1]:
+            car.eight_by_eight_variant = i
+            take.call()
+            flight.active = true
+            take.call()
+            for state: String in ["landing","engine_cut","drop_flare"]:
+                flight.set(state,true)
+                take.call()
+                flight.set(state,false)
+            flight.active = false
+        car.eight_by_eight_variant = variant
+        var blend: float = game.drift.blend
+        game.drift.active = true
+        for b: float in [0.5,1.0]:
+            game.drift.blend = b
+            take.call()
+        game.drift.active = false
+        game.drift.blend = blend
+        game.free_mode = false
+        take.call()
+        var passed: float = game.run.elapsed
+        game.run.elapsed = 5999.99
+        take.call()
+        game.run.elapsed = passed
+        game.practice = true
+        take.call()
+        game.practice = false
+        game.free_mode = true
+        take.call()
+        var long := seen.keys().filter(func(words: String) -> bool: return seen[words]>TIMER_ROOM)
+        check(long.is_empty() and timer.position.x+TIMER_ROOM<=timer.get_parent().size.x-8.0,"labels_fit: %s: %d texts of the speed panel, widest %.0f of %.0f, too long %s" % [window,seen.size(),seen.values().max(),TIMER_ROOM,long])
+        var wide: Array[String] = []
+        for b: TouchScreenButton in game.find_children("*","TouchScreenButton",true,false):
+            var label := b.get_child(1) as Label
+            if label.get_minimum_size().x>b.shape.size.x-4.0 or label.get_minimum_size().y>b.shape.size.y:
+                wide.append("%s %s" % [label.text,label.get_minimum_size()])
+        check(wide.is_empty(),"labels_fit: %s: every button holds its word, among them «%s», too long %s" % [window,game.flight_cut_button.get_child(1).text.replace("\n"," "),wide])
+    root.size = Vector2i(960,540)
+    # A text that is added to lab.gd later has to be brought out above too.
+    var literal := RegEx.create_from_string("\"([А-ЯЁ][А-ЯЁ \\-]+)\"")
+    var unseen: Array[String] = []
+    for line in FileAccess.get_file_as_string("res://lab.gd").split("\n"):
+        if "timer.text" in line:
+            for found in literal.search_all(line):
+                if not seen.has(found.get_string(1)):
+                    unseen.append(found.get_string(1))
+    check(unseen.is_empty() and seen.size()>=10,"labels_fit: all the words of the speed panel were measured %s, missed %s" % [seen.keys(),unseen])
+    for words in game.find_children("*","Label",true,false):
+        if words.position.y>=500.0 and words.get_parent() is CanvasLayer:
+            check(words.position.x+words.get_minimum_size().x<=948.0,"labels_fit: the line of keys at %.0f ends inside the screen (%.0f)" % [words.position.y,words.position.x+words.get_minimum_size().x])
+
 func in_the_game() -> void:
     var words := {}
     for file: String in OTHERS:
@@ -523,6 +591,7 @@ func in_the_game() -> void:
     await wrong_names_do_nothing()
     await a_request_that_is_not_kept()
     await error_gives_back()
+    await labels_fit()
     await failed_save()
     if phone:
         await a_phone_loads_nothing_of_a_pc()
