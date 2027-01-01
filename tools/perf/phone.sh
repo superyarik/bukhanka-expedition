@@ -5,6 +5,7 @@
 # ../gfx-runs/ beside the repository. PHONE=<model> picks one phone; PERF_VIEWS=A,F the views;
 # PERF_LIMITS=60,30,60 makes a quick run measure every view at each of these frame limits;
 # PERF_SETTLE and PERF_SPAN are the seconds before and of a quick measurement (0 and 3).
+# PERF_PARTS=all,no_shadow,all is the list of `parts` (words of _leave_out in graphics_stand.gd, a+b for two at once).
 # PERF_PROFILE=balanced changes the graphics of the running game first. `ride` drives the bus route PERF_ROUTE (1)
 # for PERF_MINUTES (15), a row for every PERF_SPAN seconds (60), PERF_CAP sets a frame limit for it.
 # A phone that is off or locked ends the run with code 2: the script never unlocks it.
@@ -97,7 +98,7 @@ build() {
     local stand
     stand=$(cd "$copy/tools/perf" && cat graphics_route.gd graphics_stand.gd graphics_stand.tscn graphics_views.json | shasum -a 256 | cut -c1-8)
     echo "stand $stand"
-    printf '{"mode":"%s","sha":"%s","stand":"%s","views":"%s","limits":"%s","settle":"%s","span":"%s","profile":"%s","route":"%s","minutes":"%s","cap":"%s"}\n' "$MODE" "$sha" "$stand" "${PERF_VIEWS:-all}" "${PERF_LIMITS:-}" "${PERF_SETTLE:-}" "${PERF_SPAN:-}" "${PERF_PROFILE:-}" "${PERF_ROUTE:-1}" "${PERF_MINUTES:-}" "${PERF_CAP:-0}" > "$copy/tools/perf/graphics_options.json"
+    printf '{"mode":"%s","sha":"%s","stand":"%s","views":"%s","limits":"%s","settle":"%s","span":"%s","profile":"%s","route":"%s","minutes":"%s","cap":"%s","parts":"%s"}\n' "$MODE" "$sha" "$stand" "${PERF_VIEWS:-all}" "${PERF_LIMITS:-}" "${PERF_SETTLE:-}" "${PERF_SPAN:-}" "${PERF_PROFILE:-}" "${PERF_ROUTE:-1}" "${PERF_MINUTES:-}" "${PERF_CAP:-0}" "${PERF_PARTS:-}" > "$copy/tools/perf/graphics_options.json"
     python3 - "$copy" "$PKG" <<'PY' || return 1
 import pathlib, re, sys
 root, package = pathlib.Path(sys.argv[1]), sys.argv[2]

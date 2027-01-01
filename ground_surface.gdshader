@@ -6,6 +6,11 @@ render_mode diffuse_burley, specular_disabled;
 #include "res://ground_surface.gdshaderinc"
 
 uniform sampler2D maps : repeat_enable, filter_linear_mipmap;
+// The fog of the scene (ground_visuals.gd): rgb its linear colour and a its density; x the height under which it
+// lies as well and y how much thicker it gets there with each metre. What the engine reckons itself at each
+// pixel is the same, but dearer: see fragment().
+uniform highp vec4 fog_tone = vec4(0.0);
+uniform highp vec2 fog_low = vec2(0.0);
 
 // The mip of the patches that a vertex reads: a texel of 3 m (32 across the 97 m). The vertices are
 // 0.3 to 0.5 m apart on the road and the dirt strips, up to 20 m on the grass shoulders (median middle
@@ -23,6 +28,7 @@ varying vec4 tones;
 // a large triangle, the bend lets the tile repeat as a lattice. xy the patches, zw the unbent pattern.
 varying highp vec4 snow_places;
 varying float upward;
+varying highp float sunk; // how deep in the low fog, times its thickness: below zero there
 
 void vertex() {
     highp vec2 place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
@@ -32,6 +38,7 @@ void vertex() {
     tones = vec4(patch_tone(patches.r, UV2.y), fine_gains(UV2.y), soaked_tone(COLOR.rgb));
     upward = clamp((MODEL_NORMAL_MATRIX * NORMAL).y, 0.0, 1.0);
     VERTEX.y += SNOW_RISE * snow_cover * upward;
+    sunk = ((MODEL_MATRIX * vec4(VERTEX, 1.0)).y - fog_low.x) * fog_low.y;
 }
 
 void fragment() {
@@ -52,4 +59,6 @@ void fragment() {
         ALBEDO = mix(ALBEDO, snow.rgb, snow.a);
         ROUGHNESS = mix(ROUGHNESS, SNOW_ROUGH, snow.a);
     }
+    // The ground is a third of a phone's picture, and with the engine's own fog 3 ms of 36 dearer on a hot weak one.
+    FOG = vec4(fog_tone.rgb, 1.0 - exp(min(sunk, -length(VERTEX) * fog_tone.a)));
 }

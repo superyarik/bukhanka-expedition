@@ -298,7 +298,34 @@ func only_ground_uses_it() -> void:
         for i in node.mesh.get_surface_count():
             strangers += int(node.get_active_material(i)==ground)
     check(strangers==0,"only_ground_uses_it: nothing else wears the ground material (%d)" % strangers)
+    await the_fog_of_the_scene(game,ground)
     winter_roundtrip(game,meshes)
+
+## The ground of a phone lays the fog over itself: the engine's way of it is dear at so many pixels. It has to be the
+## same fog, whoever has changed it and whenever the material was made.
+func the_fog_of_the_scene(game: Node3D,ground: Material) -> void:
+    var code: String = load("res://ground_surface.gdshader").code
+    check(code.count("FOG = ")==1,"the_fog_of_the_scene: the phone ground writes its own")
+    if GraphicsProfile.disabled("ground") or not MobileQuality.wanted():
+        return
+    var env: Environment = game.day_night.env
+    var same := func(material: ShaderMaterial) -> bool:
+        var tone := env.fog_light_color.srgb_to_linear()
+        return (Vector4(tone.r,tone.g,tone.b,env.fog_density).is_equal_approx(material.get_shader_parameter("fog_tone"))
+            and Vector2(env.fog_height,env.fog_height_density).is_equal_approx(material.get_shader_parameter("fog_low")))
+    check(same.call(ground) and env.fog_enabled and env.fog_mode==Environment.FOG_MODE_EXPONENTIAL and env.fog_sun_scatter==0.0,"the_fog_of_the_scene: by day %s" % ground.get_shader_parameter("fog_tone"))
+    var day := env.fog_light_color
+    game.day_night.toggle()
+    for i in 200:
+        await physics_frame
+    check(env.fog_light_color!=day and same.call(ground),"the_fog_of_the_scene: at night %s" % ground.get_shader_parameter("fog_tone"))
+    game.atmosphere._write(0.3)
+    check(is_equal_approx(env.fog_height_density,0.3) and same.call(ground),"the_fog_of_the_scene: over the water of the mill %s" % ground.get_shader_parameter("fog_low"))
+    var later: ShaderMaterial = game.ground_visuals.material_for(GraphicsProfile.resolve(&"balanced",true,false))
+    check(later!=ground and same.call(later),"the_fog_of_the_scene: and in a material made later")
+    game.day_night.toggle()
+    for i in 200:
+        await physics_frame
 
 func snow_of(material: Material) -> float:
     var amount: Variant = material.get_shader_parameter("snow_cover")

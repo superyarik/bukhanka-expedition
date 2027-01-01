@@ -9,6 +9,7 @@ const NAMES := {&"auto":"Авто",&"mobile":"Экономный",&"balanced":"�
 const IN_FORCE := "включено"
 const NOW := "  ·  сейчас: "
 const LATER := "  ·  будет: "
+const LATER_SHADOWS := "Тени полностью сменятся после перезапуска игры"
 const PANEL := Rect2(211,82,539,398) # of the map
 const ROWS := Rect2(226,123,509,61)  # the first row
 const ROW_STEP := 67.0
@@ -16,6 +17,7 @@ const CANCEL := Rect2(226,418,250,48)
 const APPLY := Rect2(485,418,250,48)
 const NAME_FONT := 17
 const NOTE_FONT := 14
+const WORDS_FONT := 13
 const ROOM := 445.0 # for the words of a row
 const AMBER := Color("#e6bc7e")
 const TEXT := Color("#e8e2d0")
@@ -93,6 +95,8 @@ func words() -> String:
         return "Меняю графику…"
     if _failed:
         return "Не получилось. Графика осталась прежней"
+    if graphics.waits(picked):
+        return LATER_SHADOWS
     return "" if _touch else "↑ ↓ — выбор   ·   Enter — применить   ·   Esc — отмена"
 
 func row(index: int) -> Rect2:
@@ -115,7 +119,7 @@ func _draw() -> void:
         _say(note(i),box.position+Vector2(48,47),NOTE_FONT,DIM)
         if CHOICES[i] == graphics.choice:
             _say(IN_FORCE,box.position+Vector2(48+ROOM-_width(IN_FORCE,NOTE_FONT),26),NOTE_FONT,AMBER)
-    _say(words(),Vector2(ROWS.position.x+3,408),13,AMBER if graphics.busy or _failed else DIM)
+    _say(words(),Vector2(ROWS.position.x+3,408),WORDS_FONT,AMBER if graphics.busy or _failed else DIM)
     _button(CANCEL,&"cancel","Закрыть" if graphics.busy else "Отмена",LIT,TEXT)
     _button(APPLY,&"apply","Применить",PAPER if graphics.busy else AMBER,DIM if graphics.busy else INK)
 

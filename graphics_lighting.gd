@@ -2,6 +2,7 @@ extends RefCounted
 ## The one writer of SSAO, the engine's glow, the colour adjustments and how far the sun's shadow reaches.
 ## Fog, sky, ambient and sun light belong to day_night.gd; the 3D scale belongs to mobile_quality.gd.
 const GraphicsProfile = preload("res://graphics_profile.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
 
 ## Safe to call again, also with another profile.
 func apply(env: Environment, sun: DirectionalLight3D, profile: Dictionary) -> void:
@@ -17,7 +18,9 @@ func apply(env: Environment, sun: DirectionalLight3D, profile: Dictionary) -> vo
     env.adjustment_brightness = 1.0
     env.adjustment_contrast = 1.0
     env.adjustment_saturation = 1.0
-    sun.directional_shadow_max_distance = profile.shadow_m
+    # A phone that has started with «Экономный» keeps its one map until it starts again: see fit_device of mobile_quality.gd.
+    # With a longer reach that map would lose the small shadows on the van and let light into its cabin.
+    sun.directional_shadow_max_distance = MobileQuality.SUN_SHADOW_DISTANCE if sun.directional_shadow_mode==DirectionalLight3D.SHADOW_ORTHOGONAL else float(profile.shadow_m)
 
 ## The light of the scene for the water of the fords: on a phone it has no lights of its own. Called when
 ## day_night.gd has painted another light, not every frame.
