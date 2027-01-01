@@ -30,8 +30,8 @@ const GRASS_RATIO_BALANCED := 0.6
 const GRASS_TO_M := 25.0
 const GRASS_TO_BALANCED_M := 45.0
 const GRASS_TO_ULTRA_M := 60.0
-# Low haze (atmosphere_fx.gd): none, the engine's height fog, with soft layers over the water, with shafts of light.
-enum {HAZE_NONE,HAZE_FOG,HAZE_LAYERS,HAZE_SHAFTS}
+# Low haze (atmosphere_fx.gd): none, the engine's height fog, or that and soft layers over the water.
+enum {HAZE_NONE,HAZE_FOG,HAZE_LAYERS}
 
 ## `--gfx-profile=mobile` on a PC is not the preview of a phone: the phone's settings come with --mobile-quality.
 static func resolve(requested: StringName, handheld: bool, web: bool) -> Dictionary:
@@ -48,10 +48,9 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     # The halos stay off in a browser: nobody has measured them there, and speed must not suffer.
     # "ground_detail" is the full ground shader; nobody has measured it in a browser.
     # Its two 1024 maps are not in the Android and web packages (exclude_filter of Android, Web, Web Offline).
-    # A browser has the trees and the water of a phone, for the same reasons.
+    # A browser has the trees, the water and the haze of a phone, for the same reasons.
     return {"id":id,"ssao":false,"glow":not web,"van_shade":true,"ground_detail":not web,"water_detail":not web,
-        "haze":HAZE_FOG if web else HAZE_SHAFTS if id == &"ultra" else HAZE_LAYERS,
-        "shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}.merged(_forest(not web)).merged(_grass(id,web))
+        "haze":HAZE_FOG if web else HAZE_LAYERS,"shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}.merged(_forest(not web)).merged(_grass(id,web))
 
 ## "forest_detail" is the trees of cards near the camera. Their meshes and atlas are not in the Android and
 ## web packages either: without it only the two opaque levels are there, handed over at "lod_near_m".

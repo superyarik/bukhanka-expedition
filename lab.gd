@@ -448,6 +448,8 @@ func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
         course.dress_ground(ground_visuals.material_for(profile))
     if course.fords != null:
         course.fords.beams.assign([lamps.beams[0],lamps.fog_beams[0]])
+    if atmosphere != null:
+        atmosphere.apply_profile(profile,car,trailer_rig)
     if profile.glow and not GraphicsProfile.disabled("glow"):
         halos = LampHalos.new()
         halos.name = "LampHalos"
@@ -473,6 +475,8 @@ func _warm_shaders() -> void:
     if course.fords != null:
         warmup.add_tree(course.fords.mesh_of(&"stone")) # the other ford has the same shader
         warmup.add_tree(course.fords.get_node("WheelWaves"))
+    if atmosphere != null:
+        warmup.add(atmosphere.mist) # of a PC; null on a phone
     # The cabin lamp reaches the van and the ground around it, where all of these are drawn.
     warmup.beside = find_child("CabinBounce",true,false)
     for beam in lamps.beams:
@@ -881,7 +885,8 @@ func _physics_process(dt: float) -> void:
     day_night.advance(dt,winter.haze)
     if atmosphere != null:
         var eye := chase.global_position
-        atmosphere.update_weather(day_night.blend,winter.haze,eye,eye.y<TempleLayout.LEVEL+TempleLayout.TUNNEL_HEIGHT and TempleLayout.indoors(Vector2(eye.x,eye.z)))
+        var roofed := eye.y<TempleLayout.LEVEL+TempleLayout.CHAMBER_HEIGHT and TempleLayout.indoors(Vector2(eye.x,eye.z))
+        atmosphere.update_weather(day_night.blend,winter.haze,eye,roofed)
     if Input.is_action_just_pressed("switch_mode"):
         if free_mode:
             _new_run()

@@ -44,6 +44,10 @@ func _run() -> void:
         two_fields_only()
         await ticks(1)
         indoor_fade()
+        layers_of_a_pc()
+        far_origin_visible()
+        sheets_over_the_ground()
+        profile_switch()
         game.set_physics_process(true)
         await in_the_game()
     print("GFX_ATMOSPHERE failures=",failures)
@@ -53,7 +57,7 @@ func profiles() -> void:
     for asked: StringName in [&"mobile",&"balanced",&"ultra"]:
         for web: bool in [false,true]:
             var got: Variant = GraphicsProfile.resolve(asked,false,web).get("haze")
-            var expected: int = 1 if web or asked==&"mobile" else 2 if asked==&"balanced" else 3
+            var expected: int = 1 if web or asked==&"mobile" else 2
             check(got==expected,"profiles: %s%s asks for haze %s" % [asked," in a browser" if web else "",got])
 
 func switches() -> void:
@@ -147,6 +151,8 @@ func _stored() -> Dictionary:
 
 func two_fields_only() -> void:
     settled(0.0,0.0,Vector3(0,500,0))
+    game.day_night.painted_night = -1.0
+    game.day_night.advance(0.0,0.0) # the day paints anew what is its own
     var before := _stored()
     settled(0.5,0.0,above(&"stone"))
     var after := _stored()
@@ -176,6 +182,84 @@ func indoor_fade() -> void:
             took += 1
         check(is_equal_approx(env.fog_height_density,0.0 if inside else open) and took>60 and took<200 and most<open*0.05,
             "indoor_fade: on the way %s in %.2f s, %.4f of %.3f at most in one tick" % ["in" if inside else "out",took*TICK,most,open])
+
+func detailed() -> bool:
+    return game._graphics_profile().haze>=GraphicsProfile.HAZE_LAYERS
+
+func shown() -> Array:
+    return fx.layers.keys().filter(func(id: StringName) -> bool: return fx.layers[id].visible)
+
+func layers_of_a_pc() -> void:
+    if not detailed():
+        check(fx.layers.is_empty() and fx.get_child_count()==0 and fx.mist==null,"layers_of_a_pc: a phone has no layer and no material")
+        for id: StringName in fx.PLACES:
+            settled(0.5,0.0,above(id))
+        check(fx.get_child_count()==0 and not ResourceLoader.has_cached(fx.LAYER),"layers_of_a_pc: nor does one come later, its shader is not even loaded")
+        return
+    check(fx.layers.size()<=4 and fx.layers.size()==fx.PLACES.size(),"layers_of_a_pc: %d of them" % fx.layers.size())
+    check(game.warmup.has(fx.mist),"layers_of_a_pc: their shader is registered in the warm-up")
+    var code: String = fx.mist.shader.code
+    check(not "SCREEN_TEXTURE" in code and not "screen_texture" in code and not "depth_texture" in code and not "blend_add" in code,
+        "layers_of_a_pc: neither the screen nor its depth is read")
+    for night: float in [0.0,0.5,1.0]:
+        settled(night,0.0,above(&"pond"))
+        check(shown()==[&"pond"],"layers_of_a_pc: at the pond, night %.1f, shown: %s, thick %.3f" % [night,shown(),fx.mist.get_shader_parameter("thick")])
+    settled(0.5,1.0,above(&"pond"))
+    check(shown().is_empty() and not fx.is_processing(),"layers_of_a_pc: none in a blizzard, and no work for one")
+    settled(0.5,0.0,above(&"pond"),true)
+    check(shown().is_empty(),"layers_of_a_pc: none seen from under a roof")
+    settled(0.5,0.0,above(&"pond"))
+    fx._process(0.0)
+    check(fx.mist.get_shader_parameter("van").is_equal_approx(game.car.global_position)
+        and fx.mist.get_shader_parameter("tow").is_equal_approx(game.car.global_position),"layers_of_a_pc: they part round the van")
+
+## A layer shows at a place far from the middle of the map, all round it, and nowhere else.
+func far_origin_visible() -> void:
+    for id: StringName in fx.layers:
+        var place: Dictionary = fx.PLACES[id]
+        for way in 4:
+            var at: Vector3 = place.at+Vector3(0,4,0)+Vector3.FORWARD.rotated(Vector3.UP,way*PI/2.0)*place.reach*0.6
+            settled(0.5,0.0,at)
+            if shown()!=[id]:
+                check(false,"far_origin_visible: %s from %s" % [id,at])
+        var layer: MeshInstance3D = fx.layers[id]
+        var box := layer.global_transform*layer.mesh.get_aabb()
+        check(box.grow(0.01).encloses(AABB(place.at+Vector3(-place.half.x,0.3,-place.half.y),Vector3(place.half.x*2.0,1.0,place.half.y*2.0))),
+            "far_origin_visible: %s is drawn where it lies: %s" % [id,box])
+        settled(0.5,0.0,place.at+Vector3(0,4,place.reach+1.0))
+        check(shown().is_empty(),"far_origin_visible: %s is hidden beyond its range" % id)
+
+func sheets_over_the_ground() -> void:
+    for id: StringName in fx.layers:
+        var layer: MeshInstance3D = fx.layers[id]
+        var arrays := layer.mesh.surface_get_arrays(0)
+        var wrong := 0
+        var cut := 0
+        for i in arrays[Mesh.ARRAY_VERTEX].size():
+            var p: Vector3 = layer.global_transform*arrays[Mesh.ARRAY_VERTEX][i]
+            var uv: Vector2 = arrays[Mesh.ARRAY_TEX_UV][i]
+            var ground := maxf(Terrain.sample(p.x,p.z),fx.PLACES[id].at.y)
+            wrong += int(absf(p.y-ground-uv.y)>0.01)
+            var rim := maxf(absf(p.x-layer.position.x)/fx.PLACES[id].half.x,absf(p.z-layer.position.z)/fx.PLACES[id].half.y)
+            cut += int(rim>0.999 and uv.x>0.0)
+        check(wrong==0 and cut==0,"sheets_over_the_ground: %s, %d points, %d triangles, %d at a wrong height, %d not faded at the rim" % [id,
+            arrays[Mesh.ARRAY_VERTEX].size(),arrays[Mesh.ARRAY_INDEX].size()/3,wrong,cut])
+
+## Another profile in the running game, and back.
+func profile_switch() -> void:
+    settled(0.5,0.0,above(&"pond"))
+    var nodes := get_node_count()
+    var children: int = fx.get_child_count()
+    var own: Dictionary = game._graphics_profile()
+    for asked: StringName in [&"mobile",&"ultra",&"balanced",&"mobile"]:
+        var profile := GraphicsProfile.resolve(asked,false,false)
+        fx.apply_profile(profile,game.car,game.trailer_rig)
+        settled(0.5,0.0,above(&"pond"))
+        check((fx.get_child_count()>0)==(profile.haze>=GraphicsProfile.HAZE_LAYERS) and (shown()==[&"pond"])==(profile.haze>=GraphicsProfile.HAZE_LAYERS),
+            "profile_switch: %s has %d layers" % [asked,fx.layers.size()])
+    fx.apply_profile(own,game.car,game.trailer_rig)
+    settled(0.5,0.0,above(&"pond"))
+    check(get_node_count()==nodes and fx.get_child_count()==children,"profile_switch: nothing is left behind")
 
 ## Through lab.gd, with the real camera: into the temple, on its roof and out on the far side; then to the ford.
 func in_the_game() -> void:
