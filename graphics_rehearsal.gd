@@ -12,6 +12,7 @@ const ENOUGH := 20000   # microseconds of a frame, and then the picture that has
 const ENOUGH_CALM := 4000
 const REST := 6         # times as long as a costly picture took, before the next one
 const LONGEST_REST := 0.3
+static var longest_calm := 30.0 # seconds: a slow PC would go on for more than a minute, and graphics_guard.gd waits for the end
 static var latest := 0 # when the last picture was made, in microseconds: graphics_guard.gd measures no computer beside it
 static var draws := DisplayServer.get_name()!="headless" # nothing is drawn there; a test asks for it
 
@@ -53,7 +54,8 @@ static func run(camera: Camera3D, settings: Array, scale: float, msaa: Viewport.
         for i in range(0,things.size(),HANDFUL):
             pictures.append([things.slice(i,i+HANDFUL),settings])
     var enough := ENOUGH_CALM if sun!=null else ENOUGH
-    while not pictures.is_empty() and is_instance_valid(camera) and not (sun!=null and view.has_meta(&"wanted")):
+    var until := Time.get_ticks_msec()+int(longest_calm*1000.0)
+    while not pictures.is_empty() and is_instance_valid(camera) and not (sun!=null and (view.has_meta(&"wanted") or Time.get_ticks_msec()>until)):
         var start := Time.get_ticks_usec()
         eye.global_transform = camera.global_transform
         eye.force_update_transform() # or the pictures of the first frame would be taken from the middle of the world
