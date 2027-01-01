@@ -350,6 +350,7 @@ func _ready() -> void:
     day_night.setup(world_env.environment,sun)
     if course.fords != null: # the first step of the day paints, so the water has its light from the start
         day_night.repainted.connect(GraphicsLighting.light_fords.bind(course.fords,world_env.environment,sun))
+    day_night.repainted.connect(func() -> void: wet_fx.set_daylight(GraphicsLighting.daylight(world_env.environment,sun)))
     lamps = VehicleLamps.new()
     lamps.name = "VehicleLamps"
     car.add_child(lamps)

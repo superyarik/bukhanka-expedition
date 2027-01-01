@@ -477,6 +477,7 @@ func in_the_game() -> void:
     for i in 20:
         await physics_frame
     course = game.course
+    the_foam_follows_the_day(game)
     if GraphicsProfile.disabled("water"):
         await the_old_look_is_back_in(game)
         return
@@ -516,6 +517,16 @@ func in_the_game() -> void:
     game.winter.advance(25.0,false)
     await the_wake_holds_over_stones(game)
     await the_wheels_make_waves(game,simple)
+
+## The foam rings of the spray take no light, so the day is handed to them, with --gfx-disable=water too.
+func the_foam_follows_the_day(game: Node3D) -> void:
+    var foam: ShaderMaterial = game.wet_fx.get_node("FoamRipples").multimesh.mesh.material
+    for night: bool in [false,true,false]:
+        if night!=game.day_night.enabled: game.day_night.toggle()
+        game.day_night.advance(2.0,0.0)
+        var day: Variant = foam.get_shader_parameter(&"day")
+        if night: check(day is Vector3 and day.y<0.3 and day.y>0.1 and day.z>day.x,"at night the foam of the spray is a dim grey: %s" % day)
+        else: check(day==Vector3.ONE,"by day the foam of the spray is as it is painted: %s" % day)
 
 ## The van itself, with four and with eight wheels.
 func the_wheels_make_waves(game: Node3D,simple: bool) -> void:
@@ -728,7 +739,7 @@ func the_old_look_is_back_in(game: Node3D) -> void:
     game.day_night.toggle()
     game.day_night.advance(2.0,0.0)
     await process_frame
-    check(game.day_night.repainted.get_connections().is_empty(),"--gfx-disable=water: nobody asks for the light")
+    check(game.day_night.repainted.get_connections().size()==1,"--gfx-disable=water: only the foam of the spray asks for the light")
     check(game.wet_fx.waves==null and game.find_children("WheelWaves","",true,false).is_empty(),"disable_gives_back_the_old_spray: no node for waves")
     game._teleport(Vector3(468,ground(468,62)+0.64,62),PI)
     for i in 75: await physics_frame

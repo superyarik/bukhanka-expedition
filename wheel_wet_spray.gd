@@ -59,6 +59,7 @@ func _ready() -> void:
     shader.code = """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
+uniform vec3 day = vec3(1.0);
 varying vec4 tint;
 void vertex() { tint = COLOR; }
 void fragment() {
@@ -69,7 +70,7 @@ void fragment() {
     float ring = 1.0-smoothstep(.035,.13,abs(d-(.75+wobble)));
     float broken = .45+.55*smoothstep(-.4,.65,sin(a*5.0+.7));
     float bubbles = (1.0-smoothstep(.03,.13,abs(d-.43)))*.21;
-    ALBEDO = tint.rgb;
+    ALBEDO = tint.rgb*day;
     ALPHA = tint.a*(ring*broken+bubbles);
 }
 """
@@ -80,6 +81,12 @@ void fragment() {
     _make_batch(_foam,"FoamRipples",FOAM_CAP,quad)
     _foam.instance.sorting_offset = 0.15
     _water.instance.sorting_offset = 0.22
+
+## The foam takes no light. By day it is as it is painted, at night as grey as the foam on the water of a
+## phone (ford_water_simple.gdshader). The drops and the clods have the lights of the scene.
+func set_daylight(level: Vector3) -> void:
+    var foam: ShaderMaterial = _foam.instance.multimesh.mesh.surface_get_material(0)
+    foam.set_shader_parameter(&"day",level.min(Vector3.ONE)*minf(level.y+0.4,1.0))
 
 func _drop_mesh(is_mud: bool) -> SphereMesh:
     var mesh := SphereMesh.new()
