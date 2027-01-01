@@ -122,10 +122,10 @@ func _run() -> void:
             gate_ranged += int(g.visibility_range_end>0.0)
     check(game.gate_marks.size()>0 and gate_ranged==0,"time-trial gates stay visible from afar")
     var effect_ranged := 0
-    for effect: Node in [game.grass_tracks,game.winter,game.mud_fx,game.wet_fx,game.drift_smoke,game.flight,game.grime]:
+    for effect: Node in [game.grass_tracks,game.winter,game.mud_fx,game.wet_fx,game.drift_smoke,game.vehicle_fx,game.flight,game.grime]:
         for g: GeometryInstance3D in effect.find_children("*","GeometryInstance3D",true,false):
             effect_ranged += int(g.visibility_range_end>0.0)
-    check(effect_ranged==0,"tyre tracks, snow ruts, spray and smoke are never range-limited")
+    check(effect_ranged==0,"tyre tracks, snow ruts, spray, dust and smoke are never range-limited")
     var huge_ranged := 0
     var small_casting := 0
     for g: GeometryInstance3D in game.find_children("*","GeometryInstance3D",true,false):

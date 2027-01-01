@@ -9,6 +9,7 @@ const WetSpray = preload("res://wheel_wet_spray.gd")
 const CyberFlight = preload("res://cyber_flight.gd")
 const TiltControl = preload("res://tilt_control.gd")
 const DriftSmoke = preload("res://drift_smoke.gd")
+const VehicleFx = preload("res://vehicle_fx.gd")
 const DriftKit = preload("res://drift_kit.gd")
 const GarageFleet = preload("res://garage_fleet.gd")
 const MountainFleet = preload("res://mountain_fleet.gd")
@@ -112,6 +113,7 @@ var zoom_factor := 1.0
 var zoom_visual := 1.0
 var mud_fx: MudSpray
 var wet_fx: WetSpray
+var vehicle_fx: VehicleFx # the dust of the wheels and the exhaust
 var flight: CyberFlight
 ## TEST-ONLY hook: the hill-climb bench clears it to get a traction-control-off run for comparison.
 ## It can only veto; the 8x8, flight and drift-zone rules below still apply when it is true.
@@ -322,6 +324,11 @@ func _ready() -> void:
     wet_fx.name = "WheelWetSpray"
     wet_fx.waves = course.fords
     add_child(wet_fx)
+    vehicle_fx = VehicleFx.new()
+    vehicle_fx.name = "VehicleFx"
+    vehicle_fx.course = course
+    vehicle_fx.set_profile(course.profile)
+    add_child(vehicle_fx)
     var points := PackedVector3Array()
     for section: Dictionary in STAGES:
         points.append(course.point_at(section["check_z"]))
@@ -354,7 +361,10 @@ func _ready() -> void:
     day_night.setup(world_env.environment,sun)
     if course.fords != null: # the first step of the day paints, so the water has its light from the start
         day_night.repainted.connect(GraphicsLighting.light_fords.bind(course.fords,world_env.environment,sun))
-    day_night.repainted.connect(func() -> void: wet_fx.set_daylight(GraphicsLighting.daylight(world_env.environment,sun)))
+    day_night.repainted.connect(func() -> void:
+        var level := GraphicsLighting.daylight(world_env.environment,sun)
+        wet_fx.set_daylight(level)
+        vehicle_fx.set_daylight(level))
     if AtmosphereFx.wanted(_graphics_profile()):
         atmosphere = AtmosphereFx.new()
         atmosphere.name = "Atmosphere"
@@ -464,7 +474,7 @@ func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
 
 func _warm_shaders() -> void:
     # What shows up later: the snow, the spray of the ford and the tyre smoke.
-    for effect: Node in [winter.snow,wet_fx.get_node("WaterDrops"),wet_fx.get_node("FoamRipples"),drift_smoke]:
+    for effect: Node in [winter.snow,wet_fx.get_node("WaterDrops"),wet_fx.get_node("FoamRipples"),drift_smoke,vehicle_fx]:
         warmup.add_tree(effect)
     # Not on any node yet: the tyre tracks, the mud on the van and, without the new ground, the
     # material that the winter lays over it. The new ground shows its snow with its own shader.
@@ -799,6 +809,8 @@ func _teleport(pos: Vector3, yaw: float, snap_camera := true) -> void:
         mud_fx.clear()
     if is_instance_valid(wet_fx):
         wet_fx.clear()
+    if is_instance_valid(vehicle_fx):
+        vehicle_fx.reset_emitters()
     if is_instance_valid(grass_tracks):
         grass_tracks.cut_paths()
     if is_instance_valid(winter):
@@ -1181,6 +1193,7 @@ func _configure_flight(variant: int) -> void:
     var p := EightArt.flight_profile(variant)
     var skin: Node3D = body_art if variant<0 else big_body_art[variant]
     flight.configure(skin,p.pods,p.sweep,p.face,p.rim,p.footprint,p.spills)
+    vehicle_fx.bind_vehicle(skin,EightArt.exhaust_mount(variant))
     if is_instance_valid(grime):
         grime.follow(skin)
 
@@ -1600,6 +1613,7 @@ func _process(dt: float) -> void:
             grass_tracks.sample_wheels(dt)
         else:
             grass_tracks.cut_paths()
+    vehicle_fx.advance(dt,car,winter.haze,flight.active)
     # The lines below are assigned more than once a frame on purpose: see docs/graphics/baseline.md, «F на M12».
     camera_help.text = ("Свайп — обзор   ·   щипок — зум" if touch_ui else
         ("H — посадка  ·  Y — выкл. двигатели  ·  Space / Shift — высота" if flight.active else
@@ -1919,6 +1933,11 @@ func _update_mud(dt: float) -> void:
             mud_fx.reset_wheel(i)
             continue
         wet_fx.reset_wheel(i)
+        # One effect for one contact: dry ground gives dust and no clods.
+        var power := car.throttle_input if car.current_gear != 0 and car.drive_wheels.has(wheel) else 0.0
+        if on_ground and vehicle_fx.push_contact(i,wheel,surface,power,winter.cover):
+            mud_fx.reset_wheel(i)
+            continue
         var score := _mud_strength(surface,rolling,wheel.local_velocity.z,car.throttle_input,on_ground and car.current_gear != 0 and car.drive_wheels.has(wheel))
         if score < 0.018:
             mud_fx.reset_wheel(i)

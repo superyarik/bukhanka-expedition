@@ -67,7 +67,7 @@ static func apply(game: Node3D) -> int:
 static func kept_nodes(game: Node3D) -> Array[Node]:
     var keep: Array[Node] = [game.car]
     keep.append_array(game.gate_marks)
-    for effect: Node in [game.grass_tracks,game.winter,game.mud_fx,game.wet_fx,game.course.fords,game.drift_smoke,game.flight,game.grime,game.course.get_node_or_null("Forest"),game.course.get_node_or_null("Undergrowth")]:
+    for effect: Node in [game.grass_tracks,game.winter,game.mud_fx,game.wet_fx,game.course.fords,game.drift_smoke,game.vehicle_fx,game.flight,game.grime,game.course.get_node_or_null("Forest"),game.course.get_node_or_null("Undergrowth")]:
         if is_instance_valid(effect):
             keep.append(effect)
     return keep
