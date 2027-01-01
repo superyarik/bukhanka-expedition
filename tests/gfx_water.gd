@@ -574,7 +574,9 @@ func the_wheels_make_waves(game: Node3D,simple: bool) -> void:
             await process_frame
             var car: Node3D = game.car
             var stray := rings(fords).filter(func(ring: Array) -> bool: return ring[1]<0.02 and ring[0].distance_to(car.global_position)>3.5)
-            check(before>=wheels and stray.is_empty() and (way[0]=="another van" or rings(fords).is_empty()),"teleport_resets: %s with %d wheels: %d rings before, %d after, none on the way" % [way[0],wheels,before,rings(fords).size()])
+            # Another van stands in the same water: its own wheels may have entered already.
+            var own: int = car.wheel_array.size() if way[0]=="another van" else 0
+            check(before>=wheels and stray.is_empty() and rings(fords).size()<=own and fords._tracks.size()<=own,"teleport_resets: %s with %d wheels: %d rings before, %d after, none on the way, %d wheels in the water" % [way[0],wheels,before,rings(fords).size(),fords._tracks.size()])
         game._open_world()
     game._set_eight_variant(-1)
     # Wet, but no water.

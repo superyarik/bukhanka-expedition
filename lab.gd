@@ -1173,6 +1173,8 @@ func _set_eight_variant(variant: int) -> void:
     else:
         big_grime[previous]=grime.level
     car.set_eight_by_eight(variant)
+    if course.fords != null:
+        course.fords.clear_waves() # the other van has other wheels
     if is_instance_valid(body_art):
         body_art.visible = variant<0
     stock_body_collision.set_deferred("disabled",variant>=0)
