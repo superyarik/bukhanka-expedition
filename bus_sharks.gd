@@ -136,9 +136,7 @@ static func _make_shared() -> void:
         return
     _coat_material = StandardMaterial3D.new()
     _coat_material.vertex_color_use_as_albedo = true
-    _coat_material.vertex_color_is_srgb = true
     _coat_material.roughness = 0.94
-    _coat_material.cull_mode = BaseMaterial3D.CULL_DISABLED
     _ribbon_mesh = TorusMesh.new()
     _ribbon_mesh.inner_radius = 0.14
     _ribbon_mesh.outer_radius = 0.176

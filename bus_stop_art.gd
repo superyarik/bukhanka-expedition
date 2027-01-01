@@ -105,7 +105,6 @@ static func _furniture() -> StandardMaterial3D:
         var material := StandardMaterial3D.new()
         material.roughness = 0.86
         material.vertex_color_use_as_albedo = true
-        material.vertex_color_is_srgb = true
         _materials["furniture"] = material
     return _materials["furniture"]
 

@@ -422,6 +422,8 @@ func _ready() -> void:
     mountain_fleet.name = "MountainFleet"
     add_child(mountain_fleet)
     mountain_fleet.setup()
+    for parked: Node in [garage,mountain_fleet]:
+        _share_glass(parked)
     _make_eight_hull()
     if is_instance_valid(body_art):
         axles = AxleArt.new()
@@ -482,8 +484,8 @@ func _guard_graphics() -> void:
     add_child(guard)
 
 func _warm_shaders() -> void:
-    # What shows up later: the snow, the spray of the ford and the tyre smoke.
-    for effect: Node in [winter.snow,wet_fx.get_node("WaterDrops"),wet_fx.get_node("FoamRipples"),drift_smoke,vehicle_fx]:
+    # What shows up later at the van: the snow, the spray of the ford, the clods, the dust, the smoke and the hover kit.
+    for effect: Node in [winter.snow,wet_fx,mud_fx,drift_smoke,vehicle_fx,flight.fx,flight.smoke]:
         warmup.add_tree(effect)
     # Not on any node yet: the tyre tracks, the mud on the van and, without the new ground, the
     # material that the winter lays over it. The new ground shows its snow with its own shader.
@@ -500,12 +502,12 @@ func _warm_shaders() -> void:
     if course.fords != null:
         warmup.add_tree(course.fords.mesh_of(&"stone")) # the other ford has the same shader
         warmup.add_tree(course.fords.get_node("WheelWaves"))
-    # The cabin lamp reaches the van and the ground around it, where all of these are drawn.
+    # The cabin lamp reaches the van and what comes near it, and nothing else.
     warmup.beside = find_child("CabinBounce",true,false)
     for beam in lamps.beams:
         warmup.add_lamp(beam)
-    # A PC would pay for it at every start (macOS keeps no compiled shaders) and does not freeze long.
-    if MobileQuality.wanted():
+    if ShaderWarmup.wanted():
+        warmup.add_kinds(self) # all the rest of the world
         # From the chase position, not from where the camera still is before the first frame.
         var at := chase.global_transform
         _camera(1.0)
@@ -641,6 +643,15 @@ func _apply_cabin_glass(graphic: Node3D) -> void:
             glass.cull_mode = BaseMaterial3D.CULL_DISABLED
             glass.render_priority = 2
             mesh_node.set_surface_override_material(i,glass)
+
+## The glass of the parked vans with the flags of the driven one, or it would be a shader of its own. It looks the
+## same: nothing of it is solid enough for the depth prepass it was imported with.
+func _share_glass(vans: Node) -> void:
+    for part: MeshInstance3D in vans.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count() if part.mesh!=null else 0:
+            var glass := part.get_active_material(i) as StandardMaterial3D
+            if glass!=null and glass.resource_name.begins_with("Clear glazing"):
+                glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 func _take_cabin_paint(graphic: Node3D) -> void:
     for part: MeshInstance3D in graphic.find_children("*","MeshInstance3D",true,false):

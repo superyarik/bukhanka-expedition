@@ -268,5 +268,10 @@ static func _car_transporter(parent: Node3D) -> void:
 	var payload := _node(parent,"SportsCar")
 	var exterior := SPORTS_CAR_SCENE.instantiate() as Node3D
 	payload.add_child(exterior)
+	for part: MeshInstance3D in exterior.find_children("*","MeshInstance3D",true,false):
+		for i in part.mesh.get_surface_count():
+			var coat := part.mesh.surface_get_material(i) as BaseMaterial3D
+			if coat!=null and coat.emission_enabled:
+				coat.cull_mode = BaseMaterial3D.CULL_BACK # its lamps are closed boxes: the shader of all that glows
 	exterior.position = Vector3(0,.069,-.320)
 	exterior.scale = Vector3.ONE*.96

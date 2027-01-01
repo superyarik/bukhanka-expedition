@@ -5,6 +5,7 @@ const ShaderWarmup = preload("res://shader_warmup.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const VanVariants = preload("res://van_variants.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
+const MOST_SHADERS := 21 # of a phone; before a new one look for a material with the same flags
 var failures := 0
 
 func _initialize() -> void:
@@ -28,6 +29,22 @@ func _paint_shaders(body: Node3D) -> Dictionary:
                 shaders[ShaderWarmup._shader_of(part.get_active_material(i))] = true
     return shaders
 
+## What `root` and the nodes under it draw and the warm-up does not know, in the way it is drawn: one by one or many at once.
+func _missing(warmup: Node, root_node: Node) -> Array:
+    var all := ShaderWarmup.new()
+    all.add_tree(root_node)
+    var list := all._samples.filter(func(sample: Dictionary) -> bool: return not warmup.has(sample.wears,sample.instanced))
+    all.free()
+    return list.map(func(sample: Dictionary) -> String: return "%s %s" % ["many" if sample.instanced else "one",
+        _flags(sample.wears) if sample.wears is BaseMaterial3D else str(ShaderWarmup._shader_of(sample.wears)) if sample.wears is Label3D else sample.wears.shader.resource_path])
+
+## The flags that a new material does not have.
+func _flags(material: Material) -> String:
+    var plain := StandardMaterial3D.new()
+    return ", ".join(material.get_property_list().filter(func(property: Dictionary) -> bool:
+        return property.type in [TYPE_BOOL,TYPE_INT] and plain.get(property.name)!=material.get(property.name)).map(
+        func(property: Dictionary) -> String: return "%s=%s" % [property.name,material.get(property.name)]))
+
 func _run() -> void:
     var game: Node3D = load("res://lab.tscn").instantiate()
     root.add_child(game)
@@ -35,7 +52,8 @@ func _run() -> void:
     await ticks(20)
     var warmup: Node = game.warmup
     check(warmup.count>=4,"the game warms its materials at the start: %d samples" % warmup.count)
-    check(warmup.done==MobileQuality.wanted(),"only a phone profile draws the warm-up: a PC start is not delayed")
+    check(warmup.done==MobileQuality.wanted(),"a phone profile draws the warm-up, a PC does not: its start is not delayed")
+    check(ShaderWarmup.wanted(true) and ShaderWarmup.wanted(false)==MobileQuality.wanted(),"a browser draws it too, with any profile")
     check(not paused and warmup.get_child_count()==0,"the warm-up is over: the tree runs, no samples or cover left")
     check(warmup._samples.is_empty(),"the warm-up holds no material and no mesh, whether it has run or never will")
     check(warmup.has(game.winter.snow.mesh.material),"snow flakes are registered")
@@ -47,6 +65,14 @@ func _run() -> void:
         check(warmup.has(spray.surface_get_material(0)),"ford spray is registered: "+part)
     check(warmup.has(game.drift_smoke.puffs[0].mesh.surface_get_material(0)),"tyre smoke is registered")
     check(warmup.has(game.grime.coat),"the mud on the van is registered")
+    # At the van: the hover kit with its smoke, the clods of both kinds, the dust and the smoke.
+    for what: Node in [game.flight.fx,game.flight.smoke,game.mud_fx,game.wet_fx,game.vehicle_fx]:
+        var missing := _missing(warmup,what)
+        check(missing.is_empty(),"what shows up at the van is registered: %s %s" % [what.name,missing])
+    if ShaderWarmup.wanted():
+        var missing := _missing(warmup,game)
+        check(missing.is_empty(),"each kind of material in the world is registered: %s" % [missing])
+        check(warmup._shaders.size()<=MOST_SHADERS,"the world keeps to few shaders, a new lit one costs a weak phone 2 s: %d" % warmup._shaders.size())
     # The van is not registered: the warm-up draws the start view, so its paint is compiled there.
     # Every other van and paint must then ask for the same shaders, on a phone without the baked shade.
     var start := _paint_shaders(game.body_art)
@@ -125,11 +151,35 @@ func _run() -> void:
         check(drawn.running and paused,"the tree is paused while the warm-up draws (before: %s)" % was_paused)
         var samples: Array = game.chase.get_children().filter(func(node: Node) -> bool:
             return node is GeometryInstance3D and node.material_override==material)
-        check(samples.size()==1 and samples[0].global_position.distance_to(lamp.global_position)<0.5,
-            "the sample itself is drawn at the node it was given, not in front of the camera")
+        check(samples.size()==2 and samples[0].global_position.distance_to(lamp.global_position)<0.5 and samples[1].global_position.distance_to(lamp.global_position)>lamp.omni_range+0.5,
+            "the sample is drawn under the cabin lamp and out of its reach")
         if drawn.running:
             await drawn.finished
         check(paused==was_paused,"after the warm-up the pause is as it was: %s" % was_paused)
         paused = false
         drawn.queue_free() # still emitting finished here
+    # A lamp with a shadow lights in a pass of its own: what only one of two such lamps reaches has another shader.
+    for shadow: bool in [true,false]:
+        var lit := ShaderWarmup.new()
+        game.add_child(lit)
+        lit.draws = true
+        lit.frame_drawn = process_frame
+        lit.beside = lamp
+        lit.add(material,BoxMesh.new())
+        for i in 2:
+            var beam: SpotLight3D = game.lamps.beams[i].duplicate()
+            beam.shadow_enabled = shadow and i==0
+            lit.add_lamp(beam)
+        var seen := {} # lamps that burn -> samples drawn with them
+        lit.run(game.chase)
+        while lit.running:
+            var burning: Array = game.chase.get_children().filter(func(node: Node) -> bool: return node is SpotLight3D and node.visible)
+            seen[burning.map(func(beam: SpotLight3D) -> bool: return beam.shadow_enabled)] = game.chase.get_children().filter(
+                func(node: Node) -> bool: return node is GeometryInstance3D and node.material_override==material and node.visible).size()
+            await process_frame
+        check(seen==({[]:2,[true,false]:2,[true]:1,[false]:1} if shadow else {[]:2,[false,false]:2}),"the lamps burn together, and one with and one without a shadow alone for what is far from the van: %s" % seen)
+        lit.queue_free()
+        for beam: Node in lit._lamps:
+            beam.queue_free()
+    await process_frame
     quit(int(failures!=0))

@@ -60,6 +60,7 @@ func _material_lenses(m: MeshInstance3D) -> void:
             continue
         var id := material.resource_name.trim_prefix("vanlamp_").get_slice("__",0)
         var clone := material.duplicate() as StandardMaterial3D
+        clone.cull_mode = BaseMaterial3D.CULL_BACK # nobody sees a lens from behind: one shader for all that glows
         clone.emission_enabled = true
         clone.emission = Color("#fff9e8") if id=="head" or id=="reverse" else (Color("#ff2919") if id=="tail" or id=="stop" else Color("#ff991c"))
         clone.emission_energy_multiplier = 0.0
@@ -102,8 +103,7 @@ func mount_fog(front: Array[Vector3], rear: Vector3, art: Node3D = null, is_roun
             var flat_fog_glass := EightArt.flat_glass(Vector2(0.165,0.08))
             var lens := _lens_mesh("FogLensFront",round_fog_glass,Color("#ffd873"),"fog_front")
             var glass := lens.mesh.surface_get_material(0) as StandardMaterial3D
-            glass.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-            glass.emission_texture = EightArt.fluting()
+            EightArt.flute_glow(glass)
             flat_fog_glass.surface_set_material(0,glass)
             lens.add_child(EightArt.fog_front_case(true))
             lens.add_child(EightArt.fog_front_case(false))

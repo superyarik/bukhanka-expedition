@@ -140,6 +140,7 @@ func _nozzle(at: Vector3, vector: Vector3) -> void:
     droplet.rings=2
     var mat := StandardMaterial3D.new()
     mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+    mat.vertex_color_use_as_albedo=true # it has none: one shader with the bright pieces of prop_batch.gd
     mat.albedo_color=Color("#b9e8ed")
     droplet.material=mat
     spray.mesh=droplet

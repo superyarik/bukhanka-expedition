@@ -202,7 +202,6 @@ func _ramp(x: float,z0: float,width: float,profile: Array[Vector2],tilt: float,c
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     var mat := StandardMaterial3D.new()
     mat.vertex_color_use_as_albedo=true
-    mat.cull_mode=BaseMaterial3D.CULL_DISABLED
     mat.roughness=0.95
     mesh.surface_set_material(0,mat)
     var n := MeshInstance3D.new()
