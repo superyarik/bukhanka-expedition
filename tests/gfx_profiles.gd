@@ -862,6 +862,7 @@ func menu() -> void:
     await menu_busy()
     await menu_error()
     await menu_says_what_auto_is()
+    await menu_says_what_waits()
     ear.queue_free()
 
 func menu_opens() -> void:
@@ -1077,6 +1078,29 @@ func menu_says_what_auto_is() -> void:
         check((("сейчас: " if choice==&"auto" else "будет: ")+here) in note,"menu_says_what_auto_is: with %s: %s" % [choice,note])
         await key(KEY_ESCAPE)
 
+## A phone changes the number of maps of the sun's shadow only with a new start, and says so while such a choice is picked.
+func menu_says_what_waits() -> void:
+    await change(&"auto")
+    await key(KEY_COMMA)
+    var shown: Control = game.graphics_menu
+    var waiting := func() -> Array:
+        return Settings.CHOICES.filter(func(choice: StringName) -> bool:
+            shown._pick(choice)
+            return shown.words()==Menu.LATER_SHADOWS)
+    var said: Array = waiting.call()
+    check(said==([&"balanced",&"ultra"] if phone else []),"menu_says_what_waits: started with «Авто»: %s" % [said])
+    await key(KEY_ESCAPE)
+    await change(&"ultra")
+    await key(KEY_COMMA)
+    check((shown.words()==Menu.LATER_SHADOWS)==phone,"menu_says_what_waits: and still, when «Высокий» is in force: %s" % shown.words())
+    var sun: DirectionalLight3D = game.day_night.sun
+    var maps := sun.directional_shadow_mode
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+    said = waiting.call()
+    check(said==([&"auto",&"mobile"] if phone else []),"menu_says_what_waits: a phone that has started with «Высокий»: %s" % [said])
+    sun.directional_shadow_mode = maps
+    await key(KEY_ESCAPE)
+
 ## Every row on every device, in the font it is drawn with.
 func menu_words_fit() -> void:
     var font := ThemeDB.fallback_font
@@ -1089,6 +1113,7 @@ func menu_words_fit() -> void:
         var b := GraphicsProfile.resolve(&"balanced",DEVICES[device][0],DEVICES[device][1])
         var u := GraphicsProfile.resolve(&"ultra",DEVICES[device][0],DEVICES[device][1])
         check(("трава" in notes[3])==(u.grass_ratio>b.grass_ratio) and ("ени" in notes[3])==(u.shadow_m>b.shadow_m),"menu_words_fit: %s: «Высокий» promises only what it brings" % device)
+    check(width.call(Menu.LATER_SHADOWS,Menu.WORDS_FONT)<=Menu.ROWS.size.x-6.0,"menu_words_fit: the line over the buttons: %.0f" % width.call(Menu.LATER_SHADOWS,Menu.WORDS_FONT))
     for choice in Settings.CHOICES:
         check(width.call(Menu.NAMES[choice],Menu.NAME_FONT)+width.call(Menu.IN_FORCE,Menu.NOTE_FONT)+20.0<=Menu.ROOM,"menu_words_fit: %s and its mark" % Menu.NAMES[choice])
         check(width.call(Menu.notes(true,false)[0]+Menu.NOW+Menu.NAMES[choice],Menu.NOTE_FONT)<=Menu.ROOM,"menu_words_fit: «Авто» as %s" % Menu.NAMES[choice])

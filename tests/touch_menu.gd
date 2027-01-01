@@ -1,5 +1,6 @@
 extends SceneTree
 ## Phone UI: five translucent driving buttons stay on screen, the rest hides behind the ☰ button.
+const MobileQuality = preload("res://mobile_quality.gd")
 var game: Node3D
 var fails := 0
 const MENU := ["mode","overview","switch_mode","reset_car","full_map","toggle_night","toggle_winter","toggle_fullscreen","toggle_taxi","toggle_lights","toggle_fog","toggle_tilt","cycle_assist","graphics_menu","toggle_transmission","toggle_flight"]
@@ -152,6 +153,7 @@ func graphics_menu() -> void:
     await tap(menu.row(3).get_center())
     await finger(0,middle("touch_throttle"),false)
     check(menu.picked==&"ultra" and in_menu(),"graphics: a second finger picks while the first rests on the gas")
+    check(("перезапуска" in menu.words())==MobileQuality.wanted(),"graphics: a phone says that the shadows wait for the next start: «%s»" % menu.words())
     var choice: StringName = game.graphics.choice
     # A finger that the system takes away has chosen nothing.
     for at: Vector2 in [menu.APPLY.get_center(),menu.row(0).get_center(),menu.CANCEL.get_center(),Vector2(5,300)]:
