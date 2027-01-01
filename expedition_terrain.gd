@@ -497,6 +497,7 @@ func _scenery() -> void:
         var col: Color=Color("#87837a").lerp(Color("#514d47"),_rng.randf())
         var turn: float = _rng.randf()*TAU # drawn even for a skipped stone: the rest of the scatter stays where it was
         if StartRampLayout.keep_clear(Vector2(x,z)): continue
+        if Vector2(x+13.9,z-6.6).length()<1.5: p=Vector3(x-2.3,sample(x-2.3,z),z) # it lay before the door of the cordon cabin
         _put("stone",p+Vector3.UP*s*0.12,Vector3(s,s*0.5,s*0.72),col,turn)
     for i: int in range(320):
         var z: float = _rng.randf_range(-26.0,412.0)

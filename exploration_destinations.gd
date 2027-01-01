@@ -312,7 +312,7 @@ func _ford() -> void:
             terrain._put("stone",_pos(x,z,0.1),Vector3(d*1.42,d*.73,d),Color("#777a73"),i*.27)
             if i%4==0:
                 for t in 4:
-                    _box(_pos(x+t*.21,z-.19,.28+t*.035),Vector3(.035,.59+t*.065,.036),Color("#8c8559"))
+                    _box(_pos(x+t*.21,z-.19,.13+t*.035),Vector3(.035,.89+t*.065,.036),Color("#8c8559")) # .3 m of it in the ground
     _mark()
 
 ## Only with --gfx-disable=water.

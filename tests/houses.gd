@@ -3,13 +3,15 @@ extends SceneTree
 ## reads the batched boxes. A house is a wall box with a gable roof over it; its openings are the flat boxes on its
 ## walls, its foot is the plinth and the step under them. The cardboard houses have nodes of their own.
 ## What touches the ground at one point touches it along its whole outline, and everything else hangs together with it:
-## the houses, the garages, the station, the mill and its wheel, the towers, the log piles, every post of the world.
+## the houses, the garages, the station, the mill and its wheel, the towers, the log piles, every post of the world,
+## the reeds at the stone ford. No stone lies before a door.
 const Cardboard = preload("res://cardboard_town.gd")
 const AIR := 0.10 # m between two openings, and from an opening to the edge of its wall
 const HOUSES := 22 # 13 in the settlement, 2 at the station, 7 log cabins
 const MILL := Vector2(6,235) # one corner stands over its stream: there the plinth ends on the water
 const STEP := 0.25 # m between two points of a foot that are measured
 const HANG := 0.02 # m that a foot may end over the ground at any of them
+const WAY := 1.2 # m before a door step, and 0.4 m more to each side than it is wide, are free of stones
 const ROADSIDE := 1.0 # m from a house with its plinth and step to the edge of a road
 
 class CapturedTerrain extends "res://expedition_terrain.gd":
@@ -49,6 +51,7 @@ func _probe() -> void:
     var askew := PackedStringArray()
     var blind := PackedStringArray()
     var water: float = (course.find_child("ShallowFord",true,false) as MeshInstance3D).get_aabb().position.y
+    var blocked := PackedStringArray() # stones before a door step
     var soft := PackedStringArray() # steps that a vehicle drives through
     var sunk := [INF,""] # how far the lower edge of a door or a window, or the top of a step, is over the ground, the least
     var flush := [INF,""] # how far a door stands before the plinth or the wall behind it, the least
@@ -79,6 +82,11 @@ func _probe() -> void:
                 point.position = part[0].origin+Vector3.UP*(box.y*0.5-0.05)
                 for p in _outline(part+["box"]): _least(sunk,_over(course,p+Vector3.UP*box.y),at)
                 if space.intersect_point(point).is_empty(): soft.append("%.0f %.0f" % [at.origin.x,at.origin.z])
+                var way_in := Rect2(local.x-box.x*0.5-0.4,local.z-box.z*0.5-WAY,box.x+0.8,WAY)
+                for stone: Array in course.parts.stone:
+                    var lies: Vector3 = at.affine_inverse()*stone[0].origin
+                    var round := maxf(stone[1].x,stone[1].z)*0.5
+                    if absf(lies.y)<3.0 and way_in.grow(round).has_point(Vector2(lies.x,lies.z)): blocked.append("%.1f %.1f at the house %.0f %.0f" % [stone[0].origin.x,stone[0].origin.z,at.origin.x,at.origin.z])
         var mill := Vector2(at.origin.x,at.origin.z).distance_to(MILL)<1.0
         _stand(course,"house %.0f %.0f" % [at.origin.x,at.origin.z],at,Vector2(size.x*0.5+0.5,size.z*0.5+(2.6 if mill else 0.7)),water if mill else -INF)
         var middle := Vector2(at.origin.x,at.origin.z)
@@ -129,11 +137,13 @@ func _probe() -> void:
         _stand(course,place[0],Transform3D(Basis.IDENTITY,Vector3(place[1],course.sample(place[1],place[2]),place[2])),Vector2(place[3],place[4]),-INF)
     buried = _posts(course,boards,buried)
     _cardboard_feet(course)
+    _reeds(course)
     var hangs := feet.keys().filter(func(name: String) -> bool: return feet[name][0]>HANG)
     hangs.sort_custom(func(a: String,b: String) -> bool: return feet[a][0]>feet[b][0])
-    check(feet.size()==HOUSES+16+13+1 and hangs.is_empty(),"every foot goes down to the drawn ground along its whole outline (%d buildings); over it: %s" % [feet.size(),hangs.map(func(name: String) -> String: return "%s %.2f m at %.1f %.1f" % [name,feet[name][0],feet[name][1].x,feet[name][1].z])])
+    check(feet.size()==HOUSES+16+13+2 and hangs.is_empty(),"every foot goes down to the drawn ground along its whole outline (%d buildings); over it: %s" % [feet.size(),hangs.map(func(name: String) -> String: return "%s %.2f m at %.1f %.1f" % [name,feet[name][0],feet[name][1].x,feet[name][1].z])])
     check(loose.is_empty(),"no part of a building hangs in the air: %d do, %s" % [loose.size(),loose.slice(0,12)])
     check(sunk[0]>-0.05,"no door, window or step is sunk in the ground: %.3f m over it at %s" % sunk)
+    check(blocked.is_empty(),"no stone lies before a door step: %s" % [blocked])
     check(soft.is_empty(),"every step stops a vehicle; not at: %s" % [soft])
     check(flush[0]>=0.02,"the doors stand before the plinth, so that they do not flicker: %.3f m at %s" % flush)
     check(boards.size()>50 and buried.is_empty(),"no sign is inside a wall or behind its post (%d signs; %s)" % [boards.size(),buried])
@@ -241,6 +251,20 @@ func _posts(course: CapturedTerrain, boards: Array[Node], buried: PackedStringAr
                 place = p
     feet["%d posts" % count] = [air,place]
     return buried
+
+func _reeds(course: CapturedTerrain) -> void:
+    var count := 0
+    var air := -INF
+    var place := Vector3.ZERO
+    for item: Array in course.parts.box:
+        if item[1].x>0.05 or item[1].z>0.05 or item[1].y<0.5: continue
+        count += 1
+        for p in _outline(item+["box"]):
+            var over := _over(course,p)
+            if over>air:
+                air = over
+                place = p
+    feet["%d reeds" % count] = [air,place]
 
 func _cardboard_feet(course: Node3D) -> void:
     for building: Node in course.get_node("CardboardTown/Buildings").get_children():
