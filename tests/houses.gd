@@ -138,6 +138,7 @@ func _probe() -> void:
     buried = _posts(course,boards,buried)
     _cardboard_feet(course)
     _reeds(course)
+    _ford_stones(course)
     var hangs := feet.keys().filter(func(name: String) -> bool: return feet[name][0]>HANG)
     hangs.sort_custom(func(a: String,b: String) -> bool: return feet[a][0]>feet[b][0])
     check(feet.size()==HOUSES+16+13+2 and hangs.is_empty(),"every foot goes down to the drawn ground along its whole outline (%d buildings); over it: %s" % [feet.size(),hangs.map(func(name: String) -> String: return "%s %.2f m at %.1f %.1f" % [name,feet[name][0],feet[name][1].x,feet[name][1].z])])
@@ -265,6 +266,21 @@ func _reeds(course: CapturedTerrain) -> void:
                 air = over
                 place = p
     feet["%d reeds" % count] = [air,place]
+
+## The stones on the banks of the stone ford. The ground there is drawn in rows 5 m apart.
+func _ford_stones(course: CapturedTerrain) -> void:
+    var count := 0
+    var apart := 0.0
+    var highest := [-INF,Vector3.ZERO]
+    for item: Array in course.parts.stone:
+        var p: Vector3 = item[0].origin
+        if absf(p.x-468.0)>70.0 or absf(p.z-65.0)>20.0: continue
+        count += 1
+        var foot: Vector3 = p-Vector3.UP*item[1].y*0.5
+        var over := _over(course,foot)
+        if over>highest[0]: highest = [over,p]
+        apart = maxf(apart,absf(foot.y-over-course.drawn_east(p.x,p.z)))
+    check(count>60 and highest[0]<-0.03 and apart<0.01,"the %d stones at the stone ford lie in the drawn ground, %.2f m of them at least (%.0f, %.0f); drawn_east knows it to %.3f m" % [count,-highest[0],highest[1].x,highest[1].z,apart])
 
 func _cardboard_feet(course: Node3D) -> void:
     for building: Node in course.get_node("CardboardTown/Buildings").get_children():

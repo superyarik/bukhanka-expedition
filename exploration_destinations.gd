@@ -262,15 +262,17 @@ func _obstacles() -> void:
 
 func _ford() -> void:
     var axis := PackedVector2Array()
-    for i in 37:
-        axis.append(Vector2(395.0+float(i)*4.0,Layout.flood_axis(395.0+float(i)*4.0)))
+    var last := roundi(2.0*Layout.FLOOD_REACH/Layout.FLOOD_STEP)
+    for i in last+1:
+        var x := Layout.FORD.x-Layout.FLOOD_REACH+float(i)*Layout.FLOOD_STEP
+        axis.append(Vector2(x,Layout.flood_axis(x)))
     var along: PackedFloat32Array = terrain.Fords.along(axis)
     var verts := PackedVector3Array()
     var uv := PackedVector2Array()
     var indices := PackedInt32Array()
-    for i in 37:
-        var x := 395.0+float(i)*4.0
-        var mid := Layout.flood_axis(x)
+    for i in last+1:
+        var x := axis[i].x
+        var mid := axis[i].y
         var width := Layout.flood_width(x)
         verts.append(Vector3(x,Layout.WATER-.006,mid-width))
         verts.append(Vector3(x,Layout.WATER-.006,mid+width))
@@ -302,17 +304,28 @@ func _ford() -> void:
             _box(Vector3(x,y+.51,z),Vector3(.14,1.42,.14),RED)
             _box(Vector3(x,y+.94,z),Vector3(.16,.23,.16),CREAM)
             _box(Vector3(x,y+.46,z),Vector3(.16,.17,.16),CREAM)
+    # Stones along both shores, in the water and beside it, and reeds between them.
     for i in 38:
-        var x := 401.0+i*3.7
+        var x := 412.5+i*3.0
         if absf(x-468.0) < 12.0: continue
         for sign_v: float in [-1,1]:
-            var z := Layout.flood_axis(x)+sign_v*(9.6+1.6*cos(i))
+            var z := Layout.flood_axis(x)+sign_v*(Layout.flood_width(x)*.81+1.2*cos(i))
             var d := .35+.60*(.5+.5*sin(i*1.8))
-            terrain._put("stone",_pos(x,z,0.1),Vector3(d*1.42,d*.73,d),Color("#777a73"),i*.27)
-            if i%4==0:
-                for t in 4:
-                    _box(_pos(x+t*.21,z-.19,.13+t*.035),Vector3(.035,.89+t*.065,.036),Color("#8c8559")) # .3 m of it in the ground
+            terrain._put("stone",Vector3(x,terrain.drawn_east(x,z)+d*.15,z),Vector3(d*1.42,d*.73,d),Color("#777a73"),i*.27)
+            if i%4==0: _reeds(x,z-.19)
+    # The water comes out from under a heap of stones and is lost under another one.
+    for end: float in [-1,1]:
+        for p: Vector3 in [Vector3(50.4,-3.1,.9),Vector3(51.6,1.9,1.2),Vector3(53.0,-1.0,1.5),Vector3(54.4,2.6,1.0),Vector3(55.0,.7,1.8),Vector3(55.8,-2.2,1.3),Vector3(57.6,-.5,1.1)]:
+            var x := Layout.FORD.x+end*p.x
+            var z := Layout.flood_axis(x)+end*p.y
+            terrain._put("stone",Vector3(x,terrain.drawn_east(x,z)+p.z*.12,z),Vector3(p.z*1.42,p.z*.8,p.z),Color("#777a73").darkened(.05*p.z),p.x)
+        for p: Vector2 in [Vector2(49.3,3.6),Vector2(52.2,-2.9),Vector2(53.6,1.0),Vector2(56.6,1.4)]:
+            _reeds(Layout.FORD.x+end*p.x,Layout.flood_axis(Layout.FORD.x+end*p.x)+end*p.y)
     _mark()
+
+func _reeds(x: float,z: float) -> void:
+    for t in 4:
+        _box(Vector3(x+t*.21,terrain.drawn_east(x+t*.21,z)+.13+t*.035,z),Vector3(.035,.89+t*.065,.036),Color("#8c8559")) # .3 m of it in the ground
 
 ## Only with --gfx-disable=water.
 func _old_water() -> ShaderMaterial:

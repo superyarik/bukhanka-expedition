@@ -1,6 +1,6 @@
 extends SceneTree
-## The two fords: the drawn water and the height a wheel finds stay where they were in 0.42.0; the new look
-## (ford_visuals.gd) flows one way without a jump, and its baked maps fit the ground.
+## The two fords: the drawn water and the height a wheel finds lie where they are written down here, and their
+## edges in the ground; the new look (ford_visuals.gd) flows one way without a jump, and its baked maps fit the ground.
 ## Run plain, with -- --mobile-quality and with -- --gfx-disable=water.
 const Terrain = preload("res://expedition_terrain.gd")
 const Fords = preload("res://ford_visuals.gd")
@@ -41,6 +41,7 @@ func _run() -> void:
     await physics_frame
     surface_and_contact_unchanged()
     the_pond_has_a_shore()
+    the_fords_have_shores()
     uv_runs_downstream()
     if GraphicsProfile.disabled("water"):
         the_old_look_is_back()
@@ -72,19 +73,19 @@ func mill() -> MeshInstance3D:
 func stone() -> MeshInstance3D:
     return course.get_node("Destinations/StoneFord")
 
-## The cross sections in the numbers of 0.42.0, [x, z of one bank, z of the other]: written out here,
-## so that the test does not follow a change of the layout.
+## The cross sections in the numbers of 0.47.0, [x, z of one bank, z of the other]: written out here,
+## so that the test does not follow a change of the layout. The axes and the heights are those of 0.42.0.
 func mill_sections() -> Array:
-    return range(79).map(func(i: int) -> Array:
-        var x := -78.0+i*2.0
+    return range(54).map(func(i: int) -> Array:
+        var x := -34.0+i*2.0
         var axis := 239.0+1.65*sin((x+5.0)*0.073)+0.027*(x+5.0)
-        return [x,axis-3.4,axis+3.4])
+        return [x,axis-5.5,axis+5.5])
 
 func stone_sections() -> Array:
-    return range(37).map(func(i: int) -> Array:
-        var x := 395.0+i*4.0
+    return range(29).map(func(i: int) -> Array:
+        var x := 412.0+i*4.0
         var axis := 65.0+2.1*sin((x-468.0)*0.041)
-        var half := 7.3*lerpf(0.25,1.0,smoothstep(0.0,17.0,72.0-absf(x-468.0)))
+        var half := 11.8*lerpf(1.0,0.7,smoothstep(17.0,25.0,absf(x-468.0)))*lerpf(0.42,1.0,smoothstep(0.0,18.0,56.0-absf(x-468.0)))
         return [x,axis-half,axis+half])
 
 func surface_and_contact_unchanged() -> void:
@@ -126,7 +127,7 @@ func surface_and_contact_unchanged() -> void:
                         var found: float = course.water_y_at_contact(Vector3(x,ford[4]+wheel[0],z))
                         var want: bool = place[1] and wheel[1]
                         if is_finite(found)!=want or (want and absf(found-ford[3])>0.001): wrong.append("contact %+.3f at %s" % [wheel[0],at])
-        check(points>800 and wrong.is_empty(),"%s: the drawn height and the contacts at %d points %s" % [label,points,", ".join(wrong.slice(0,4))])
+        check(points>700 and wrong.is_empty(),"%s: the drawn height and the contacts at %d points %s" % [label,points,", ".join(wrong.slice(0,4))])
         check(not is_finite(course.water_y_at_contact(Vector3(sections[0][0]-0.05,ford[4]-0.5,(sections[0][1]+sections[0][2])*0.5)))
             and not is_finite(course.water_y_at_contact(Vector3(sections[-1][0]+0.05,ford[4]-0.5,(sections[-1][1]+sections[-1][2])*0.5))),label+" ends where it ended")
     var pond: Array[Node] = course.find_children("*","MeshInstance3D",false,false).filter(func(part: MeshInstance3D) -> bool: return part.mesh is CylinderMesh)
@@ -162,6 +163,33 @@ func the_pond_has_a_shore() -> void:
             shore = shore or dry
     check(hanging.is_empty(),"the edge of the pond lies inside the ground, %.2f m under it at least; over the air: %d of 288 points %s" % [lowest,hanging.size(),", ".join(hanging.slice(0,4))])
     check(leaks.is_empty(),"the pond has one shore all round %s" % ", ".join(leaks.slice(0,4)))
+
+## The strips of both fords are flat too: their two long edges and both ends lie inside the drawn ground.
+func the_fords_have_shores() -> void:
+    for ford: Array in [["mill",mill()],["stone",stone()]]:
+        var banks := [{},{}] # of both sides: x -> z
+        var arrays: Array = ford[1].mesh.surface_get_arrays(0)
+        for i in arrays[Mesh.ARRAY_VERTEX].size():
+            var p: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
+            banks[int(arrays[Mesh.ARRAY_TEX_UV][i].y>0.5)][p.x] = p.z
+        var level: float = arrays[Mesh.ARRAY_VERTEX][0].y
+        var xs: Array = banks[0].keys()
+        xs.sort()
+        var edge: Array[Vector2] = []
+        for side: Dictionary in banks:
+            for i in xs.size()-1:
+                for step in 8:
+                    edge.append(Vector2(xs[i],side[xs[i]]).lerp(Vector2(xs[i+1],side[xs[i+1]]),step/8.0))
+        for x: float in [xs[0],xs[-1]]:
+            for step in 33:
+                edge.append(Vector2(x,lerpf(banks[0][x],banks[1][x],step/32.0)))
+        var hanging := PackedStringArray()
+        var lowest := INF
+        for p in edge:
+            var over := ground_y(p.x,p.y)-level
+            lowest = minf(lowest,over)
+            if over<0.0: hanging.append("%.2f m at (%.1f, %.1f)" % [over,p.x,p.y])
+        check(hanging.is_empty(),"the edges and the ends of the %s ford lie inside the ground, %.2f m under it at least; over the air: %d of %d points %s" % [ford[0],lowest,hanging.size(),edge.size(),", ".join(hanging.slice(0,4))])
 
 ## The ground as it is drawn: its collider has the same triangles.
 func ground_y(x: float,z: float) -> float:

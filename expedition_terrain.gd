@@ -44,6 +44,8 @@ const LOOP_RADII := Vector2(360.0,445.0)
 const POND := Vector2(-125.0,-341.0) # the water of the southern pond: its middle, its half axes, its top
 const POND_HALF := Vector2(52.0,28.0) # all of its edge lies in the ground, the shore is at about 0.8 of this
 const POND_LEVEL := -0.735
+const STREAM := Vector2i(-34,72) # the mill stream has water between these x, beyond them its bed lies higher
+const STREAM_HALF := 5.5 # half the width of its strip: both edges lie in the banks, the shore is at 3 to 5 m
 const SPURS := [
     [Vector2(-355,71),Vector2(-235,48),Vector2(-143,17),Vector2(-75,5),Vector2(0,0)],
     [Vector2(15,376),Vector2(95,421),Vector2(169,497),Vector2(148,536),Vector2(136,565)],
@@ -53,6 +55,7 @@ const SPURS := [
 const OUTSIDE_COLS: int=56
 const CORE_LAST: int=54
 const ALL_COLS: int=166
+const HANGAR_PARTS: int=8
 
 const HALF_WIDTH: float = 2.85
 const Z_KEYS := [-28.0,0.0,26.0,48.0,72.0,100.0,122.0,145.0,166.0,188.0,211.0,234.0,252.0,274.0,292.0,318.0,342.0,362.0,380.0,417.0]
@@ -186,7 +189,12 @@ static func _sample_inner(x: float,z: float) -> float:
     var land: float = 0.43 + 0.64*sin(x*0.138+z*0.118) + 0.45*cos(x*0.31-z*0.162)
     land += smoothstep(8.0,40.0,d) * (1.7 + 1.9*sin(z*0.036+x*0.047))
     land *= 0.21+0.79*bank
-    return height+roadside*land
+    height += roadside*land
+    # Beside the road the south bank of the mill stream falls into a hollow below its water: a low swell shuts it.
+    if off>1.8 and off<14.0 and z>_stream_z(x) and stream_d<12.0:
+        var swell: float = -0.16-0.16*maxf(absf(stream_d-5.7)-0.5,0.0)
+        height += smoothstep(1.8,4.0,off)*maxf(swell-height,0.0)
+    return height
 
 static func grass_coverage(x: float,z: float) -> float:
     # Same shoulder, water edge, road and seam blend as the rendered palette.
@@ -277,8 +285,8 @@ static func _ground_masks(x: float,z: float,up := 1.0) -> Vector2:
     if z>220.0 and z<260.0 and absf(x)<96.0:
         wet=maxf(wet,(1.0-smoothstep(2.45,5.4,absf(z-_stream_z(x))))*(1.0-smoothstep(78.0,96.0,absf(x))))
     var ford := absf(x-Layout.FORD.x)
-    if ford<86.0: # the banks of the stone ford
-        wet=maxf(wet,(1.0-smoothstep(7.0,13.8,absf(z-Layout.flood_axis(x))))*(1.0-smoothstep(64.0,86.0,ford)))
+    if ford<64.0: # the banks of the stone ford
+        wet=maxf(wet,(1.0-smoothstep(7.0,13.8,Layout.from_flood(x,z)))*(1.0-smoothstep(48.0,64.0,ford)))
     return Vector2(wet,rock)
 
 ## Shared by the flat props beside the ground, and by the ground itself until it is dressed;
@@ -415,18 +423,18 @@ func _ground_strip(lo: int,hi: int,offsets: PackedFloat32Array,group: String) ->
 
 func _water() -> void:
     var axis := PackedVector2Array()
-    for i: int in range(-78,79,2):
+    for i: int in range(STREAM.x,STREAM.y+1,2):
         axis.append(Vector2(i,_stream_z(float(i))))
     var along := Fords.along(axis)
     var tool := SurfaceTool.new()
     tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-    for i: int in range(-78,78,2):
+    for i: int in range(STREAM.x,STREAM.y,2):
         var x: float = float(i)
-        var a := Vector3(x,-0.305,_stream_z(x)-3.4)
-        var b := Vector3(x+2.0,-0.305,_stream_z(x+2.0)-3.4)
-        var c := Vector3(x+2.0,-0.305,_stream_z(x+2.0)+3.4)
-        var d := Vector3(x,-0.305,_stream_z(x)+3.4)
-        var section: int = (i+78)>>1
+        var a := Vector3(x,-0.305,_stream_z(x)-STREAM_HALF)
+        var b := Vector3(x+2.0,-0.305,_stream_z(x+2.0)-STREAM_HALF)
+        var c := Vector3(x+2.0,-0.305,_stream_z(x+2.0)+STREAM_HALF)
+        var d := Vector3(x,-0.305,_stream_z(x)+STREAM_HALF)
+        var section: int = (i-STREAM.x)>>1
         for v: Vector3 in [a,b,c,a,c,d]:
             tool.set_color(Color("#5f8888").lerp(Color("#91aaa0"),0.21+0.20*sin(v.x*0.58+v.z*1.72)))
             tool.set_uv(Vector2(along[section+int(v.x>x)]/along[-1],float(v==c or v==d)))
@@ -770,6 +778,31 @@ func _grid_x(col: int, z: float) -> float:
     if inner>38: return c+SHOULDER[inner-39]
     return c+(inner-27)*(3.1/12.0)
 
+## The ground as it is drawn east of the course, z from -28 to 310: its rows lie 5 m apart, and between them it
+## passes up to half a metre beside `sample`. For small things, which would hang over it or drown in it.
+func drawn_east(x: float,z: float) -> float:
+    var row := floorf((z+28.0)/5.0)*5.0-28.0
+    var v := (z-row)/5.0
+    var first := ALL_COLS-OUTSIDE_COLS+1
+    var near := lerpf(_grid_x(first,row),_grid_x(first,row+5.0),v)
+    var u := (x-near)/(WORLD_BOUNDS.end.x-near)*(ALL_COLS-first)
+    var col := first+floori(u)
+    var parts := HANGAR_PARTS if _hangar_col(col) else 1
+    u = fposmod(u,1.0)*parts
+    var corner := func(part: int,at: float) -> float:
+        return sample(lerpf(_grid_x(col,at),_grid_x(col+1,at),float(part)/parts),at)
+    var part := floori(u)
+    u -= part
+    if u+v<1.0:
+        var a: float = corner.call(part,row)
+        return a+(corner.call(part+1,row)-a)*u+(corner.call(part,row+5.0)-a)*v
+    var d: float = corner.call(part+1,row+5.0)
+    return d+(corner.call(part,row+5.0)-d)*(1.0-u)+(corner.call(part+1,row)-d)*(1.0-v)
+
+## The columns of the eastern land that are divided for the yard of the mountain hangar, from -28 to 417.
+func _hangar_col(col: int) -> bool:
+    return _grid_x(col,341.0)<526.0 and _grid_x(col+1,341.0)>418.0
+
 func _outer_terrain() -> void:
     var center_rows := PackedFloat32Array()
     for i: int in range(-28,418,5): center_rows.append(float(i))
@@ -803,8 +836,8 @@ func _grid_blocks(lo: int,hi: int,rows: PackedFloat32Array,north := false,east_h
         if north and _grid_x(col,550.0)<-332.0 and _grid_x(col+1,550.0)>-356.0:
             for j in range(1,40):
                 cols.append(float(col)+float(j)/40.0)
-        elif east_hangar and _grid_x(col,341.0)<526.0 and _grid_x(col+1,341.0)>418.0:
-            for j: int in range(1,8): cols.append(float(col)+float(j)/8.0)
+        elif east_hangar and _hangar_col(col):
+            for j: int in range(1,HANGAR_PARTS): cols.append(float(col)+float(j)/HANGAR_PARTS)
     cols.append(float(hi))
     for row0: int in range(0,rows.size()-1,20):
         var row1: int = mini(rows.size()-1,row0+20)
@@ -999,15 +1032,16 @@ func all_places() -> Array:
 func water_y_at_contact(point: Vector3) -> float:
     var x := point.x
     var z := point.z
-    if x>=395.0 and x<=539.0:
-        # Match the actual triangulated strip between its 4 m cross sections.
-        var left := 395.0+4.0*floorf((x-395.0)*0.25)
-        var frac := (x-left)*0.25
-        if absf(z-lerpf(Layout.flood_axis(left),Layout.flood_axis(left+4.0),frac)) < lerpf(Layout.flood_width(left),Layout.flood_width(left+4.0),frac) and point.y+0.022 < Layout.WATER:
+    if absf(x-Layout.FORD.x)<=Layout.FLOOD_REACH:
+        # Match the actual triangulated strip between its cross sections.
+        var left := Layout.FORD.x+Layout.FLOOD_STEP*floorf((x-Layout.FORD.x)/Layout.FLOOD_STEP)
+        var right := left+Layout.FLOOD_STEP
+        var frac := (x-left)/Layout.FLOOD_STEP
+        if absf(z-lerpf(Layout.flood_axis(left),Layout.flood_axis(right),frac)) < lerpf(Layout.flood_width(left),Layout.flood_width(right),frac) and point.y+0.022 < Layout.WATER:
             return Layout.WATER-.006
-    if x>=-78.0 and x<=78.0:
+    if x>=STREAM.x and x<=STREAM.y:
         var left := 2.0*floorf(x*0.5)
-        if absf(z-lerpf(_stream_z(left),_stream_z(left+2.0),(x-left)*0.5))<3.4 and point.y+0.022<-.305:
+        if absf(z-lerpf(_stream_z(left),_stream_z(left+2.0),(x-left)*0.5))<STREAM_HALF and point.y+0.022<-.305:
             return -.305
     if ((Vector2(x,z)-POND)/POND_HALF).length_squared()<.984 and point.y+0.022<POND_LEVEL:
         return POND_LEVEL
@@ -1020,7 +1054,7 @@ func town_asphalt(x: float,z: float) -> bool:
     return Layout.is_town_asphalt(Vector2(x,z))
 
 func expedition_ford_at(x: float,z: float) -> bool:
-    return absf(x-Layout.FORD.x)<75.0 and absf(z-Layout.flood_axis(x))<9.0
+    return absf(x-Layout.FORD.x)<Layout.FLOOD_REACH and absf(z-Layout.flood_axis(x))<minf(9.0,Layout.flood_width(x))
 
 func tire_surface(contact: Vector3, collider: Object, fallback: String) -> String:
     if not collider.has_meta("expedition_terrain_surface"):
