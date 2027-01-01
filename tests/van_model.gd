@@ -10,6 +10,7 @@ const OLD_WHEEL := "res://art/bukhanka_wheel.glb"
 const BODY := "res://art/van_body.glb"
 const DOOR := "res://art/van_door.glb"
 const WIPERS := "res://art/van_wipers.glb"
+const PARKED := "res://art/van_parked.glb" # its own test is tests/van_parked.gd
 ## The former van: the size of its three files, its vertex formats and the colours of its cabin. What it asked of the
 ## engine, the new one may ask too, see former_shaders().
 const FORMER_BYTES := 2259992
@@ -74,7 +75,7 @@ func _run() -> void:
     else:
         for name: String in ["body_budget","body_materials","body_frame","lamps_by_side","mirror_symmetry","arches_closed","floor_closed","door_opening_closed","seams_closed","seams_hold","even_shading","old_parts","driver_sees","wipers_on_the_glass"]:
             check(false,name+": there is no van_body.glb, van_door.glb or van_wipers.glb")
-    no_brand([WHEEL,BODY,DOOR,WIPERS])
+    no_brand([WHEEL,BODY,DOOR,WIPERS,PARKED])
     print("VAN_MODEL failures=",failures)
     quit(int(failures != 0))
 
@@ -165,9 +166,9 @@ func wheel_fits() -> void:
 
 func wheel_is_everywhere() -> void:
     var paths := [load("res://lab.gd").WHEEL_PATH]
-    for user: String in ["garage_fleet.gd:WHEEL","mountain_fleet.gd:STOCK_WHEEL","van_variants.gd:STOCK_WHEEL"]:
+    for user: String in ["van_variants.gd:STOCK_WHEEL"]: # a parked van has its wheels in art/van_parked.glb
         paths.append(load("res://"+user.get_slice(":",0)).get_script_constant_map()[user.get_slice(":",1)].resource_path)
-    check(paths.all(func(path: String) -> bool: return path == WHEEL),"every van and the spare have this wheel: %s" % [paths])
+    check(paths.all(func(path: String) -> bool: return path == WHEEL),"the driven van and the spare have this wheel: %s" % [paths])
     check(not FileAccess.file_exists(OLD_WHEEL),"the former wheel is in no package")
 
 ## The surfaces of a model by the names of their materials: corners and normals of the triangles in the frame of

@@ -1,7 +1,11 @@
 extends RefCounted
 ## Variant styling is per instance: the normal vehicle, garage display cars and
 ## their independent door/wheel surfaces never share a mutable paint override.
+const MobileQuality = preload("res://mobile_quality.gd")
 const STOCK_WHEEL = preload("res://art/van_wheel.glb")
+## A van that stands in a garage: one mesh of four surfaces with the door, the wipers, the lamps and the wheels in it.
+const PARKED = preload("res://art/van_parked.glb")
+const STANDS := 0.485 # the floor is this far under its origin, as under that of the driven van at rest
 const PAINT := ["olive"]
 const TINT := [Color.WHITE, Color("#b6bbc3"), Color("#ef641d"), Color("#9fc4ac")]
 const RIMS := [Color.WHITE, Color("#8f979d"), Color("#7b8083"), Color("#e8e9df")]
@@ -14,12 +18,12 @@ static func decorate(body: Node3D, wheel_visuals: Array[Node3D], door: Node3D, v
     if not is_instance_valid(body):
         return null
     variant = clampi(variant, 0, 3)
-    _paint_tree(body, variant, false)
+    _paint_tree(body, variant)
     if is_instance_valid(door):
-        _paint_tree(door, variant, false)
+        _paint_tree(door, variant)
     for wheel in wheel_visuals:
         if is_instance_valid(wheel):
-            _paint_tree(wheel, variant, true)
+            _paint_tree(wheel, variant)
     var gear := body.get_node_or_null(GEAR_NAME) as Node3D
     if gear == null and variant != 2:
         return null
@@ -31,23 +35,38 @@ static func decorate(body: Node3D, wheel_visuals: Array[Node3D], door: Node3D, v
         transform_gear(gear, 0.0, 0.0)
     return gear
 
-static func _paint_tree(root: Node3D, variant: int, wheels: bool) -> void:
-    if root is MeshInstance3D:
-        _paint_mesh(root, variant, wheels)
-    for child in root.find_children("*", "MeshInstance3D", true, false):
-        _paint_mesh(child, variant, wheels)
+static func parked_van() -> Node3D:
+    var art := PARKED.instantiate() as Node3D
+    for part in _mesh_children(art):
+        part.mesh.set_meta("fleet_prepared",true) # build_van.py has laid its paint out by height already
+    return art
 
-static func _paint_mesh(node: MeshInstance3D, variant: int, is_wheel: bool) -> void:
+## On a phone the kit of a parked van goes out of sight together with the van, not before it as its own size would
+## have it, and casts no shadow, as all small things there.
+static func decorate_parked(art: Node3D, variant: int) -> void:
+    var gear := decorate(art,[],null,variant)
+    if gear == null or not MobileQuality.wanted():
+        return
+    var size := MobileQuality.extent(_mesh_children(art)[0])
+    for part in _mesh_children(gear):
+        MobileQuality.limit_range(part,size)
+        part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+static func _paint_tree(root: Node3D, variant: int) -> void:
+    for part in _mesh_children(root):
+        _paint_mesh(part, variant)
+
+static func _paint_mesh(node: MeshInstance3D, variant: int) -> void:
     if not node.mesh:
         return
-    if variant == 3 and not is_wheel:
+    if variant == 3:
         _height_uv(node)
     for i in node.mesh.get_surface_count():
         var stock := node.mesh.surface_get_material(i) as StandardMaterial3D
         if stock == null:
             continue
-        var name := stock.resource_name
-        if (is_wheel and name != "rim") or (not is_wheel and not name in PAINT):
+        var is_rim := stock.resource_name == "rim"
+        if not is_rim and not stock.resource_name in PAINT:
             continue
         var paint := node.get_surface_override_material(i) as StandardMaterial3D
         if paint == null or paint == stock:
@@ -60,7 +79,7 @@ static func _paint_mesh(node: MeshInstance3D, variant: int, is_wheel: bool) -> v
         paint.texture_filter = stock.texture_filter
         if variant == 0:
             continue
-        if is_wheel:
+        if is_rim:
             paint.albedo_color = RIMS[variant]
             paint.metallic = 0.27 if variant == 3 else 0.43
             paint.roughness = 0.39

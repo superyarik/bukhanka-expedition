@@ -1,5 +1,5 @@
 extends SceneTree
-## Live axles of the stock van: they exist on the driven van and on every parked one, the beam
+## Live axles of the stock van: they exist on the driven van, every parked one has fixed ones in its mesh, the beam
 ## ends stay on the wheel hubs when a wheel is pushed up, the front beam does not turn with the
 ## steering, the axles are gone while the wheels are folded in flight and back after the landing,
 ## and the whole thing is two meshes. Run with --fixed-fps 120.
@@ -134,28 +134,15 @@ func _body_model() -> void:
     check(triangles_in(mesh,"underside",CASE.grow(0.01))>100,"the body model carries the transfer case")
     check(CASE.has_point(AxleArt.PINS[0]) and CASE.has_point(AxleArt.PINS[1]),"both shafts aim inside the transfer case")
 
-## Six vans in the garages and the one in the mountain hangar: fixed axles at their wheel height.
+## Six vans in the garages and the one in the mountain hangar: they have no live axles, which would cost two draw calls
+## each, but the dark of two axles at the height of their wheels in the mesh.
 func _parked() -> void:
-    var skins: Array[Node3D] = []
-    var wheel_y: Array[float] = []
-    for slot: Dictionary in game.garage.slot_vis:
-        skins.append(slot.art)
-        wheel_y.append((slot.wheels[0] as Node3D).position.y)
-    skins.append(game.mountain_fleet.stock_art)
-    wheel_y.append(game.mountain_fleet.stock_wheels[0].position.y)
-    var good := 0
-    for i in skins.size():
-        var parked := skins[i].get_node_or_null("Axles") as AxleArt
-        if parked==null or parked.beams.size()!=2 or parked.is_processing():
-            continue
-        var level := true
-        for k in 2:
-            var beam := parked.beams[k]
-            var z := -AxleArt.AXLE_Z if k==0 else AxleArt.AXLE_Z
-            level = level and beam.visible and beam.position.distance_to(Vector3(0,wheel_y[i],z))<0.001 and beam.basis.x.distance_to(Vector3.RIGHT)<0.001
-            level = level and beam.mesh==AxleArt.mesh(k) and beam.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        good += int(level)
-    check(skins.size()==7 and good==7,"all 7 parked vans have fixed axles at wheel height, without shadows (%d)" % good)
+    var skins: Array = game.garage.slot_vis.map(func(slot: Dictionary) -> Node3D: return slot.art)+[game.mountain_fleet.stock_art]
+    var live := skins.filter(func(skin: Node3D) -> bool: return skin.has_node("Axles"))
+    var dark := skins.filter(func(skin: Node3D) -> bool:
+        var mesh := (skin.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D).mesh
+        return [-AxleArt.AXLE_Z,AxleArt.AXLE_Z].all(func(z: float) -> bool: return triangles_in(mesh,"cabin",AABB(Vector3(-0.61,-0.125-0.17,z-0.17),Vector3(1.22,0.34,0.34)))>=12))
+    check(skins.size()==7 and live.is_empty() and dark.size()==7,"all 7 parked vans have the dark of two axles in their mesh (%d)" % dark.size())
 
 func _flat() -> void:
     game._teleport(Vector3(-362.0,game.course.sample(-362.0,-117.0)+0.63,-117.0),0.0)

@@ -3,11 +3,6 @@ extends Node3D
 const Layout = preload("res://mountain_hangar_layout.gd")
 const Art = preload("res://eight_by_eight_art.gd")
 const Variants = preload("res://van_variants.gd")
-const AxleArt = preload("res://axle_art.gd")
-const STOCK_BODY = preload("res://art/van_body.glb")
-const STOCK_DOOR = preload("res://art/van_door.glb")
-const STOCK_WIPERS = preload("res://art/van_wipers.glb")
-const STOCK_WHEEL = preload("res://art/van_wheel.glb")
 const NAMES := ["Буханка 8×8", "Головастик 8×8"]
 const RETURN_TO_STOCK := 2
 const AXLES := [-1.69,-0.64,0.64,1.69]
@@ -19,8 +14,6 @@ var _parking_solids: Array[CollisionShape3D] = []
 var stock_display: StaticBody3D
 var stock_collision: CollisionShape3D
 var stock_art: Node3D
-var stock_door: Node3D
-var stock_wheels: Array[Node3D] = []
 var active := -1
 
 func setup() -> void:
@@ -49,21 +42,9 @@ func setup() -> void:
 
     stock_display = _platform("MountainVisitorStock",Layout.return_transform(),STOCK_RIDE)
     stock_collision = _collider(stock_display,Vector3(1.98,2.05,4.52),Vector3(0,0.64,0))
-    stock_art = STOCK_BODY.instantiate() as Node3D
+    stock_art = Variants.parked_van()
     stock_display.add_child(stock_art)
-    stock_door = STOCK_DOOR.instantiate() as Node3D
-    stock_art.add_child(stock_door)
-    stock_art.add_child(STOCK_WIPERS.instantiate())
-    Art.flute_headlamps(stock_art)
-    for z in [-1.15,1.15]:
-        for x in [-0.74,0.74]:
-            var w := STOCK_WHEEL.instantiate() as Node3D
-            stock_art.add_child(w)
-            w.position = Vector3(x,-0.24,z)
-            stock_wheels.append(w)
-    var axles := AxleArt.new()
-    stock_art.add_child(axles)
-    axles.park(-0.24)
+    stock_art.position.y = Layout.FLOOR_Y+Variants.STANDS-stock_display.position.y # on the yard, lower than the floor of the vault
     _set_presence(stock_display,stock_collision,false)
 
 func _platform(label: String,tr: Transform3D,ride: float) -> StaticBody3D:
@@ -120,7 +101,7 @@ func target_name(index: int) -> String:
 
 func set_active(variant: int,stock_trim: int) -> void:
     if active<0 and variant>=0:
-        Variants.decorate(stock_art,stock_wheels,stock_door,stock_trim)
+        Variants.decorate_parked(stock_art,stock_trim)
     active=variant
     for i in parked.size():
         _set_presence(parked[i],_parking_solids[i],i!=active)

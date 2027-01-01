@@ -1,20 +1,15 @@
 extends Node3D
 ## Shared garage inventory; swaps trim on the one live vehicle so input/physics stay wired.
 const Variants = preload("res://van_variants.gd")
-const EightArt = preload("res://eight_by_eight_art.gd")
 const BusPlate = preload("res://bus_plate.gd")
 const BusRoutes = preload("res://bus_routes.gd")
-const AxleArt = preload("res://axle_art.gd")
-const BODY = preload("res://art/van_body.glb")
-const DOOR = preload("res://art/van_door.glb")
-const WHEEL = preload("res://art/van_wheel.glb")
-const WIPERS = preload("res://art/van_wipers.glb")
 const GARAGES := [Vector2(-369,-108),Vector2(284,627)]
 const TRIM_NAMES := ["Олива","Серая","Экспедиция","Mint"]
 const STRIPE := [Color("#8d985b"),Color("#c1c6cc"),Color("#f2814e"),Color("#97cead")]
 const BAY_SPACING := 3.04
 const PARKING_OFFSET := 7.0
 const PARKING_HALF_WIDTH := 2.10
+const STAGE := 0.57 # the origin of a parked van's collider over the floor
 var slots: Array[int] = [1,2,3]
 var parked: Array[Node3D] = []
 var slot_vis: Array[Dictionary] = []
@@ -122,7 +117,7 @@ func _build_display(index: int) -> void:
     stage.name = "ParkedBukhanka%d" % index
     stage.add_to_group("SceneryCollision")
     add_child(stage)
-    stage.position = Vector3(x,floor_y+0.57,z)
+    stage.position = Vector3(x,floor_y+STAGE,z)
     parked.append(stage)
     var shape := CollisionShape3D.new()
     var box := BoxShape3D.new()
@@ -130,24 +125,11 @@ func _build_display(index: int) -> void:
     shape.shape = box
     shape.position = Vector3(0,0.64,0)
     stage.add_child(shape)
-    var van := BODY.instantiate() as Node3D
+    var van := Variants.parked_van()
     stage.add_child(van)
-    var static_door := DOOR.instantiate() as Node3D
-    van.add_child(static_door)
-    van.add_child(WIPERS.instantiate())
-    EightArt.flute_headlamps(van)
+    van.position.y = Variants.STANDS-STAGE
     var plate := BusPlate.make(0)
     van.add_child(plate)
-    var rolling: Array[Node3D] = []
-    for side in [-1,1]:
-        for ax in [-1,1]:
-            var wheel := WHEEL.instantiate() as Node3D
-            van.add_child(wheel)
-            wheel.position = Vector3(side*0.74,-0.18,ax*1.15)
-            rolling.append(wheel)
-    var axles := AxleArt.new()
-    van.add_child(axles)
-    axles.park(-0.18)
     var sign := Label3D.new()
     sign.font_size = 34
     sign.pixel_size = 0.0105
@@ -155,14 +137,14 @@ func _build_display(index: int) -> void:
     sign.rotation.y = PI
     add_child(sign)
     sign.position = Vector3(x,floor_y+2.86,z-4.56)
-    slot_vis.append({"art":van,"door":static_door,"wheels":rolling,"sign":sign,"hitbox":box,"plate":plate})
+    slot_vis.append({"art":van,"sign":sign,"hitbox":box,"plate":plate})
     _update_parked(index)
 
 func _update_parked(index: int) -> void:
     var variant: int = slots[index%3]
     parked[index].set_meta("trim",variant)
     var payload := slot_vis[index]
-    Variants.decorate(payload.art,payload.wheels,payload.door,variant)
+    Variants.decorate_parked(payload.art,variant)
     BusPlate.set_number(payload.plate,BusRoutes.VAN_ROUTE[variant])
     payload.sign.text = TRIM_NAMES[variant]
     payload.sign.modulate = STRIPE[variant].lightened(0.24)

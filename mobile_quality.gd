@@ -83,9 +83,9 @@ static func limit_far_props(root: Node, keep: Array[Node]) -> int:
         changed += 1
     return changed
 
-## Also for a prop that the game puts down after `apply`.
-static func limit_range(g: GeometryInstance3D) -> void:
-    g.visibility_range_end = maxf(50.0,30.0+extent(g)*20.0)
+## Also for a prop that the game puts down after `apply`. What is mounted on something larger takes the `size` of that.
+static func limit_range(g: GeometryInstance3D, size := 0.0) -> void:
+    g.visibility_range_end = maxf(50.0,30.0+(size if size>0.0 else extent(g))*20.0)
     g.visibility_range_end_margin = 5.0
 
 ## Average half-diagonal of the visible box in world metres.

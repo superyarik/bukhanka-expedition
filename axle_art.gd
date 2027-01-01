@@ -2,7 +2,7 @@ extends Node3D
 ## Live axles of the stock van: a beam between the two wheel hubs, the differential housing to the
 ## right of the centre, and a propeller shaft to the transfer case in the body model. One mesh and
 ## one draw call per axle. Add it to the body skin: the skin banks in flight and hides on the 8×8.
-## `setup` makes the beams follow the wheels of a driven van, `park` poses them once for a parked one.
+## `setup` makes the beams follow the wheels of the driven van; a parked one has the dark of its axles in its mesh.
 const MobileQuality = preload("res://mobile_quality.gd")
 const CyberFlight = preload("res://cyber_flight.gd")
 const HUB := 0.74 # half the track: the hub centres in axle coordinates
@@ -56,14 +56,6 @@ func setup(vehicle: Vehicle, hover: CyberFlight) -> void:
             beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     set_process(true)
     _follow()
-
-## A parked van: both beams at the height of its wheel centres, in body coordinates. No shadows:
-## the van stands under a roof.
-func park(hub_y: float) -> void:
-    for i in 2:
-        var z := -AXLE_Z if i==0 else AXLE_Z
-        beams[i].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        beams[i].transform = pose(i,Vector3(-HUB,hub_y,z),Vector3(HUB,hub_y,z))
 
 func _process(_dt: float) -> void:
     _follow()

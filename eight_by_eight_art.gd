@@ -200,15 +200,9 @@ static func _flute(glass: StandardMaterial3D) -> void:
 static func flute_headlamps(skin: Node3D) -> void:
     for part: MeshInstance3D in skin.find_children("*","MeshInstance3D",true,false):
         for i in part.mesh.get_surface_count():
-            var stock := part.get_active_material(i) as StandardMaterial3D
-            if stock==null or stock.resource_name!="vanlamp_head":
-                continue
             var glass := part.get_surface_override_material(i) as StandardMaterial3D
-            if glass==null: # a parked van: never lit, but with the shader of a lit one
-                glass = stock.duplicate() as StandardMaterial3D
-                glass.emission_enabled = true
-                glass.emission_energy_multiplier = 0.0
-                part.set_surface_override_material(i,glass)
+            if glass==null or glass.resource_name!="vanlamp_head":
+                continue
             glass.cull_mode = BaseMaterial3D.CULL_BACK # as the glass of the 8×8: one shader for all headlamps
             _flute(glass)
 
