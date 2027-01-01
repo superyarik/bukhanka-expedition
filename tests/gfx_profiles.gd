@@ -403,6 +403,16 @@ func error_gives_back() -> void:
         check(game.graphics.choice==&"balanced" and bytes(TEST_FILE)==saved,"error_gives_back: step %d fails: the choice and the file are the former ones" % at)
         game.graphics.steps.remove_at(at)
         told.clear()
+    # The first of two is in place when the second fails: that one stays, and the file says so.
+    var fail := func(to: Dictionary,_from: Dictionary) -> Error: return ERR_BUG if to.id==&"mobile" else OK
+    game.graphics.steps.append(fail)
+    game.apply_graphics(&"ultra")
+    await ticks(2)
+    game.apply_graphics(&"mobile")
+    while game.graphics.busy:
+        await process_frame
+    check(told==[[&"mobile",ERR_BUG]] and game.graphics.profile.id==&"ultra" and game.graphics.choice==&"ultra" and Settings.new(TEST_FILE).load_choice()==&"ultra","error_gives_back: «Высокий» stays when «Экономный» after it fails, and is saved: %s" % Settings.new(TEST_FILE).load_choice())
+    game.graphics.steps.erase(fail)
     check(await game.graphics._load("res://art/no_such_picture.png")==null,"error_gives_back: a file that is not there is found out before anything is touched")
     game.graphics.settled.disconnect(hear)
 
@@ -455,6 +465,30 @@ func a_phone_needs_no_new_shader() -> void:
         check(other.is_empty(),"a_phone_needs_no_new_shader: %s -> %s: shadow, range and lamps of all %d as they were, other %d %s" % [from,choice,before.size(),other.size(),other.slice(0,2)])
     check(MobileQuality._props.is_empty(),"a_phone_needs_no_new_shader: a phone never gives props back, and remembers none")
 
+func wrong_names_do_nothing() -> void:
+    await change(&"balanced")
+    var saved := bytes(TEST_FILE)
+    for name: StringName in [&"",&"best",&"Mobile"]:
+        game.graphics.request(name)
+        await ticks(4)
+        check(not game.graphics.busy and game.graphics.choice==&"balanced" and bytes(TEST_FILE)==saved,"wrong_names_do_nothing: «%s»" % name)
+    await change(&"mobile")
+    check(game.graphics.choice==&"mobile","wrong_names_do_nothing: and the next request is served")
+
+## The menu asks and then waits: the answer must not have come before.
+func the_answer_comes_later() -> void:
+    await change(&"balanced")
+    for choice: StringName in [&"balanced",&"ultra"]: # one that is there already, one that is not
+        var told: Array = []
+        var hear := func(what: StringName, error: Error) -> void: told.append([what,error])
+        game.graphics.settled.connect(hear)
+        game.apply_graphics(choice)
+        check(told.is_empty() and game.graphics.busy,"the_answer_comes_later: %s: not before the request has returned" % choice)
+        while game.graphics.busy:
+            await process_frame
+        check(told==[[choice,OK]],"the_answer_comes_later: %s: then once %s" % [choice,told])
+        game.graphics.settled.disconnect(hear)
+
 func in_the_game() -> void:
     var words := {}
     for file: String in OTHERS:
@@ -474,6 +508,8 @@ func in_the_game() -> void:
         await restore_original_ranges()
     await switch_twenty_times()
     await quick_requests_last_wins()
+    await the_answer_comes_later()
+    await wrong_names_do_nothing()
     await error_gives_back()
     await failed_save()
     if phone:

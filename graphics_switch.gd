@@ -5,7 +5,9 @@ extends Node
 ## runs in _process, and nothing of the ride is touched.
 ## For the menu: `request` asks, `settled` tells that the last request is in place, `choice` is what the player
 ## has chosen and `profile.id` what is in force.
-signal settled(choice: StringName, error: Error) # with an error the former graphics are back
+## Once for the last of quick requests, always after `request` has returned: ask first or connect first, both are safe.
+## With an error the graphics before it are back.
+signal settled(choice: StringName, error: Error)
 
 const Settings = preload("res://graphics_settings.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
@@ -79,20 +81,25 @@ func start(game: Node3D, env: Environment, sun: DirectionalLight3D) -> void:
     for step: Callable in [_props,_ground,_air,_halos,_beams]: # the others were built for this profile
         step.call(profile,{})
 
-## The last of quick requests wins.
+## The last of quick requests wins. A name that is not one of Settings.CHOICES asks for nothing.
 func request(wanted: StringName) -> void:
+    if wanted not in Settings.CHOICES:
+        return
     _next = wanted
     if busy:
         return
     busy = true
-    while _next != &"":
+    var chosen := false
+    while true:
+        await _frame()
         var asked := _next
         _next = &""
         var error := await _change(resolve(asked))
         if error == OK:
             choice = asked
+            chosen = true
         if _next == &"":
-            if error == OK:
+            if chosen: # also by an earlier request, when the last one has failed
                 _save()
             busy = false
             settled.emit(asked,error)
