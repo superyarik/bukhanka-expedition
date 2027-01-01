@@ -19,6 +19,8 @@
     {"id": "B_hood", "x": -344.0, "z": 533.0, "yaw": 180, "camera": "hood"},
     {"id": "K_garage", "x": 290.2, "z": 619.0, "yaw": 180, "camera": "chase"},
     {"id": "L_orange", "x": 13.2, "z": 164.0, "yaw": 183, "camera": "chase", "trim": 2, "grime": 1.0},
-    {"id": "L_flight", "x": 0.0, "z": 60.0, "yaw": 180, "camera": "orbit", "orbit": [35, -5, 7.0], "climb_ticks": 120}
+    {"id": "L_flight", "x": 0.0, "z": 60.0, "yaw": 180, "camera": "orbit", "orbit": [35, -5, 7.0], "climb_ticks": 120},
+    {"id": "D_night", "x": -6.2, "z": 238.9, "yaw": 180, "camera": "orbit", "orbit": [90, 9, 8.0], "night": true},
+    {"id": "E_night", "x": 468.0, "z": 63.0, "yaw": 180, "camera": "orbit", "orbit": [55, 18, 10.0], "trailer": 2, "night": true}
   ]
 }
