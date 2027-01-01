@@ -268,9 +268,12 @@ func sheets_over_the_ground() -> void:
 ## From every road in reach of a place, all round: how much of the ground in sight the haze hides. The height
 ## fog is counted as the engine counts it, the sheets as haze_layer.gdshader does, where the cloud is thickest.
 func seen_ground_stays_clear() -> void:
-    var code: String = fx.mist.shader.code if fx.mist!=null else ""
-    var sink := _number(code,"SINK")
-    var cap := _number(code,"MOST")
+    var sink := 0.0 # of the sheets; a phone has none
+    var cap := 0.0
+    if fx.mist!=null:
+        sink = _number(fx.mist.shader.code,"SINK")
+        cap = _number(fx.mist.shader.code,"MOST")
+        check(sink>0.0 and cap>0.0,"seen_ground_stays_clear: the shader says SINK %.2f and MOST %.2f" % [sink,cap])
     for id: StringName in fx.PLACES:
         var middle: Vector3 = fx.middle(id)
         var reach: float = fx.PLACES[id].reach
