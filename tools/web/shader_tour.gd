@@ -1,0 +1,91 @@
+extends Node
+## The drive that shader_list.cjs records: whatever draws something new, in the order in which a player is likely to
+## meet it. It gets into an exported game through override.cfg in the memory of the page; no package holds it.
+## A step that has not done its work is an error, and an error stops the recording.
+const PLACES := {"mill":Vector2(-372,17),"quarry":Vector2(-418,495),"town":Vector2(-81,-289),"road":Vector2(0,226),
+    "stone ford":Vector2(468,50),"hangar":Vector2(440,341)}
+
+var game: Node3D
+
+func _ready() -> void:
+    _run.call_deferred()
+
+func _run() -> void:
+    await get_tree().process_frame
+    game = get_tree().current_scene
+    if game.warmup.running:
+        await game.warmup.finished
+    await _wait(2.0)
+    await _hold(["Throttle"],4.0)
+    await _hold(["Throttle","Steer Left"],2.0)
+    await _hold(["Brakes"],1.5)
+    _expect(game.car.position.z>15.0,"the van has driven off")
+    await _fly()
+    await _switch("toggle_night",game.day_night)
+    await _hold(["Throttle"],2.0)
+    await _fly()
+    await _switch("toggle_winter",game.winter)
+    await _hold(["Throttle"],2.0)
+    await _switch("toggle_night",game.day_night)
+    await _switch("toggle_winter",game.winter)
+    for night in [false,true]:
+        if night:
+            await _switch("toggle_night",game.day_night)
+        for place: Vector2 in PLACES.values():
+            for turn in 4:
+                _put(place,turn*PI/2)
+                await _wait(0.8)
+    await _switch("toggle_night",game.day_night)
+    for variant in 2:
+        game._set_eight_variant(variant)
+        _expect(game.car.eight_by_eight_variant==variant,"8x8 number %d is driven" % variant)
+        _put(Vector2(2,40),0.0)
+        await _wait(1.0)
+        await _hold(["Throttle"],3.0)
+        await _fly()
+        await _switch("toggle_night",game.day_night)
+        await _switch("toggle_night",game.day_night)
+    print("TOUR done")
+
+func _expect(ok: bool, what: String) -> void:
+    if not ok:
+        push_error("TOUR: not true: "+what)
+
+func _wait(seconds: float) -> void:
+    await get_tree().create_timer(seconds).timeout
+
+func _hold(actions: Array, seconds: float) -> void:
+    for action: String in actions:
+        Input.action_press(action)
+    await _wait(seconds)
+    for action: String in actions:
+        Input.action_release(action)
+
+func _switch(action: String, what: Variant) -> void:
+    var before: bool = what.enabled
+    await _hold([action],0.1)
+    _expect(what.enabled!=before,action)
+    await _wait(3.5)
+
+func _fly() -> void:
+    await _hold(["toggle_flight"],0.1)
+    _expect(game.flight.active,"the van has taken off")
+    await _wait(3.5)
+    await _hold(["Throttle"],2.0)
+    for attempt in 8: # refused where the ground is too rough: a little further on
+        await _hold(["toggle_flight"],0.1)
+        while game.flight.active and game.flight.landing:
+            await get_tree().process_frame
+        if not game.flight.active:
+            break
+        await _hold(["Throttle"],1.0)
+    _expect(not game.flight.active,"the van has landed")
+    await _wait(1.0)
+
+func _put(place: Vector2, yaw: float) -> void:
+    var down := PhysicsRayQueryParameters3D.create(Vector3(place.x,300,place.y),Vector3(place.x,-100,place.y))
+    down.exclude = [game.car.get_rid()]
+    var hit := game.get_world_3d().direct_space_state.intersect_ray(down)
+    _expect(not hit.is_empty(),"there is ground at %s" % place)
+    if not hit.is_empty():
+        game._teleport(hit.position+Vector3.UP*0.9,yaw)
