@@ -61,5 +61,7 @@ void fragment() {
     vec3 body = mix(shallow, deep, murk(under)) * (1.0 + dot(tilt, SHADE)) * falls;
     float glint = pow(clamp(dot(mirrored, sun_way), 0.0, 1.0), 90.0);
     float white = white_water(waves.b, under.g, under.b * EDGE);
-    ALBEDO = mix(mix(body, sky, mirror) + sun_light * glint, vec3(0.80) * falls, white);
+    // By day the factor is 1. A moon makes foam grey; the beam of a lamp makes it white again.
+    vec3 foam = vec3(0.80) * falls * min(falls.g + 0.4, 1.0);
+    ALBEDO = mix(mix(body, sky, mirror) + sun_light * glint, foam, white);
 }
