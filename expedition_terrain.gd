@@ -18,6 +18,7 @@ const StartRamp = preload("res://start_ramp.gd")
 const Forest = preload("res://forest_visuals.gd")
 const OldTrees = preload("res://forest_old.gd")
 const Undergrowth = preload("res://undergrowth.gd")
+const Fords = preload("res://ford_visuals.gd")
 ## Continuous driving course. Coordinates are local to an origin-aligned course.
 ## Ground includes matching visual and wheel-ray geometry; water is a visual ford.
 const STAGES := [
@@ -64,6 +65,7 @@ var scatter_spots := PackedVector2Array()
 var profile: Dictionary = {}
 var _forest: Forest
 var _undergrowth: Undergrowth # none with --gfx-disable=forest
+var fords: Fords # the look of the water; none with --gfx-disable=water
 var _ground_mat: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
 
@@ -289,6 +291,10 @@ func _ready() -> void:
         _ground_strip(lo,hi,middle,ground_type)
         _ground_strip(lo,hi,left,"Grass")
         _ground_strip(lo,hi,right,"Grass")
+    if Fords.wanted():
+        fords = Fords.new()
+        fords.name = "Fords"
+        add_child(fords)
     _water()
     _forest = Forest.new()
     _forest.name = "Forest"
@@ -384,6 +390,10 @@ func _ground_strip(lo: int,hi: int,offsets: PackedFloat32Array,group: String) ->
     body.add_child(contact)
 
 func _water() -> void:
+    var axis := PackedVector2Array()
+    for i: int in range(-78,79,2):
+        axis.append(Vector2(i,_stream_z(float(i))))
+    var along := Fords.along(axis)
     var tool := SurfaceTool.new()
     tool.begin(Mesh.PRIMITIVE_TRIANGLES)
     for i: int in range(-78,78,2):
@@ -392,20 +402,27 @@ func _water() -> void:
         var b := Vector3(x+2.0,-0.305,_stream_z(x+2.0)-3.4)
         var c := Vector3(x+2.0,-0.305,_stream_z(x+2.0)+3.4)
         var d := Vector3(x,-0.305,_stream_z(x)+3.4)
+        var section: int = (i+78)>>1
         for v: Vector3 in [a,b,c,a,c,d]:
             tool.set_color(Color("#5f8888").lerp(Color("#91aaa0"),0.21+0.20*sin(v.x*0.58+v.z*1.72)))
+            tool.set_uv(Vector2(along[section+int(v.x>x)]/along[-1],float(v==c or v==d)))
             tool.add_vertex(v)
     tool.generate_normals()
     var water := MeshInstance3D.new()
     water.name="ShallowFord"
     water.mesh=tool.commit()
-    water.material_override=_ground_mat
     water.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(water)
+    if fords == null:
+        water.material_override=_ground_mat
+    else:
+        fords.bind_ford(&"mill",water,along[-1],profile)
     for i: int in range(72):
         var x: float = _rng.randf_range(-67.0,67.0)
         var z: float = _stream_z(x)+_rng.randf_range(-2.35,2.35)
-        _put("box",Vector3(x,-0.295,z),Vector3(_rng.randf_range(0.45,1.3),0.009,_rng.randf_range(0.024,0.064)),Color("#b7c9b9"),0.16)
+        var size := Vector3(_rng.randf_range(0.45,1.3),0.009,_rng.randf_range(0.024,0.064))
+        if fords == null: # the new water has its own glints, the numbers are drawn for the scatter after this
+            _put("box",Vector3(x,-0.295,z),size,Color("#b7c9b9"),0.16)
 
 func _scenery() -> void:
     var trunk := CylinderMesh.new()

@@ -1,5 +1,6 @@
 extends Node
 ## Owns the palette for both toggles, so a blizzard never overwrites the night sky.
+signal repainted # the light has changed
 var enabled := false
 var blend := 0.0
 var env: Environment
@@ -45,3 +46,4 @@ func advance(dt: float, snow: float) -> void:
     sky.sky_horizon_color = original_horizon.lerp(Color("#cad5de"),snow).lerp(Color("#344966").lerp(Color("#4b6076"),snow),t)
     sky.ground_horizon_color = original_ground_horizon.lerp(Color("#bac8d1"),snow).lerp(Color("#25394e").lerp(Color("#465b70"),snow),t)
     sky.ground_bottom_color = original_bottom.lerp(Color("#9cacb9"),snow).lerp(Color("#182532").lerp(Color("#34445b"),snow),t)
+    repainted.emit()

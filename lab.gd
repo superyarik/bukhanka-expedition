@@ -435,6 +435,10 @@ func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
     GraphicsLighting.new().apply(env,sun,profile)
     if not GraphicsProfile.disabled("ground"):
         course.dress_ground(ground_visuals.material_for(profile))
+    if course.fords != null:
+        var light_fords := GraphicsLighting.light_fords.bind(course.fords,env,sun)
+        day_night.repainted.connect(light_fords)
+        light_fords.call()
     if profile.glow and not GraphicsProfile.disabled("glow"):
         halos = LampHalos.new()
         halos.name = "LampHalos"
@@ -457,6 +461,8 @@ func _warm_shaders() -> void:
     warmup.add_tree(tree_samples)
     tree_samples.free()
     warmup.add(grime.coat)
+    if course.fords != null:
+        warmup.add_tree(course.fords.mesh_of(&"stone")) # the other ford has the same shader
     # The cabin lamp reaches the van and the ground around it, where all of these are drawn.
     warmup.beside = find_child("CabinBounce",true,false)
     for beam in lamps.beams:

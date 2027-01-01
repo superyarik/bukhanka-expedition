@@ -257,6 +257,10 @@ func _obstacles() -> void:
             _box(_pos(x,z,.44),Vector3(.17,.074,.17),DARK)
 
 func _ford() -> void:
+    var axis := PackedVector2Array()
+    for i in 37:
+        axis.append(Vector2(395.0+float(i)*4.0,Layout.flood_axis(395.0+float(i)*4.0)))
+    var along: PackedFloat32Array = terrain.Fords.along(axis)
     var verts := PackedVector3Array()
     var uv := PackedVector2Array()
     var indices := PackedInt32Array()
@@ -266,8 +270,9 @@ func _ford() -> void:
         var width := Layout.flood_width(x)
         verts.append(Vector3(x,Layout.WATER-.006,mid-width))
         verts.append(Vector3(x,Layout.WATER-.006,mid+width))
-        uv.append(Vector2(float(i)/36.0,0))
-        uv.append(Vector2(float(i)/36.0,1))
+        var share := along[i]/along[-1]
+        uv.append(Vector2(share,0))
+        uv.append(Vector2(share,1))
         if i>0:
             var a := i*2-2
             indices.append_array(PackedInt32Array([a,a+1,a+2,a+1,a+3,a+2]))
@@ -277,22 +282,14 @@ func _ford() -> void:
     var m := ArrayMesh.new()
     m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
     var n:=MeshInstance3D.new()
+    n.name="StoneFord"
     n.mesh=m
-    var shader := Shader.new()
-    shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never;
-void fragment() {
- float a = sin(UV.x*185.0 + UV.y*23.0 + TIME*2.9);
- float b = sin(UV.x*121.0 - UV.y*45.0 - TIME*2.2);
- float shine = smoothstep(0.56,0.92,a*0.46+b*0.47);
- ALBEDO=mix(vec3(0.12,0.33,0.38),vec3(0.36,0.58,0.60),shine);
- ALPHA=0.55+shine*0.13;
-}"""
-    var mat:=ShaderMaterial.new()
-    mat.shader=shader
-    n.material_override=mat
     n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(n)
+    if terrain.fords != null:
+        terrain.fords.bind_ford(&"stone",n,along[-1],terrain.profile)
+    else:
+        n.material_override=_old_water()
     _sign(479,42,"БРОД  •  МАЛЫЙ ХОД",PI,Color("#4f8586"),3.4)
     _sign(479,89,"БРОД  •  МАЛЫЙ ХОД",0.0,Color("#4f8586"),3.4)
     for z: float in [50,55,61,68,74,79]:
@@ -312,6 +309,22 @@ void fragment() {
                 for t in 4:
                     _box(_pos(x+t*.21,z-.19,.28+t*.035),Vector3(.035,.59+t*.065,.036),Color("#8c8559"))
     _mark()
+
+## Only with --gfx-disable=water.
+func _old_water() -> ShaderMaterial:
+    var shader := Shader.new()
+    shader.code = """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never;
+void fragment() {
+ float a = sin(UV.x*185.0 + UV.y*23.0 + TIME*2.9);
+ float b = sin(UV.x*121.0 - UV.y*45.0 - TIME*2.2);
+ float shine = smoothstep(0.56,0.92,a*0.46+b*0.47);
+ ALBEDO=mix(vec3(0.12,0.33,0.38),vec3(0.36,0.58,0.60),shine);
+ ALPHA=0.55+shine*0.13;
+}"""
+    var mat:=ShaderMaterial.new()
+    mat.shader=shader
+    return mat
 
 func _quarry() -> void:
     _sign(-339.5,525.0,"ГЛИНИСТЫЙ ПОДЪЁМ • 4L",PI,Color("#a36f4a"),3.65)
