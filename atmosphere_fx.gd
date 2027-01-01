@@ -9,6 +9,7 @@ extends Node3D
 ## Only fog_height and fog_height_density are written here. The density and the colour of the fog stay with
 ## day_night.gd. A PC (HAZE_LAYERS) also gets soft patches that drift over four low places, one draw call
 ## while the camera is near one of them. --gfx-disable=haze: there is no such node.
+signal thickened # the height fog has changed
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const Terrain = preload("res://expedition_terrain.gd")
@@ -133,6 +134,7 @@ func _write(density: float) -> void:
     if density!=_density:
         _density = density
         env.fog_height_density = density
+        thickened.emit()
 
 func _drift(amount: float,night: float,camera_pos: Vector3) -> void:
     _shown = null

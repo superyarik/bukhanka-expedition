@@ -8,6 +8,7 @@ extends Node3D
 ## --gfx-disable=forest gives the cones of 0.39.0 (forest_old.gd) in the far sectors instead.
 
 const GraphicsProfile = preload("res://graphics_profile.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
 const OldTrees = preload("res://forest_old.gd")
 const MODELS := "res://art/forest/trees.glb" # made by art/tools/build_forest.py
 const SHADER := "res://foliage.gdshader"
@@ -286,5 +287,6 @@ static func _batch(mesh: Mesh, buffer: PackedFloat32Array, own_data: bool) -> Mu
     mm.buffer = buffer
     var node := MultiMeshInstance3D.new()
     node.multimesh = mm
+    node.layers = MobileQuality.OUTDOORS # also of what another profile plants anew
     node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     return node

@@ -65,6 +65,11 @@ static func resolve(asked: StringName) -> Dictionary:
 func meant(asked: StringName) -> Dictionary:
     return resolve(&"mobile" if slow and asked == &"auto" else asked)
 
+## Whether a part of it comes only with the next start: a phone keeps the number of maps of the sun's shadow, one for
+## «Экономный» and two for the others. See fit_device of mobile_quality.gd.
+func waits(asked: StringName) -> bool:
+    return MobileQuality.wanted() and (meant(asked).id == &"mobile") != (_sun.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL)
+
 ## The files of a profile that are not in the memory of every game.
 static func files(wanted: Dictionary) -> PackedStringArray:
     var list := GroundVisuals.files(wanted)+Forest.files(wanted)+Fords.files(wanted)
