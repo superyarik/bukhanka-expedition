@@ -9,6 +9,7 @@ const Switch = preload("res://graphics_switch.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const Menu = preload("res://graphics_menu.gd")
 const Guard = preload("res://graphics_guard.gd")
+const Rehearsal = preload("res://graphics_rehearsal.gd")
 const TEST_FILE := "user://graphics-test.cfg" # of every game that a test starts
 const OTHERS := ["user://settings.cfg","user://logbook.cfg","user://expedition-best-v2.cfg"]
 const BOAT := 2 # a trailer
@@ -693,6 +694,16 @@ func guard_looks_again() -> void:
     check(not game.graphics.busy,"guard: nor do bad looks with good ones between them")
     drive(guard,21.0,30.0)
     check(game.graphics.busy,"guard: two in a row do")
+    await settled()
+    # The hidden night of graphics_rehearsal.gd makes the frames longer, on a slow computer for more than the warm-up.
+    guard = await new_guard()
+    drive(guard,30.0,30.0)
+    Rehearsal.latest = clock
+    drive(guard,24.5,30.0)
+    check(not game.graphics.busy,"guard: the look beside a hidden picture does not count, and it looks twice anew")
+    drive(guard,1.0,30.0)
+    check(game.graphics.busy,"guard: and then it asks")
+    Rehearsal.latest = 0
     await settled()
     # One long frame is a load; a computer that has only such frames needs help more than any other.
     guard = await new_guard()
