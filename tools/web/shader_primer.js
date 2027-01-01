@@ -32,17 +32,25 @@
         // The one line that the engine writes by the limits of the graphics card.
         const lights = gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) < 65536 ? 64 : 256;
         const words = lines.map((line) => line.replace(/^#define MAX_LIGHTS \d+$/, `#define MAX_LIGHTS ${lights}`));
-        const shader = (type, text) => {
-            const made = gl.createShader(type);
-            gl.shaderSource(made, texts[text].map((line) => words[line]).join('\n'));
-            gl.compileShader(made);
-            return made;
-        };
 
         let waiting = [];
+        const hand = (index) => {
+            const program = gl.createProgram();
+            const parts = programs[index].map((text, i) => {
+                const shader = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
+                gl.shaderSource(shader, texts[text].map((line) => words[line]).join('\n'));
+                gl.compileShader(shader);
+                gl.attachShader(program, shader);
+                return shader;
+            });
+            gl.linkProgram(program);
+            gl.flush();
+            waiting.push({program, parts});
+        };
         const settle = async (most) => {
-            while (waiting.length > most && !gl.isContextLost()) {
+            while (waiting.length > most) {
                 await new Promise((next) => setTimeout(next, 4));
+                if (gl.isContextLost()) throw new Error('the browser has taken the context away');
                 waiting = waiting.filter(({program, parts}) => {
                     // The only question that never waits for the answer.
                     if (!gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) return true;
@@ -53,21 +61,23 @@
                 });
             }
         };
-        // In the order of need. The browser builds as many at once as there are processor cores: some of them stay free,
-        // or a shader that the game itself asks for would wait behind all of these.
-        const room = Math.max(2, Math.round((navigator.hardwareConcurrency || 4) * 2 / 3));
-        for (const index of pages[page]) {
-            const [vertex, fragment] = programs[index];
-            const program = gl.createProgram();
-            const parts = [shader(gl.VERTEX_SHADER, vertex), shader(gl.FRAGMENT_SHADER, fragment)];
-            parts.forEach((part) => gl.attachShader(program, part));
-            gl.linkProgram(program);
-            gl.flush();
-            waiting.push({program, parts});
-            await settle(room - 1);
-            if (gl.isContextLost()) return;
-        }
+
+        // Six from all over the list go first. Ready at once: the browser still has them from a former visit, and all
+        // the others would only take time from the game.
+        const order = pages[page], from = performance.now();
+        const first = [1, 2, 3, 4, 5, 6].map((sixth) => order[Math.floor(order.length * sixth / 6) - 1]);
+        first.forEach(hand);
         await settle(0);
+        if (performance.now() - from > 150) {
+            // In the order of need. The browser builds as many at once as there are processor cores: some of them stay
+            // free, or a shader that the game itself asks for would wait behind all of these.
+            const room = Math.max(2, Math.round((navigator.hardwareConcurrency || 4) * 2 / 3));
+            for (const index of order.filter((index) => !first.includes(index))) {
+                hand(index);
+                await settle(room - 1);
+            }
+            await settle(0);
+        }
         gl.getExtension('WEBGL_lose_context')?.loseContext(); // its memory is free at once
     }
 })();

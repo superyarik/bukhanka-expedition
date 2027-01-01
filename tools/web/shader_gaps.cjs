@@ -21,7 +21,7 @@ function hook(seed) {
     gl.createShader = function (kind) { const made = createShader.call(this, kind); type.set(made, kind); return made; };
     gl.shaderSource = function (shader, source) {
         text.set(shader, source);
-        if (seed) {
+        if (seed && source.startsWith('#version 300 es')) {
             // Live code that never does anything; the type is known without asking the browser, which would wait.
             const vertex = type.get(shader) === this.VERTEX_SHADER, at = source.indexOf('{', source.lastIndexOf('void main()')) + 1;
             source = vertex ? source.replace(/}\s*$/, `if(float(gl_VertexID)*${seed}<-1e9)gl_Position.x+=1.0;}\n`)

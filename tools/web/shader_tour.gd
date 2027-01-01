@@ -2,8 +2,8 @@ extends Node
 ## The drive that shader_list.cjs records: whatever draws something new, in the order in which a player is likely to
 ## meet it. It gets into an exported game through override.cfg in the memory of the page; no package holds it.
 ## A step that has not done its work is an error, and an error stops the recording.
-const PLACES := {"mill":Vector2(-372,17),"quarry":Vector2(-418,495),"town":Vector2(-81,-289),"road":Vector2(0,226),
-    "stone ford":Vector2(468,50),"hangar":Vector2(440,341)}
+const PLACES := {"start":Vector2(2,60),"mill":Vector2(-372,17),"quarry":Vector2(-418,495),"town":Vector2(-81,-289),
+    "road":Vector2(0,226),"stone ford":Vector2(468,50),"hangar":Vector2(440,341)}
 
 var game: Node3D
 
@@ -24,8 +24,9 @@ func _run() -> void:
     await _switch("toggle_night",game.day_night)
     await _hold(["Throttle"],2.0)
     await _fly()
+    _put(PLACES.start,PI)
     await _switch("toggle_winter",game.winter)
-    await _hold(["Throttle"],2.0)
+    await _hold(["Throttle"],4.0)
     await _switch("toggle_night",game.day_night)
     await _switch("toggle_winter",game.winter)
     for night in [false,true]:
@@ -39,7 +40,7 @@ func _run() -> void:
     for variant in 2:
         game._set_eight_variant(variant)
         _expect(game.car.eight_by_eight_variant==variant,"8x8 number %d is driven" % variant)
-        _put(Vector2(2,40),0.0)
+        _put(PLACES.start,0.0)
         await _wait(1.0)
         await _hold(["Throttle"],3.0)
         await _fly()

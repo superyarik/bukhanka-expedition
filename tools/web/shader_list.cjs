@@ -124,7 +124,7 @@ const sum = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).
 async function main([folder]) {
     if (!folder) throw new Error('node shader_list.cjs <web folder>');
     const file = path.join(folder, 'index.html');
-    const [desktop, touch] = await Promise.all([record(folder, false), record(folder, true)]);
+    const desktop = await record(folder, false), touch = await record(folder, true); // not together: two games are a load
     const list = pack({desktop, touch}, {pck: sum(path.join(folder, 'index.pck')), wasm: sum(path.join(folder, 'index.wasm'))});
     const primer = fs.readFileSync(path.join(__dirname, 'shader_primer.js'), 'utf8').trimEnd();
     fs.writeFileSync(file, once(clean(fs.readFileSync(file, 'utf8')), ENGINE,
