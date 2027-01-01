@@ -7,9 +7,8 @@ const AIR := 0.10 # m between two openings, and from an opening to the edge of i
 const HOUSES := 22 # 13 in the settlement, 2 at the station, 7 log cabins
 const MILL := Vector2(6,235) # stands over its stream, not on the ground
 const ROADSIDE := 1.0 # m from a house with its plinth and step to the edge of a road
-## A road line runs through these two, known and left where they are: the house of the forest cordon and one in the
-## outer row of the settlement.
-const ON_A_LINE := [Vector2(-11,1),Vector2(-400,-45)]
+## A road line runs through this one in the outer row of the settlement, known and left where it is.
+const ON_A_LINE := [Vector2(-400,-45)]
 
 class CapturedTerrain extends "res://expedition_terrain.gd":
     var parts := {} # kind -> [transform, size]

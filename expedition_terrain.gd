@@ -504,7 +504,7 @@ func _scenery() -> void:
             var y: float = sample(x,z)
             for h: float in [0.36,0.78]:
                 _put("box",Vector3(x,y+h,z),Vector3(0.11,0.12,2.0),Color("#78604a"))
-    _cabin(Vector3(center_x(1.0)-11.0,0.0,1.0),Vector3(6.0,3.0,5.6), 0.13, true)
+    _cabin(Vector3(-13.5,0.0,10.75),Vector3(6.0,3.0,5.6), 0.10, true) # looks over the western spur, between the stones of the scatter
     _woodpile(center_x(0.0)-8.0,6.0)
     # The mill stands over its stream: a deeper plinth would stand in the water that tools/bake_fords.gd has baked.
     _cabin(Vector3(center_x(238.0)+13.0,0.0,235.0),Vector3(6.9,3.6,5.2),-0.22,false,0.0)

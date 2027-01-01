@@ -10,11 +10,11 @@ extends "res://tests/bus.gd"
 ## press on the brake pedal; the deepest press on the throttle up to PULL; the speed over the trough, m/s.
 const CALM := {"top":30.0/3.6,"brake":1.5,"side":1.5,"pedal":0.0,"gas":0.5,"trough":4.5}
 ## The line, corner by corner. It keeps within half the width of the road (2.85 m) but for two places. At the origin
-## the branch to the west lies under the fence and the hut, so the line turns off before them, past the bench of the
-## stop, and joins the road at x = -27. At (-400, -45) a house of the northern village stands on the road; the line
+## the branch to the west lies under the fence, so the line turns off before its end, past the bench of the stop, and
+## joins the road at x = -20. At (-400, -45) a house of the northern village stands on the road; the line
 ## passes it on the inside, up to 7 m off. It also gives way to the firs and the birch on the branch at x = -36, -61
 ## and -68, which have no collision. At TROUGH the road falls away to the west by a third, so it keeps to the east side.
-const ROAD: Array[Vector2] = [Vector2(-1,-28),Vector2(0,-15.5),Vector2(0,-6.5),Vector2(-14,-6.5),Vector2(-24,-3),Vector2(-30,2),Vector2(-38,4.6),Vector2(-52,3),Vector2(-61,2),Vector2(-70,2.2),Vector2(-86,7),Vector2(-143,17),Vector2(-235,48),Vector2(-352.5,70.5),Vector2(-379,4),Vector2(-395,-27),Vector2(-389,-45),Vector2(-389,-91),Vector2(-323,-91),Vector2(-307,-86)]
+const ROAD: Array[Vector2] = [Vector2(-1,-28),Vector2(0,-15.5),Vector2(0,-6.5),Vector2(-10,-4.5),Vector2(-20,1.3),Vector2(-30,2),Vector2(-38,4.6),Vector2(-52,3),Vector2(-61,2),Vector2(-70,2.2),Vector2(-86,7),Vector2(-143,17),Vector2(-235,48),Vector2(-352.5,70.5),Vector2(-379,4),Vector2(-395,-27),Vector2(-389,-45),Vector2(-389,-91),Vector2(-323,-91),Vector2(-307,-86)]
 const RING := Vector2(212.0,254.5) # degrees, from and to
 const BACK: Array[Vector2] = [Vector2(-81,-292),Vector2(-55.7,-258.2),Vector2(-46.5,-248.2),Vector2(-44.2,-240.1),Vector2(-40.9,-228.6),Vector2(-36.3,-203.8),Vector2(-23,-159),Vector2(0,-29),Vector2(0,8)]
 const TROUGH := Vector2(-48,-243) # only the calm driver slows down for it
