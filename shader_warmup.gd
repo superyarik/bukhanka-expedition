@@ -19,6 +19,10 @@ var running := false # the cover is up and the tree is paused
 var done := false
 var draws := DisplayServer.get_name()!="headless" # no renderer: there is no frame to wait for
 var frame_drawn: Signal = RenderingServer.frame_post_draw # a test without a renderer gives its own
+var patience := 60.0 # seconds without a picture, then the game starts without the rest: see _process
+var _idle := 0.0
+var _made: Array[Node] = [] # the cover, the lamps and the samples of the run
+var _former := [] # pause and process mode before it
 var _samples: Array[Dictionary] = []
 var _keys := {}
 var _shaders := {}
@@ -51,8 +55,9 @@ func add_kinds(root: Node) -> void:
     for sample: Array in kinds.values():
         _register.callv(sample)
 
-## Calls `found` for each material that `root` and the nodes under it draw, and for the labels, which hide theirs.
-func _walk(root: Node, found: Callable) -> void:
+## Calls `found` for each material that `root` and the nodes under it draw, with the passes after it, and for the labels,
+## which hide theirs. `unseen` gets the nodes whose shader this cannot tell, and why: tests/gfx_warmup.gd wants none.
+func _walk(root: Node, found: Callable, unseen := func(_node: Node, _why: String) -> void: pass) -> void:
     var nodes := root.find_children("*","GeometryInstance3D",true,false)
     if root is GeometryInstance3D:
         nodes.append(root)
@@ -65,21 +70,32 @@ func _walk(root: Node, found: Callable) -> void:
         var instanced := node is MultiMeshInstance3D or node is CPUParticles3D
         if node is MeshInstance3D or node is CPUParticles3D:
             mesh = node.mesh
-        elif node is MultiMeshInstance3D and node.multimesh!=null:
-            mesh = node.multimesh.mesh
-        if mesh==null:
+        elif node is MultiMeshInstance3D:
+            mesh = node.multimesh.mesh if node.multimesh!=null else null
+        else:
+            unseen.call(node,"is a %s, which the walk does not know" % node.get_class())
             continue
+        if mesh==null or mesh.get_surface_count()==0:
+            unseen.call(node,"has no mesh yet")
+            continue
+        var custom: bool = node is CPUParticles3D or (node is MultiMeshInstance3D and node.multimesh.use_custom_data)
         for surface in mesh.get_surface_count():
             var material := node.material_override
             if material==null and node is MeshInstance3D:
                 material = node.get_active_material(surface)
             if material==null:
                 material = mesh.surface_get_material(surface)
-            var custom: bool = node is CPUParticles3D or (node is MultiMeshInstance3D and node.multimesh.use_custom_data)
-            if material!=null:
+            if material==null:
+                unseen.call(node,"has no material on surface %d" % surface)
+            while material!=null:
                 found.call(material,mesh,instanced,custom,shadow)
-        if node.material_overlay!=null:
-            found.call(node.material_overlay,mesh,instanced,false,false)
+                material = material.next_pass
+        var overlay := node.material_overlay
+        while overlay!=null:
+            found.call(overlay,mesh,instanced,false,false)
+            overlay = overlay.next_pass
+    for tiles in root.find_children("*","GridMap",true,false):
+        unseen.call(tiles,"is a GridMap, which the walk does not know")
 
 ## A light that will join the sun later: its copy lights the second pass.
 func add_lamp(light: Light3D) -> void:
@@ -107,7 +123,41 @@ func run(camera: Camera3D) -> void:
     if done or running:
         return
     running = true
+    _former = [get_tree().paused,process_mode]
+    _idle = 0.0
+    process_mode = Node.PROCESS_MODE_ALWAYS
+    set_process(draws)
+    _draw_to_the_end(camera)
+    if running:
+        await finished
+
+## After a script error in `_draw` too: it returns at once to who waits for it.
+func _draw_to_the_end(camera: Camera3D) -> void:
     await _draw(camera)
+    _finish()
+
+func _ready() -> void:
+    set_process(running)
+
+## Only during a run: a picture that never comes must not leave the cover and the pause for good. A weak phone needs long,
+## but shows a picture from time to time. One frame counts for a second at most: it may have built shaders, or the browser
+## had another page in front.
+func _process(delta: float) -> void:
+    _idle += minf(delta,1.0)
+    if _idle>patience:
+        push_warning("The shader warm-up has shown no picture for %.0f s: the game starts without the rest" % patience)
+        _finish()
+
+func _finish() -> void:
+    if not running:
+        return
+    set_process(false)
+    for node in _made:
+        if is_instance_valid(node):
+            node.free()
+    _made.clear()
+    get_tree().paused = _former[0]
+    process_mode = _former[1]
     let_go()
     running = false
     done = true
@@ -120,16 +170,14 @@ func let_go() -> void:
     _keys.clear()
 
 func _draw(camera: Camera3D) -> void:
-    var was_paused := get_tree().paused
-    var mode := process_mode
-    process_mode = Node.PROCESS_MODE_ALWAYS
     if draws:
         get_tree().paused = true # the van, the sounds and the controls wait
-    var cover := _make_cover()
+    _made.append(_make_cover())
     var lamps: Array[Light3D] = []
     for source in _lamps:
         var lamp := source.duplicate() as Light3D
         camera.add_child(lamp)
+        _made.append(lamp)
         lamp.transform = Transform3D.IDENTITY
         lamps.append(lamp)
     var nodes: Array[GeometryInstance3D] = []
@@ -138,6 +186,7 @@ func _draw(camera: Camera3D) -> void:
         for near: bool in [true,false] if is_instance_valid(beside) else [false]:
             var node := _make_sample(_samples[i],i%PER_FRAME)
             camera.add_child(node)
+            _made.append(node)
             if near:
                 node.global_position += beside.global_position-camera.to_global(Vector3(0,0,-DISTANCE))
             nodes.append(node)
@@ -160,13 +209,11 @@ func _draw(camera: Camera3D) -> void:
                 node.visible = true
             if draws:
                 await frame_drawn
+                if not running: # the picture has come too late
+                    return
+                _idle = 0.0
             for node in some:
                 node.visible = false
-    for node: Node in nodes+lamps:
-        node.free()
-    cover.free()
-    process_mode = mode
-    get_tree().paused = was_paused
 
 func _make_cover() -> CanvasLayer:
     var layer := CanvasLayer.new()
@@ -244,9 +291,9 @@ static func _shader_of(wears: Object) -> Variant:
     if wears is Label3D: # the engine makes its material from these
         return str(["Label3D",wears.shaded,wears.double_sided,wears.no_depth_test,wears.fixed_size,wears.billboard,wears.alpha_cut,wears.alpha_antialiasing_mode])
     var kind := wears.get_class()
-    if not _flags.has(kind): # those of a new one: metadata of an imported material is no flag
+    if not _flags.has(kind): # from the class: an object hides the flags of a feature that is off, and may have metadata
         var names: Array[String] = []
-        for property in ClassDB.instantiate(kind).get_property_list():
+        for property in ClassDB.class_get_property_list(kind):
             if property.usage&PROPERTY_USAGE_STORAGE and property.type in [TYPE_BOOL,TYPE_INT] and property.name!="render_priority":
                 names.append(property.name)
         _flags[kind] = names
