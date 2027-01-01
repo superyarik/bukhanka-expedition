@@ -27,7 +27,8 @@ const PLACES := [
  TowYard.POI,
  Hangar.POI,
  Temple.TEMPLE_POI,
- Temple.DIG_POI
+ Temple.DIG_POI,
+ Summit.POI
 ]
 const LINKS := [
  [Vector2(7,7),Vector2(46,8),Vector2(91,21),Vector2(123,34),Vector2(136,52),Vector2(148,53),Vector2(173,61),Vector2(218,66),Vector2(263,80),Vector2(356,79)],

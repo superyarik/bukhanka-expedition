@@ -8,6 +8,7 @@ const FLOOR := Hangar.FLOOR_TOP            # of the hangar at the foot, the zero
 const TOP := Vector2(592.0,412.0)
 const TOP_RADIUS := 21.0
 const TOP_Y := FLOOR+70.0
+const POI := {"id":"summit","name":"Вершина","map_name":"Вершина","x":592.0,"z":412.0,"radius":21.0,"color":Color("#f0d9a8"),"hint":"Каменный гребень над ангаром · четыре поворота, 12 %"}
 const SIGN := Vector2(603.5,400.5)         # beside the crags, one reads it on the way in
 const SIGN_FACES := Vector2(-0.86,0.51)
 const CAIRN := Vector2(607.5,407.0)

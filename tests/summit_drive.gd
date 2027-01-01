@@ -1,9 +1,10 @@
 extends SceneTree
 ## Drives on the road over the mountain hangar, with the pedals and the steering keys and no recovery:
-## -- --run=van | winter | eight | flatbed | carrier | down | edge
+## -- --run=van | winter | eight | flatbed | carrier | down | edge | rescue | flight
 ## van: the ordinary van in 2H from the gravel before the hangar to the top; winter: in 4H through the blizzard;
 ## eight and flatbed: the two 8×8; carrier: the van in 4H with the car transporter; down: from the top to the gate
-## on the brakes; edge: at a walking pace against the stones of the edge.
+## on the brakes; edge: at a walking pace against the stones of the edge; rescue: R and the fall into the ground;
+## flight: off the top and back, against the wall over the gate and over the rock.
 const L = preload("res://summit_layout.gd")
 const Hangar = preload("res://mountain_hangar_layout.gd")
 const CARRIER := 3
@@ -164,6 +165,10 @@ func _probe() -> void:
             await drive(7.0,4.5,6)
         "edge":
             await against_the_edge()
+        "rescue":
+            await rescued()
+        "flight":
+            await flown()
         "carrier":
             var at := 14
             put(at,(line[at+4]-line[at]).normalized())
@@ -173,6 +178,7 @@ func _probe() -> void:
             await couple(trailer,line[at],(line[at+4]-line[at]).normalized())
             check(game.trailer_rig.attached==trailer,"the car transporter is coupled before the hangar")
             await drive(7.0,4.0,6,trailer)
+            await turn_round(trailer)
         "eight","flatbed":
             gain = 3.0
             put(4,(line[9]-line[4]).normalized())
@@ -182,6 +188,8 @@ func _probe() -> void:
             put(4,(line[9]-line[4]).normalized())
             await ticks(120)
             await drive(9.0,4.5,7)
+            if run=="van":
+                check(game.found_places.has("summit") and game.found_places.size()<=3,"the top is found on arrival: %s" % [game.found_places.keys()])
     release()
     print("SUMMIT DRIVE failures=",failures)
     quit(int(failures>0))
@@ -219,3 +227,140 @@ func against_the_edge() -> void:
         print("EDGE metre %d side %.0f: wheel up to %.2f m from the edge, at the end %s" % [i,where[1],-gap,car.global_position])
         check(gap<0.0 and absf(car.global_position.y-game.course.sample(car.global_position.x,car.global_position.z))<1.2,"the stones hold the van at metre %d, a wheel came up to %.2f m from the edge" % [i,-gap])
     check(tried==5 and in_turn,"five places tried, one of them in a hairpin: %d" % tried)
+
+## Once round on the top with the transporter and out again, without reversing.
+func turn_round(trailer: RigidBody3D) -> void:
+    release()
+    var ring := PackedVector2Array()
+    for k in 60: # to the left round the middle of the top, then towards the road
+        var a := PI-TAU*k/60.0*0.97
+        ring.append(L.TOP+Vector2(cos(a),sin(a))*12.5)
+    for p: int in range(0,30,2): ring.append(flat(L.ROCK.road[L.ROCK.road.size()-1-p]))
+    var next := 0
+    var wide := 0.0
+    var frames := 0
+    while next<ring.size()-2 and frames<100*120:
+        while next<ring.size()-2 and flat(car.global_position).distance_to(ring[next])<5.0: next += 1
+        steer_to(ring[next],3.2)
+        await physics_frame
+        frames += 1
+        for p: Vector2 in [flat(car.global_position),flat(trailer.global_position)]:
+            if L.road_gap(p).x>0.0: wide = maxf(wide,p.distance_to(L.TOP))
+    release()
+    print("TURN round on the top in %.0f s, up to %.1f m from its middle" % [frames/120.0,wide])
+    check(next>=ring.size()-2 and wide<L.TOP_RADIUS-1.5 and game.trailer_rig.attached==trailer,"it turns round on the top and stands before the way down, up to %.1f m from the middle" % wide)
+
+func press(action: String) -> void:
+    Input.action_press(action)
+    await ticks(2)
+    Input.action_release(action)
+    await ticks(2)
+
+func stands() -> bool:
+    return car.get_wheel_contact_count()==car.wheel_array.size() and car.global_basis.y.y>0.95
+
+func rescued() -> void:
+    for i: int in [93,L.turns()[1].first+12,478]:
+        var p := L.ROCK.road[i]
+        game._teleport(p+Vector3.UP*0.66,atan2(-L.heading(i).x,-L.heading(i).y))
+        Input.action_press("Handbrake")
+        await ticks(420) # long enough to be remembered as a safe place
+        var before := car.global_position
+        # Over the edge: it comes to lie somewhere on the face of the rock.
+        var out := 1.0 if p.y-game.course.sample(L.beside(i,9.0).x,L.beside(i,9.0).y)>3.0 else -1.0
+        var over := L.beside(i,out*(L.ROCK.half[i]+2.2))
+        car.global_position = Vector3(over.x,p.y+1.5,over.y)
+        PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,car.global_transform)
+        car.linear_velocity = Vector3(over.x-p.x,0,over.y-p.z).normalized()*5.0
+        release()
+        await ticks(200)
+        var fell := p.y-car.global_position.y
+        var under: float = game.course.sample(car.global_position.x,car.global_position.z)-car.global_position.y
+        await press("reset_car")
+        Input.action_press("Handbrake")
+        await ticks(150)
+        print("RESCUE metre %d: fell %.1f m, %.1f m under the rock, back at %s, %.1f m from before" % [i,fell,under,car.global_position,car.global_position.distance_to(before)])
+        check(fell>1.5 and under<1.0,"it lies on the rock %.1f m lower at metre %d, not in it" % [fell,i])
+        check(stands() and car.global_position.distance_to(before)<1.0 and L.road_gap(flat(car.global_position)).x<-2.0,"R brings it back onto the road at metre %d" % i)
+    # Under the surface of the rock: back by itself.
+    var last := car.global_position
+    car.global_position -= Vector3.UP*12.0
+    PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,car.global_transform)
+    await ticks(200)
+    check(car.global_position.distance_to(last)<1.0 and stands(),"from under the rock it comes back by itself")
+    # In the hangar the rock over the roof does not count: nothing throws the van out, and R leaves it inside.
+    release()
+    for k in 2:
+        var bay: Transform3D = Hangar.slot_transform(0) if k==0 else Hangar.root_transform()*Transform3D(Basis.IDENTITY,Vector3(0,0,-7))
+        for parked: StaticBody3D in game.mountain_fleet.parked: parked.process_mode = Node.PROCESS_MODE_DISABLED
+        game._teleport((Hangar.root_transform()*Vector3(0,0,-4.0-7.0*k))+Vector3.UP*0.66,Hangar.YAW)
+        Input.action_press("Handbrake")
+        await ticks(420)
+        var inside := car.global_position
+        await press("reset_car")
+        await ticks(150)
+        check(stands() and car.global_position.distance_to(inside)<1.0 and car.global_position.y<Hangar.FLOOR_TOP+1.0,"in the vault R leaves it on the floor, %.1f m behind the gate" % (4.0+7.0*k))
+    # N takes it to the start, as everywhere.
+    await press("new_run")
+    await ticks(120)
+    check(car.global_position.y<30.0 and stands(),"N goes to the start of the ride: %s" % car.global_position)
+
+func land() -> bool:
+    release()
+    for a in ["flight_up","flight_down"]: Input.action_release(a)
+    await press("toggle_flight")
+    for t in 2400:
+        await physics_frame
+        if not game.flight.active: break
+    await ticks(150)
+    return not game.flight.active
+
+func flown() -> void:
+    game._teleport(ground(L.TOP,0.7),PI/2.0)
+    await ticks(200)
+    check(stands() and game.flight.can_start(),"the van stands on the top and may take off")
+    await press("toggle_flight")
+    await ticks(420)
+    var flew: bool = game.flight.active and game.flight.altitude()>1.5
+    var back := await land()
+    check(flew and back and stands() and absf(car.global_position.y-L.TOP_Y-0.5)<0.2,"it takes off from the top and lands on it again")
+    # A landing on the road, between the hairpins.
+    var i: int = (L.turns()[0].last+L.turns()[1].first)/2
+    game._teleport(L.ROCK.road[i]+Vector3.UP*0.68,atan2(-L.heading(i).x,-L.heading(i).y))
+    await ticks(120)
+    await press("toggle_flight")
+    await ticks(420)
+    back = await land()
+    check(back and stands() and L.road_gap(flat(car.global_position)).x<-1.0,"and lands on the road as well")
+    # Low over the apron at full speed against the wall, beside the gate.
+    for z: float in [326.0,356.0]:
+        game._teleport(ground(Vector2(448,z),0.7),Hangar.YAW)
+        await ticks(120)
+        await press("toggle_flight")
+        await ticks(300)
+        Input.action_press("Throttle")
+        var deepest := -99.0
+        var at := Vector3.ZERO
+        for t in 1500:
+            await physics_frame
+            var p := car.global_position
+            var deep: float = game.course.sample(p.x,p.z)-p.y
+            if deep>deepest:
+                deepest = deep
+                at = p
+            if p.x>680.0: break
+        print("FLIGHT from z %.0f to %s, deepest %.2f m under the surface at %s, altitude %.1f" % [z,car.global_position,deepest,at,game.flight.altitude()])
+        check(game.flight.active and deepest<1.2,"against the wall over the gate it never gets into the rock: %.2f m at the most" % deepest)
+        Input.action_release("Throttle")
+        game.flight.stop()
+        await ticks(30)
+    # Over the whole rock.
+    game._teleport(ground(Vector2(440,341),0.7),Hangar.YAW)
+    await ticks(120)
+    await press("toggle_flight")
+    Input.action_press("flight_up")
+    for t in 9000:
+        await physics_frame
+        if car.global_position.y>L.TOP_Y+8.0: break
+    Input.action_release("flight_up")
+    check(car.global_position.y>L.TOP_Y+7.0,"it climbs over the top: %.0f m" % car.global_position.y)
