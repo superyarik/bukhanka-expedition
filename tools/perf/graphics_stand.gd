@@ -20,6 +20,7 @@ var build_world_ms := 0
 var first_drive_ms := 0
 var invalid := 0
 var held: Array[Array] = [] # [body, where it came to rest]
+var sway := {} # a view that drives: speed, half of its way, where it is now
 
 func _ready() -> void:
     # Only as the main scene of a phone build: on a PC the route calls run() itself.
@@ -84,12 +85,23 @@ func run(run_options: Dictionary) -> void:
 
 ## A view holds still for the whole measurement: without this the van rolls down a slope.
 ## The vehicle solver keeps running, so its price stays in the frame.
-func _physics_process(_dt: float) -> void:
+func _physics_process(dt: float) -> void:
     for pair in held:
         var body: RigidBody3D = pair[0]
         body.global_transform = pair[1]
         body.linear_velocity = Vector3.ZERO
         body.angular_velocity = Vector3.ZERO
+    if not sway.is_empty():
+        # To and fro along its heading at one speed, always at the same height over the ground.
+        var body: RigidBody3D = held[0][0]
+        var rest: Transform3D = held[0][1]
+        sway.at += sway.speed*sway.way*dt
+        if absf(sway.at)>sway.half:
+            sway.way = -signf(sway.at)
+        var place := rest.origin-rest.basis.z*float(sway.at)
+        place.y = rest.origin.y-float(sway.ground)+_ground_y(place.x,place.z)
+        body.global_position = place
+        body.linear_velocity = -rest.basis.z*float(sway.speed)*float(sway.way)
 
 func _fail(reason: String) -> void:
     print("GFX_ERROR,"+reason)
@@ -134,6 +146,7 @@ func _trim(wanted: int) -> void:
 ## Sets the whole state of a view, so that the views do not depend on their order.
 func _place(view: Dictionary) -> void:
     held.clear()
+    sway.clear()
     await _ticks(1)
     var variant := int(view.get("variant",-1))
     lab._set_eight_variant(variant)
@@ -174,6 +187,9 @@ func _place(view: Dictionary) -> void:
         held.append([lab.car,lab.car.global_transform])
         if lab.trailer_rig.attached != null:
             held.append([lab.trailer_rig.attached,lab.trailer_rig.attached.global_transform])
+    if view.has("sway"): # [m/s, metres to each side]
+        var at: Vector3 = lab.car.global_position
+        sway = {"speed":float(view.sway[0]),"half":float(view.sway[1]),"at":0.0,"way":1.0,"ground":_ground_y(at.x,at.z)}
 
 func _device() -> String:
     return OS.get_model_name() if OS.has_feature("mobile") else OS.get_processor_name()
@@ -455,6 +471,8 @@ func _first_smoke() -> void:
 
 ## A picture with the HUD and one without it.
 func _capture(scene: String) -> void:
+    if not sway.is_empty():
+        await _secs(2.0) # foam and waves need a while to grow
     await _snap(scene)
     lab.set_process(false) # it shows the minimap again every frame
     var layers := lab.find_children("*","CanvasLayer",true,false).filter(func(layer: CanvasLayer) -> bool: return layer.visible)

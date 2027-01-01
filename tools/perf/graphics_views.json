@@ -21,6 +21,9 @@
     {"id": "L_orange", "x": 13.2, "z": 164.0, "yaw": 183, "camera": "chase", "trim": 2, "grime": 1.0},
     {"id": "L_flight", "x": 0.0, "z": 60.0, "yaw": 180, "camera": "orbit", "orbit": [35, -5, 7.0], "climb_ticks": 120},
     {"id": "D_night", "x": -6.2, "z": 238.9, "yaw": 180, "camera": "orbit", "orbit": [90, 9, 8.0], "night": true},
-    {"id": "E_night", "x": 468.0, "z": 63.0, "yaw": 180, "camera": "orbit", "orbit": [55, 18, 10.0], "trailer": 2, "night": true}
+    {"id": "E_night", "x": 468.0, "z": 63.0, "yaw": 180, "camera": "orbit", "orbit": [55, 18, 10.0], "trailer": 2, "night": true},
+    {"id": "D_wade", "x": -6.2, "z": 238.9, "yaw": 180, "camera": "chase", "sway": [4.0, 4.5]},
+    {"id": "E_wade", "x": 468.0, "z": 63.0, "yaw": 180, "camera": "chase", "sway": [4.0, 5.0]},
+    {"id": "E_wade_night", "x": 468.0, "z": 63.0, "yaw": 180, "camera": "chase", "sway": [4.0, 5.0], "variant": 0, "night": true}
   ]
 }
