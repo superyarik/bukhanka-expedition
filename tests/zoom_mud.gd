@@ -21,6 +21,16 @@ func swipe(id: int,p: Vector2,d: Vector2) -> void:
     var e := InputEventScreenDrag.new()
     e.index=id;e.position=p;e.relative=d
     root.push_input(e,true)
+## The van stands on the road at z, and its rear left wheel alone spins for a moment.
+func _spin_one(z: float) -> void:
+    lab._teleport(lab.course.point_at(z)+Vector3.UP*0.64,lab.course.yaw_at(z))
+    await ticks(110)
+    lab.mud_fx.clear()
+    lab.car.throttle_input=1.0
+    lab.car.rear_left_wheel.spin=31.0
+    lab.car.rear_right_wheel.spin=0.0
+    for wheel: Wheel in [lab.car.rear_left_wheel,lab.car.rear_right_wheel]: wheel.local_velocity=Vector3.ZERO
+    lab._update_mud(0.08)
 func _initialize() -> void:
     call_deferred("_probe")
 func _probe() -> void:
@@ -70,20 +80,17 @@ func _probe() -> void:
     check(lab._mud_strength("Dirt",6.4,6.3,1.0,true)==0.0,"rolling without slip kicks up no mud")
     check(lab._mud_strength("Dirt",6.4,0.0,0.0,true)==0.0,"coasting without drive does not spray")
     check(lab._mud_strength("Dirt",6.4,0.0,1.0,true)>0.6,"loose ground and overspin produce spray")
-    var z := 57.0
+    # Dry road: the wheel raises dust (vehicle_fx.gd) and no clods. Without the dust the clods are there as well.
+    await _spin_one(57.0)
+    var dust: RefCounted = lab.vehicle_fx.dust
+    if dust!=null: check(lab.mud_fx.active_count==0 and dust.alive()>0,"on the dry road a spinning wheel raises dust, no clods")
+    else: check(lab.mud_fx.active_count>0,"--gfx-disable=dust: clods on the dry road too")
+    # The wet ruts of the same road.
+    var z := 100.0
     var where: Vector3 = lab.course.point_at(z)
-    lab._teleport(where + Vector3.UP*0.64,lab.course.yaw_at(z))
-    await ticks(110)
+    await _spin_one(z)
     var driven: Wheel = ride.rear_left_wheel
-    var quiet: Wheel = ride.rear_right_wheel
     check(driven.is_colliding() and driven.surface_type=="Dirt","test wheel rests on actual loose track")
-    lab.mud_fx.clear()
-    ride.throttle_input=1.0
-    driven.spin=31.0
-    driven.local_velocity=Vector3.ZERO
-    quiet.spin=0.0
-    quiet.local_velocity=Vector3.ZERO
-    lab._update_mud(0.08)
     check(lab.mud_fx.active_count>0,"spinning driven wheel spawns visible-world particles at its contact")
     check(lab.mud_fx.last_origin.distance_to(driven.last_collision_point)<0.20,"spray starts under the spinning wheel")
     check(lab.mud_fx.last_velocity.y>0.0,"clods launch upwards")
