@@ -118,7 +118,9 @@ func _repeat_apply() -> void:
     check(moved.is_empty(),"applying again keeps the nodes and values: %s" % [moved])
     # Another profile and back: nothing of the first one stays behind.
     lighting.apply(env,sun,GraphicsProfile.resolve(&"ultra",false,false))
-    check(is_equal_approx(sun.directional_shadow_max_distance,90.0),"the owner moves the sun shadow to another profile")
+    # A phone that has started with «Экономный» has one map, which is fine enough for 35 m only.
+    var reach := 35.0 if "--mobile-quality" in OS.get_cmdline_user_args() else 90.0
+    check(is_equal_approx(sun.directional_shadow_max_distance,reach),"the owner moves the sun shadow to another profile: %.0f m" % reach)
     lighting.apply(env,sun,profile)
     # No profile asks for SSAO today, but the owner must still switch it on for one that does, and off again.
     var asking := GraphicsProfile.resolve(&"ultra",false,false)
