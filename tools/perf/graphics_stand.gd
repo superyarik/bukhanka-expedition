@@ -494,6 +494,12 @@ func _leave_out(word: String) -> Array[Callable]:
                     return [again,fog] # put back from the last to the first
                 "reflection": return [_swap(env,&"reflected_light_source",Environment.REFLECTION_SOURCE_DISABLED)]
         "nothing": return [_swap(view,&"disable_3d",true)]
+        "text:twice": # two lines of a phone's HUD are another word first, in each frame, as up to 0.45
+            var twice := func() -> void:
+                lab.camera_help.text = "Свайп — обзор   ·   щипок — зум"
+                lab.hint.text = lab._nearest_place()
+            get_tree().process_frame.connect(twice)
+            return [get_tree().process_frame.disconnect.bind(twice)]
         "casters": return [_swap(sun,&"shadow_caster_mask",value.to_int())]
         "reach": return [_swap(sun,&"directional_shadow_max_distance",value.to_float())]
         "splits": return [_swap(sun,&"directional_shadow_mode",value.to_int()-1)] # 1 or 2
