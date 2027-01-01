@@ -127,6 +127,7 @@ var day_night: DayNight
 var warmup: ShaderWarmup
 var graphics: GraphicsSwitch # which graphics are in force, and the way to others
 var graphics_menu: GraphicsMenu # null until it is opened for the first time
+var menu_hold := false # the game brakes while that menu is open, once the van has nearly stood still
 var ground_visuals := GroundVisuals.new()
 var lamps: VehicleLamps
 var halos: LampHalos # only where the profile has them
@@ -177,8 +178,10 @@ const SCREEN_BUTTON := Rect2(573,273,100,29)
 const TOUCH_FILL_REST := 0.34
 const TOUCH_FILL_PRESSED := 0.8
 const TOUCH_LABEL_REST := 0.5
-## What the driver holds down. It is let go when the window loses the focus and while «Графика» is open.
-const HELD := ["Throttle","drive_backward","Brakes","touch_throttle","touch_brakes","Steer Left","Steer Right","Handbrake","flight_up","flight_down"]
+## What the driver holds down. It is let go when the window loses the focus and, but for the brake keys, while
+## «Графика» is open.
+const HELD := ["Throttle","drive_backward","touch_throttle","touch_brakes","Steer Left","Steer Right","flight_up","flight_down"]
+const BRAKE_KEYS := ["Brakes","Handbrake"]
 ## No gravity reading (no sensor, or it is not running): tilt stays neutral until one arrives.
 const TILT_NO_SENSOR := "Датчик наклона недоступен"
 ## A browser may have no tilt sensor or keep it from the page (Godot's web build reads none at all):
@@ -877,7 +880,8 @@ func _physics_process(dt: float) -> void:
     if Input.is_action_just_pressed("graphics_menu"):
         _show_graphics(not _graphics_open())
     if _graphics_open():
-        _let_go() # the same arrows choose there
+        _let_go(HELD) # the same arrows choose there
+    menu_hold = _graphics_open() and not flight.active and (menu_hold or car.linear_velocity.length() < YAW_LIMIT)
     if Input.is_action_just_pressed("toggle_winter"):
         winter.toggle()
         _notify("Метель. Дворники включены." if winter.enabled else "Летний режим")
@@ -1072,7 +1076,7 @@ func _physics_process(dt: float) -> void:
     if not free_mode and not practice and run.state == Run.State.READY and (car.throttle_input < 0.05 or car.current_gear == 0) and not reverse:
         car.brake_input = 1.0
     car.handbrake_input = Input.get_action_strength("Handbrake")
-    if taxi.locked() or bus.locked():
+    if taxi.locked() or bus.locked() or menu_hold:
         car.throttle_input = 0.0
         car.brake_input = 1.0
     if car.eight_by_eight_variant<0:
@@ -1380,7 +1384,8 @@ func _show_map(open: bool, page := 0) -> void:
 func _graphics_open() -> bool:
     return graphics_menu != null and graphics_menu.visible
 
-## Opens or closes the menu «Графика». As with the map the ride goes on, but the pedals and the wheel are let go.
+## Opens or closes the menu «Графика». As with the map the ride goes on, but the pedals and the wheel are let go,
+## and a van that stands is held.
 func _show_graphics(open: bool) -> void:
     if not open:
         if _graphics_open():
@@ -1393,8 +1398,8 @@ func _show_graphics(open: bool) -> void:
     _show_map(false)
     graphics_menu.open()
 
-func _let_go() -> void:
-    for action: String in HELD:
+func _let_go(actions: Array) -> void:
+    for action: String in actions:
         Input.action_release(action)
 
 ## Which key comes next; under the map also the colours that are on it now.
@@ -2569,7 +2574,7 @@ func _notification(what: int) -> void:
         logbook.flush()
     if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
         _cancel_orbit_pointer()
-        _let_go()
+        _let_go(HELD+BRAKE_KEYS)
 
 ## Build version in the corner on phones, so a report names the installed APK.
 func _make_version_label() -> void:

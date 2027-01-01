@@ -54,6 +54,90 @@ func park(surface: String, grade: float, level: int) -> void:
 func climbed(from: Vector3) -> float:
     return (car.global_position-from).dot(platform.global_basis.z)
 
+## What a van does on a slope of 20 % in five seconds with the map or the menu «Графика» open, in metres up the
+## slope. `key` is held all the time, "" lets go of the brake just before.
+func rolled_under(panel: String, vehicle: String, key: String) -> float:
+    var eight := vehicle=="8x8"
+    game._set_eight_variant(0 if eight else -1)
+    await park("Dirt",0.20,DrivingAssist.SIMULATOR if vehicle=="«Симулятор»" else DrivingAssist.EXPEDITION)
+    if vehicle=="with a trailer":
+        var rig: Node3D = game.trailer_rig
+        var tow: RigidBody3D = rig.trailers[3]
+        var up := platform.global_basis
+        tow.global_transform = Transform3D(up,car.global_position-up.z*(rig.LENGTHS[3]+rig.hitch_offset().z))
+        PhysicsServer3D.body_set_state(tow.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,tow.global_transform)
+        rig._connect_hitch(tow)
+        await ticks(60)
+    if key!="Brakes":
+        Input.action_release("Brakes")
+    if not key.is_empty():
+        Input.action_press(key)
+    var at := car.global_position
+    if panel=="menu":
+        game._show_graphics(true)
+    else:
+        game._show_map(true)
+    await ticks(600)
+    var way := climbed(at)
+    game._show_graphics(false)
+    game._show_map(false)
+    for action in ["Brakes","Handbrake"]:
+        Input.action_release(action)
+    if vehicle=="with a trailer":
+        check(is_instance_valid(game.trailer_rig.attached),"%s: still coupled" % vehicle)
+        game.trailer_rig.detach()
+        game.trailer_rig.park_home(game.trailer_rig.trailers[3])
+    return way
+
+## A player who reads the menu cannot brake on a phone: the game holds a standing van for him.
+func the_menu_holds_the_van() -> void:
+    for vehicle: String in ["«Экспедиция»","«Симулятор»","8x8","with a trailer"]:
+        var map := await rolled_under("map",vehicle,"Brakes")
+        for key: String in ["","Brakes","Handbrake"]:
+            var menu := await rolled_under("menu",vehicle,key)
+            print("MENU ",vehicle,", ",key if key else "no key",": ",snappedf(menu,0.01)," m, braked under the map ",snappedf(map,0.01)," m")
+            check(absf(menu)<=absf(map)+0.1,"%s, %s: the menu holds it on 20 %% as the brake does under the map (%.2f m, %.2f m)" % [vehicle,key if key else "no key",menu,map])
+    game._set_eight_variant(-1)
+
+    await park("Dirt",0.20,DrivingAssist.SIMULATOR)
+    Input.action_release("Brakes")
+    game._show_graphics(true)
+    await ticks(60)
+    var held := car.brake_input
+    game._show_graphics(false)
+    await ticks(60)
+    check(held==1.0 and car.brake_input==0.0 and car.handbrake_input==0.0,"the brake of the menu is off when it closes (%.2f, then %.2f)" % [held,car.brake_input])
+    # Under way it rolls on without gas, and is held when it has come to rest.
+    await ticks(120)
+    var speed := car.linear_velocity.length()
+    game._show_graphics(true)
+    await ticks(120)
+    check(speed>1.0 and car.brake_input==0.0 and car.linear_velocity.length()>speed,"a van that rolls when the menu opens rolls on (%.1f, then %.1f m/s)" % [speed,car.linear_velocity.length()])
+    Input.action_press("Brakes")
+    await ticks(2)
+    check(car.brake_input==1.0,"and the key of the brake works in the menu")
+    await ticks(400)
+    Input.action_release("Brakes")
+    var at := car.global_position
+    await ticks(300)
+    check(car.brake_input==1.0 and absf(climbed(at))<0.1,"braked to a stand it stays there without the key (%.2f m)" % climbed(at))
+    game._show_graphics(false)
+    # In the air there is nothing to hold, and a landing under the menu begins anew.
+    await park("Dirt",0.0,DrivingAssist.EXPEDITION)
+    Input.action_release("Brakes")
+    await ticks(30)
+    game._show_graphics(true)
+    await ticks(10)
+    game.flight.start()
+    await ticks(30)
+    check(game.flight.active and not game.get("menu_hold"),"no hold in flight")
+    game.flight.stop()
+    car.linear_velocity = -car.global_basis.z*6.0
+    await ticks(10)
+    check(not game.flight.active and car.linear_velocity.length()>3.0 and car.brake_input==0.0,"a van that comes down rolling rolls on (%.1f m/s)" % car.linear_velocity.length())
+    game._show_graphics(false)
+    game._set_assist(DrivingAssist.SIMULATOR) # as before
+
 func _probe() -> void:
     game = load("res://lab.tscn").instantiate()
     root.add_child(game)
@@ -149,6 +233,8 @@ func _probe() -> void:
     check(is_equal_approx(car.stability_yaw_strength,yaws[1]),"the 8x8 does not depend on the level")
     game._set_eight_variant(-1)
     await ticks(3)
+
+    await the_menu_holds_the_van()
 
     # The key goes round and the choice is saved.
     await press("cycle_assist")
