@@ -41,6 +41,9 @@ const POIS := [
 ]
 const LOOP_CENTER := Vector2(0.0,143.0)
 const LOOP_RADII := Vector2(360.0,445.0)
+const POND := Vector2(-125.0,-341.0) # the water of the southern pond: its middle, its half axes, its top
+const POND_HALF := Vector2(52.0,28.0) # all of its edge lies in the ground, the shore is at about 0.8 of this
+const POND_LEVEL := -0.735
 const SPURS := [
     [Vector2(-355,71),Vector2(-235,48),Vector2(-143,17),Vector2(-75,5),Vector2(0,0)],
     [Vector2(15,376),Vector2(95,421),Vector2(169,497),Vector2(148,536),Vector2(136,565)],
@@ -150,7 +153,21 @@ static func sample(x: float,z: float) -> float:
     # A shallow basin on the south spur; keep the approach dry.
     var pond: float = pow((x+126.0)/69.0,2.0)+pow((z+339.0)/43.0,2.0)
     base=lerpf(-1.32+0.075*cos(x*0.13+z*0.12),base,smoothstep(0.08,1.2,pond))
+    base=_pond_bank(p,base,road)
     return DriftLayout.height(p,WashLayout.height(p,ClayClimb.height(p,Layout.shape_height(p,lerpf(inner,base,smoothstep(0.0,81.0,d))))))
+
+## The land falls away on two sides of the southern pond: a low grass bank holds the water there. `base` is the
+## land as it lies, `road` is 0 on a road and 1 beside it. Only what lies lower than the bank is raised.
+## The ground has a column only every 11 m here: a gentle shore and a wide crest, or the shore line has teeth.
+static func _pond_bank(p: Vector2,base: float,road: float) -> float:
+    var from := p-POND
+    var q := (from/POND_HALF).length() # 1 at the edge of the water
+    if q<0.3 or q>2.6:
+        return base
+    var out := from.length()*(1.0-1.0/q) # metres outside that edge
+    var bank := POND_LEVEL-1.15+1.7*smoothstep(-16.0,3.0,out)-0.36*maxf(out-9.0,0.0)-2.0*(1.0-road)
+    var gap := 0.4-absf(base-bank)
+    return maxf(base,bank)+(gap*gap*0.625 if gap>0.0 else 0.0)
 
 static func _sample_inner(x: float,z: float) -> float:
     var off: float = x-center_x(z)
@@ -187,8 +204,8 @@ static func grass_coverage(x: float,z: float) -> float:
         return inner*path_mask
     var dist := _road_distance(Vector2(x,z))
     var wide := maxf(smoothstep(0.0,36.0,outer),1.0-smoothstep(4.0,9.0,dist))
-    var pond := pow((x+126.0)/69.0,2.0)+pow((z+339.0)/43.0,2.0)
-    return lerpf(inner,smoothstep(4.0,12.0,dist)*smoothstep(0.62,1.19,pond),wide)*path_mask
+    var pond := ((point-POND)/POND_HALF).length_squared()
+    return lerpf(inner,smoothstep(4.0,12.0,dist)*smoothstep(0.75,1.35,pond),wide)*path_mask
 
 static func _clay_band(z: float) -> float:
     return _band(z,76.0,87.0,125.0,135.0)
@@ -953,7 +970,7 @@ func _open_scenery() -> void:
         var h: float=_rng.randf_range(1.2,2.6)
         _put("stone",Vector3(x,sample(x,z)+0.17*h,z),Vector3(h,h,h),Color("#8d8980"),_rng.randf()*TAU)
     _sign(-84,-302,"ЮЖНЫЙ ПРУД")
-    _put("box",Vector3(-102,sample(-102,-317)+0.18,-317),Vector3(2.2,0.18,1.1),Color("#6e5f4e"),0.17)
+    _put("box",Vector3(-103,POND_LEVEL+0.08,-321),Vector3(2.2,0.18,1.1),Color("#6e5f4e"),0.17)
     var pond:=MeshInstance3D.new()
     var disc:=CylinderMesh.new()
     disc.height=0.03
@@ -961,8 +978,8 @@ func _open_scenery() -> void:
     disc.bottom_radius=1.0
     disc.radial_segments=40
     pond.mesh=disc
-    pond.position=Vector3(-126,-0.75,-339)
-    pond.scale=Vector3(58.0,1.0,37.0)
+    pond.position=Vector3(POND.x,-0.75,POND.y)
+    pond.scale=Vector3(POND_HALF.x,1.0,POND_HALF.y)
     var mat:=StandardMaterial3D.new()
     mat.albedo_color=Color("#668d8e")
     mat.roughness=0.6
@@ -991,8 +1008,8 @@ func water_y_at_contact(point: Vector3) -> float:
         var left := 2.0*floorf(x*0.5)
         if absf(z-lerpf(_stream_z(left),_stream_z(left+2.0),(x-left)*0.5))<3.4 and point.y+0.022<-.305:
             return -.305
-    if ((Vector2(x,z)-Vector2(-126,-339))/Vector2(58,37)).length_squared()<.984 and point.y+0.022<-.735:
-        return -.735
+    if ((Vector2(x,z)-POND)/POND_HALF).length_squared()<.984 and point.y+0.022<POND_LEVEL:
+        return POND_LEVEL
     return -INF
 
 func ford_water_y() -> float:

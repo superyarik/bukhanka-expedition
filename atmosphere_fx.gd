@@ -20,7 +20,7 @@ const LAYER := "res://haze_layer.gdshader" # loaded when needed: a phone never b
 const PLACES := {
     &"mill":{"at":Vector2(-4,239),"reach":150.0,"half":Vector2(52,27),"share":1.0},
     &"stone":{"at":Vector2(468,65),"reach":160.0,"half":Vector2(82,27),"share":1.0},
-    &"pond":{"at":Vector2(-126,-339),"reach":150.0,"half":Vector2(64,45),"share":1.0},
+    &"pond":{"at":Vector2(-125,-341),"reach":150.0,"half":Vector2(58,36),"share":1.0},
     &"clay":{"at":Vector2(228,-199),"reach":110.0,"half":Vector2(21,24),"share":0.5},
 }
 const FOG_PLACE := &"mill"
