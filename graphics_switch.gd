@@ -33,6 +33,7 @@ var _game: Node3D # lab.gd
 var _env: Environment
 var _sun: DirectionalLight3D
 var _next := &""  # the last request, "" when it is being served
+var _keep := true # and whether it is the player's own
 var _slice := 0   # when this frame began to work, in microseconds
 var _told := false
 var _made: Array[Resource] = [] # the shaders of the profiles seen so far: one that nobody holds is made again
@@ -81,11 +82,13 @@ func start(game: Node3D, env: Environment, sun: DirectionalLight3D) -> void:
     for step: Callable in [_props,_ground,_air,_halos,_beams]: # the others were built for this profile
         step.call(profile,{})
 
-## The last of quick requests wins. A name that is not one of Settings.CHOICES asks for nothing.
-func request(wanted: StringName) -> void:
+## The last of quick requests wins. A name that is not one of Settings.CHOICES asks for nothing. Without `keep` it is
+## for this run only: `choice` and the file stay what the player has chosen.
+func request(wanted: StringName, keep := true) -> void:
     if wanted not in Settings.CHOICES:
         return
     _next = wanted
+    _keep = keep
     if busy:
         return
     busy = true
@@ -93,9 +96,10 @@ func request(wanted: StringName) -> void:
     while true:
         await _frame()
         var asked := _next
+        var kept := _keep
         _next = &""
         var error := await _change(resolve(asked))
-        if error == OK:
+        if error == OK and kept:
             choice = asked
             chosen = true
         if _next == &"":

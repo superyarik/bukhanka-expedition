@@ -489,6 +489,17 @@ func the_answer_comes_later() -> void:
         check(told==[[choice,OK]],"the_answer_comes_later: %s: then once %s" % [choice,told])
         game.graphics.settled.disconnect(hear)
 
+## The guard of «Авто» steps down for this run only.
+func a_request_that_is_not_kept() -> void:
+    await change(&"auto")
+    var saved := bytes(TEST_FILE)
+    var auto: StringName = game.graphics.profile.id
+    game.graphics.request(&"ultra",false)
+    await game.graphics.settled
+    check(game.graphics.profile.id==&"ultra" and game.graphics.choice==&"auto" and bytes(TEST_FILE)==saved,"a_request_that_is_not_kept: in force %s, chosen %s, the file as it was" % [game.graphics.profile.id,game.graphics.choice])
+    await change(&"auto")
+    check(game.graphics.profile.id==auto,"a_request_that_is_not_kept: «Авто» asked again is %s" % auto)
+
 func in_the_game() -> void:
     var words := {}
     for file: String in OTHERS:
@@ -510,6 +521,7 @@ func in_the_game() -> void:
     await quick_requests_last_wins()
     await the_answer_comes_later()
     await wrong_names_do_nothing()
+    await a_request_that_is_not_kept()
     await error_gives_back()
     await failed_save()
     if phone:
