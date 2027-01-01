@@ -33,10 +33,11 @@ func setup() -> void:
         sign.text = NAMES[variant]
         sign.font_size = 61
         sign.pixel_size = 0.0105
-        sign.outline_size = 12
+        sign.outline_size = 0
         sign.modulate = Color("#dbe5d2") if variant == 0 else Color("#f3ddae")
         sign.no_depth_test = false
         sign.double_sided = false # for the driver who looks in through the gate; from behind it would be mirrored
+        sign.alpha_cut = Label3D.ALPHA_CUT_DISCARD # the shader of the number of the bus: one of its own costs a phone its first start
         pad.add_child(sign)
         sign.position = Vector3(0,2.52,0.0)
 
