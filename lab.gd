@@ -1082,8 +1082,8 @@ func _physics_process(dt: float) -> void:
         _recover()
         return
     if free_mode:
-        safe_timer += dt
-        if safe_timer > 2.5 and car.get_wheel_contact_count() >= car.wheel_array.size()-int(car.eight_by_eight_variant>=0) and car.global_basis.y.dot(Vector3.UP) > 0.87:
+        safe_timer = safe_timer+dt if SummitLayout.calm(car) else 0.0
+        if safe_timer > 2.5 and car.get_wheel_contact_count() >= car.wheel_array.size()-int(car.eight_by_eight_variant>=0) and car.global_basis.y.dot(Vector3.UP) > 0.87 and SummitLayout.may_return(car.global_position,course.land(car.global_position.x,car.global_position.z)):
             last_safe = car.global_position + Vector3.UP * 0.13
             var flat_heading := -car.global_basis.z
             last_safe_yaw = atan2(-flat_heading.x,-flat_heading.z)

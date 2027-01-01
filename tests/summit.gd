@@ -44,6 +44,7 @@ func _run() -> void:
     probe_road()
     probe_surface()
     probe_faces()
+    probe_return()
     probe_feet()
     probe_front()
     probe_signs()
@@ -248,6 +249,42 @@ func probe_faces() -> void:
     check(cast==(L.ROCK.chunks.reduce(func(sum: int,arrays: Array) -> int: return sum+arrays[Mesh.ARRAY_INDEX].size()/3,0))-L.ROCK.road_corners/3 and widest<100.0 and parts.all(func(part: MeshInstance3D) -> bool: return part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF),
         "all of the rock casts a shadow, in pieces of at most %.0f m: %d triangles" % [widest,cast])
     check(drawn<=MOST_FACES and draws<=MOST_DRAWS,"%d triangles in %d draw calls, %d and %d are allowed" % [drawn,draws,MOST_FACES,MOST_DRAWS])
+
+## Where R may bring a van back to: see lab.gd, last_safe.
+func probe_return() -> void:
+    var wrong := PackedStringArray()
+    var may := func(p: Vector3) -> bool: return L.may_return(p,Terrain.land(p.x,p.z))
+    for i in L.ROCK.road.size():
+        if not may.call(L.ROCK.road[i]+Vector3.UP*0.5): wrong.append("road %d" % i)
+    for k in 12:
+        var p := L.TOP+Vector2.from_angle(k)*k
+        if not may.call(Vector3(p.x,L.TOP_Y+0.5,p.y)): wrong.append("top %s" % p)
+    for x in range(400,504,2):
+        for z: float in [338.0,341.0,344.0]:
+            if not may.call(Vector3(x,(Hangar.FLOOR_TOP if x>478 else Terrain.sample(x,z))+0.5,z)): wrong.append("the way in %d" % x)
+    check(wrong.is_empty(),"R may bring a van back to the whole road, the top, the apron and the hall: not to %s" % wrong)
+    wrong.clear()
+    var ledges := 0
+    for x in range(441,702,3):
+        for z in range(237,550,3):
+            var p := Vector2(x,z)
+            var land := Terrain.land(x,z)
+            if L.height(x,z,land,true)==land or L.road_gap(p).x<0.0 or p.distance_to(L.TOP)<L.TOP_RADIUS: continue
+            ledges += 1
+            if may.call(Vector3(x,L.height(x,z,0.0,true)+0.5,z)): wrong.append(str(p))
+    check(wrong.is_empty() and ledges>1000,"and to none of %d other places on the rock: %s" % [ledges,wrong.slice(0,5)])
+    var van := RigidBody3D.new()
+    van.freeze = true
+    root.add_child(van)
+    var says := []
+    for at: Vector3 in [Vector3(470,54,430),Vector3(8,2,-23)]:
+        for pose: Array in [[0.0,Vector3.ZERO,0.0],[0.15,Vector3(0,0.9,0),0.9],[0.5,Vector3.ZERO,0.0],[0.0,Vector3(1.5,0,0),0.0],[0.0,Vector3.ZERO,-5.0]]:
+            van.global_transform = Transform3D(Basis(Vector3.RIGHT,pose[0]),at)
+            van.angular_velocity = pose[1]
+            van.linear_velocity = Vector3(4,pose[2],0)
+            says.append(L.calm(van))
+    van.free()
+    check(says==[true,true,false,false,false,true,true,true,true,true],"a van that leans, rolls or falls is not calm near the rock; elsewhere nobody asks: %s" % [says])
 
 ## The height of the ground as it is drawn: its triangles are wide and lie up to half a metre under land(). Only the land,
 ## without the rock.

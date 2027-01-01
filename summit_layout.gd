@@ -79,6 +79,22 @@ static func road_gap(p: Vector2) -> Vector2:
         if gap<found.x: found = Vector2(gap,i)
     return found
 
+## Whether the van neither slides nor rolls. Asked only near the rock: there a van that falls comes onto its wheels now
+## and then, and R must not bring it back to such a place.
+static func calm(body: RigidBody3D) -> bool:
+    var p := body.global_position
+    if not BOUNDS.has_point(Vector2(p.x,p.z)): return true
+    var up := body.global_basis.y
+    var turning := body.angular_velocity
+    return up.y>0.94 and (turning-up*turning.dot(up)).length()<0.8 and absf(body.linear_velocity.y)<1.8
+
+## Whether R may bring a van back to `p`, where the height without the rock is `land`: near the rock only to the road, the
+## top, the hall and the open ground at the foot. From a ledge it could not drive on.
+static func may_return(p: Vector3,land: float) -> bool:
+    var at := Vector2(p.x,p.z)
+    if not BOUNDS.has_point(at) or road_gap(at).x<-1.2 or at.distance_to(TOP)<TOP_RADIUS-2.0: return true
+    return height(p.x,p.z,land,p.y>FLOOR+HALL_HEIGHT)==land
+
 ## The rock, its road and the road on the grass before it: nothing grows here.
 static func footprint(p: Vector2) -> bool:
     return BOUNDS.has_point(p) and (Geometry2D.is_point_in_polygon(p,ROCK.outline) or road_gap(p).x<0.6)

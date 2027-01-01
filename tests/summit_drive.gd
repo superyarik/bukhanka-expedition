@@ -262,29 +262,72 @@ func press(action: String) -> void:
 func stands() -> bool:
     return car.get_wheel_contact_count()==car.wheel_array.size() and car.global_basis.y.y>0.95
 
-func rescued() -> void:
-    for i: int in [93,L.turns()[1].first+12,478]:
-        var p := L.ROCK.road[i]
-        game._teleport(p+Vector3.UP*0.66,atan2(-L.heading(i).x,-L.heading(i).y))
+## Of the falls; -- --every=13 takes one in 13 metres of the whole road.
+func metres() -> Array:
+    for arg in OS.get_cmdline_user_args():
+        if arg.begins_with("--every="): return range(12,L.ROCK.road.size()-12,int(arg.trim_prefix("--every=")))
+    return [93,106,152,L.turns()[1].first+12,425,478,656]
+
+## It stands on the road for a while and then falls over the edge. It lies there, or rolls over its wheels, for much longer
+## than it takes to remember a place, and R brings it back onto the road.
+func fall(i: int) -> void:
+    var p := L.ROCK.road[i]
+    game._teleport(p+Vector3.UP*0.66,atan2(-L.heading(i).x,-L.heading(i).y))
+    Input.action_press("Handbrake")
+    await ticks(420)
+    var before := car.global_position
+    check(game.last_safe.distance_to(before)<0.5,"where it stands on the road at metre %d is remembered" % i)
+    var out := 1.0 if lowest(i,1.0)<lowest(i,-1.0) else -1.0
+    var over := L.beside(i,out*(L.ROCK.half[i]+1.8))
+    car.global_position = Vector3(over.x,maxf(p.y,game.course.sample(over.x,over.y))+0.9,over.y)
+    PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,car.global_transform)
+    car.linear_velocity = Vector3(over.x-p.x,0,over.y-p.z).normalized()*4.0
+    release()
+    var under := -99.0
+    for t in 720: # 6 s
+        await physics_frame
+        under = maxf(under,game.course.sample(car.global_position.x,car.global_position.z)-car.global_position.y)
+    var fell := p.y-car.global_position.y
+    var lies := car.global_position
+    await back_on_the_road("over the edge at metre %d, %.1f m down" % [i,fell],i)
+    print("RESCUE metre %d: fell %.1f m to %s, at most %.1f m in the rock, back at %s" % [i,fell,lies,under,car.global_position])
+    check(under<1.0 and (fell>1.5 or metres().size()>7),"it lies %.1f m lower, not in the rock" % fell)
+
+## Off the road on the inner side of the first hairpin: over the shoulder and down to the leg below.
+func off_the_inner_side() -> void:
+    for i: int in [150,153,156]:
+        var way := L.heading(i)
+        var inward := way.orthogonal()*(-1.0 if L.beside(i,1.0).distance_to(L.beside(i+12,0.0))<L.beside(i,-1.0).distance_to(L.beside(i+12,0.0)) else 1.0)
+        game._teleport(L.ROCK.road[i]+Vector3.UP*0.66,atan2(-inward.x,-inward.y))
         Input.action_press("Handbrake")
-        await ticks(420) # long enough to be remembered as a safe place
-        var before := car.global_position
-        # Over the edge: it comes to lie somewhere on the face of the rock.
-        var out := 1.0 if p.y-game.course.sample(L.beside(i,9.0).x,L.beside(i,9.0).y)>3.0 else -1.0
-        var over := L.beside(i,out*(L.ROCK.half[i]+2.2))
-        car.global_position = Vector3(over.x,p.y+1.5,over.y)
-        PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,car.global_transform)
-        car.linear_velocity = Vector3(over.x-p.x,0,over.y-p.z).normalized()*5.0
+        await ticks(330)
         release()
-        await ticks(200)
-        var fell := p.y-car.global_position.y
-        var under: float = game.course.sample(car.global_position.x,car.global_position.z)-car.global_position.y
-        await press("reset_car")
-        Input.action_press("Handbrake")
-        await ticks(150)
-        print("RESCUE metre %d: fell %.1f m, %.1f m under the rock, back at %s, %.1f m from before" % [i,fell,under,car.global_position,car.global_position.distance_to(before)])
-        check(fell>1.5 and under<1.0,"it lies on the rock %.1f m lower at metre %d, not in it" % [fell,i])
-        check(stands() and car.global_position.distance_to(before)<1.0 and L.road_gap(flat(car.global_position)).x<-2.0,"R brings it back onto the road at metre %d" % i)
+        for t in 900:
+            await physics_frame
+            if car.linear_velocity.length()<4.0: Input.action_press("Throttle",0.6)
+            else: Input.action_release("Throttle")
+        release()
+        print("INNER metre %d: to %s, %.1f m from the edge" % [i,car.global_position,L.road_gap(flat(car.global_position)).x])
+        await back_on_the_road("off the inner side at metre %d" % i,i)
+
+func back_on_the_road(from: String,i: int) -> void:
+    await press("reset_car")
+    Input.action_press("Handbrake")
+    await ticks(150)
+    var gap := L.road_gap(flat(car.global_position))
+    check(stands() and gap.x<-1.2,"%s: R brings it back upright onto the road, at metre %d (%.1f m from the edge)" % [from,int(gap.y),gap.x])
+
+## Of the ground beside metre `i`.
+func lowest(i: int,side: float) -> float:
+    var low := INF
+    for off: float in [4.0,7.0,10.0]:
+        var p := L.beside(i,side*(L.ROCK.half[i]+off))
+        low = minf(low,game.course.sample(p.x,p.y))
+    return low
+
+func rescued() -> void:
+    for i: int in metres(): await fall(i)
+    await off_the_inner_side()
     # Under the surface of the rock: back by itself.
     var last := car.global_position
     car.global_position -= Vector3.UP*12.0
