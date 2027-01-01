@@ -29,15 +29,17 @@ func _run() -> void:
     await _hold(["Throttle"],4.0)
     await _switch("toggle_night",game.day_night)
     await _switch("toggle_winter",game.winter)
-    for night in [false,true]:
-        if night:
-            await _switch("toggle_night",game.day_night)
-        for place: Vector2 in PLACES.values():
-            for turn in 4:
-                _put(place,turn*PI/2)
-                await _wait(0.8)
+    for place: Vector2 in PLACES.values():
+        for turn in 4:
+            _put(place,turn*PI/2)
+            await _wait(0.5)
+            await _all_kinds()
     await _switch("toggle_night",game.day_night)
-    await _all_kinds()
+    for place: Vector2 in PLACES.values():
+        for turn in 4:
+            _put(place,turn*PI/2)
+            await _wait(0.8)
+    await _switch("toggle_night",game.day_night)
     for variant in 2:
         game._set_eight_variant(variant)
         _expect(game.car.eight_by_eight_variant==variant,"8x8 number %d is driven" % variant)
@@ -47,10 +49,13 @@ func _run() -> void:
         await _fly()
         await _switch("toggle_night",game.day_night)
         await _switch("toggle_night",game.day_night)
+        await _all_kinds()
     print("TOUR done")
 
-## The whole world as the warm-up of an app draws it: what this drive passes by, and each headlamp alone.
+## The whole world as the warm-up of an app draws it: what this drive passes by. What is in sight here is drawn with it,
+## by day and with both headlamps and each of them alone.
 func _all_kinds() -> void:
+    game.warmup.queue_free()
     game.warmup = game.ShaderWarmup.new()
     game.add_child(game.warmup)
     game.warmup.brief = false
