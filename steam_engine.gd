@@ -10,14 +10,16 @@ const CHIMNEY := Vector3(-1.18,5.13,0.0) # the middle of its opening
 const CHANGE_M := 70.0
 const RAIL_TOP := 0.1625 # over the ground
 const LAMPLIGHT := Color("#ffd690")
-## What a vehicle runs into: the buffer beam, the running gear, the boiler, the cab, the tender. From the ground up,
-## and nowhere wider than what one sees.
+## What a vehicle runs into: the buffer beam, the running gear, the boiler, its casing, the cab, the tank of the
+## tender, the coal. From the ground up, and nowhere wider or higher than what one sees.
 const HULL := [
     AABB(Vector3(0.85,-RAIL_TOP,-0.90),Vector3(0.60,1.24+RAIL_TOP,1.80)),
     AABB(Vector3(-10.40,-RAIL_TOP,-1.51),Vector3(11.25,2.95+RAIL_TOP,3.02)),
-    AABB(Vector3(-10.40,2.95,-1.03),Vector3(11.00,2.05,2.06)),
+    AABB(Vector3(-10.40,2.95,-1.03),Vector3(11.00,1.46,2.06)),
+    AABB(Vector3(-5.53,4.41,-0.50),Vector3(4.75,0.57,1.00)),
     AABB(Vector3(-12.93,-RAIL_TOP,-1.55),Vector3(2.53,4.90+RAIL_TOP,3.10)),
-    AABB(Vector3(-21.50,-RAIL_TOP,-1.55),Vector3(8.57,3.95+RAIL_TOP,3.10)),
+    AABB(Vector3(-21.50,-RAIL_TOP,-1.55),Vector3(8.57,3.25+RAIL_TOP,3.10)),
+    AABB(Vector3(-19.34,3.25,-1.55),Vector3(6.41,0.70,3.10)),
 ]
 var glow: MeshInstance3D
 var lamp: StandardMaterial3D

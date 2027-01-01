@@ -8,7 +8,8 @@ The wheelbase (9.75, with the tender 20.69), the wheels (1.5, 0.9 and 1.05) and 
 series; the rest was measured on photographs of the engine, after their cameras had been found from the wheels. What a
 layman does not miss is left out: pipes, rivets, valves, the inside of the cab.
 
-Nodes: `near`, `far` (the same outline in a seventh of the triangles; seen from afar, and the shadow of both) and `glow`,
+Nodes: `near`, `far` (the same outline in a seventh of the triangles; seen from afar, and the shadow of both, so its boiler,
+wheels, casing and the like lie a few centimetres inside of the near ones: what sticks out shades the near mesh) and `glow`,
 the headlamp, the two small lamps and the side windows of the cab a little before the glass of the other two: it is shown
 at night only. The colours are in the vertices, so each node is one surface. `engine` is the sort of material of the
 dull parts in the cabin of the van, `glow` of its lamps: no new shader.
@@ -231,14 +232,14 @@ def wheel(mesh, x, side, radius, near, pin=None):
     turn = 0.0 if pin is None else pin + 180.0 / sides
     angles = [turn + 360.0 * k / sides for k in range(sides + 1)]
     rim = radius * (0.84 if near else 0.80)
-    deep = -0.030 if near else 0.0
+    face, deep = (0.0, -0.030) if near else (-0.020, -0.060)
     for a, b in zip(angles, angles[1:]):
-        mesh.face([at(radius, a), at(radius, b), at(rim, b), at(rim, a)], "tyre", way)
+        mesh.face([at(radius, a, face), at(radius, b, face), at(rim, b, face), at(rim, a, face)], "tyre", way)
         if near:  # the tread; one sees it from in front
             mesh.face([at(radius, a), at(radius, b), at(radius, b, TYRE[0] - TYRE[1]), at(radius, a, TYRE[0] - TYRE[1])], "steel",
                       np.array(at(1.0, (a + b) / 2)) - at(0.0, 0.0))
     if not near:
-        mesh.face([at(rim, a) for a in angles[:-1]], "wheel", way)
+        mesh.face([at(rim, a, deep) for a in angles[:-1]], "wheel", way)
         return
     mesh.face([at(radius, a, TYRE[0] - TYRE[1]) for a in angles[:-1]], "frame", (0.0, -side, 0.0))
     if pin is None:  # leading wheel
@@ -298,10 +299,10 @@ def cylinders(mesh, near):
     for side in (1, -1):
         section = [(0.62, 0.50), (1.20, 0.46), (1.40, 0.58), (1.48, 0.72), (1.48, 1.30), (1.38, 1.50), (1.15, 1.60), (0.62, 1.60)]
         if not near:
-            section = [(0.62, 0.50), (1.48, 0.60), (1.48, 1.36), (1.15, 1.60), (0.62, 1.60)]
+            section = [(0.62, 0.52), (1.45, 0.66), (1.45, 1.30), (1.14, 1.57), (0.62, 1.57)]
         section = section if side > 0 else [(-y, z) for y, z in section[::-1]]
-        flat = next(k for k in range(len(section)) if abs(section[k][0]) == 1.48 and abs(section[(k + 1) % len(section)][0]) == 1.48)
-        mesh.prism(section, -2.25, -0.78, "trim", smooth=near, skip=(flat,) if near else ())
+        flat = next(k for k in range(len(section)) if abs(section[k][0]) == abs(section[(k + 1) % len(section)][0]) > 1.4)
+        mesh.prism(section, -2.25, -0.78 if near else -0.80, "trim", smooth=near, skip=(flat,) if near else ())
         if not near:
             continue
         framed(mesh, lambda u, v: (u, side * 1.48, v), ((-2.25, -0.78), (0.72, 1.30)), 0.06, "trim", (0, side, 0), line=0.03)
@@ -321,7 +322,7 @@ def boiler(mesh, near):
     turn = 90.0 + 180.0 / sides
     at = (0.0, 0.0, AXIS)
     mesh.turned((-10.45, 0.0, AXIS), (1, 0, 0), [(0.0, ROUND + 0.02), (1.60, ROUND + 0.02), (1.60, ROUND - 0.02), (7.50, ROUND - 0.02),
-                (7.50, ROUND), (10.47, ROUND)] if near else [(0.0, ROUND), (10.50, ROUND)], sides,
+                (7.50, ROUND), (10.47, ROUND)] if near else [(0.0, ROUND - 0.055), (10.50, ROUND - 0.055)], sides,
                 ["trim", "trim", "boiler", "trim", "smokebox", "smokebox"] if near else "boiler", turn, first=False, last=not near)
     if near:  # two bands round the barrel
         for x in (-4.55, -6.60):
@@ -361,11 +362,11 @@ def on_top(mesh, near):
                     12, ["smokebox", "smokebox", "smokebox", "trim", "trim", "hole", "hole"], first=False, last=False)
         mesh.face([(x + 0.3 * np.cos(w), 0.3 * np.sin(w), top - 0.28) for w in np.arange(12) * np.pi / 6], "hole", (0, 0, 1))
     else:
-        mesh.turned((x, 0, 4.30), (0, 0, 1), [(0.0, 0.40), (top - 4.30, 0.38)], 8, ["smokebox", "smokebox", "hole"], first=False)
+        mesh.turned((x, 0, 4.30), (0, 0, 1), [(0.0, 0.34), (top - 4.30, 0.34)], 8, ["smokebox", "smokebox", "hole"], first=False)
     narrow = [(0.30, 4.30), (0.27, 4.88), (0.15, 5.00), (-0.15, 5.00), (-0.27, 4.88), (-0.30, 4.30)]
     broad = [(0.52, 4.25), (0.50, 4.82), (0.36, 4.98), (-0.36, 4.98), (-0.50, 4.82), (-0.52, 4.25)]
     if not near:
-        narrow, broad = [(0.30, 4.30), (0.24, 4.98), (-0.24, 4.98), (-0.30, 4.30)], [(0.52, 4.25), (0.44, 4.98), (-0.44, 4.98), (-0.52, 4.25)]
+        narrow, broad = [(0.28, 4.30), (0.20, 4.93), (-0.20, 4.93), (-0.28, 4.30)], [(0.50, 4.25), (0.38, 4.93), (-0.38, 4.93), (-0.50, 4.25)]
     tone = ["trim", "boiler", "roof", "boiler", "trim"] if near else ["trim", "roof", "trim"]
     mesh.prism(narrow, -3.25, x - 0.30, "boiler", ends=(False, False), inks=tone + ["boiler"], skip=(len(narrow) - 1,))
     mesh.prism(broad, -5.53, -3.15, "boiler", inks=tone + ["boiler"], skip=(len(broad) - 1,))
@@ -380,7 +381,7 @@ def on_top(mesh, near):
         mesh.turned((-9.95, 0.33, 4.62), (1, 0, 0), [(0.0, 0.16), (0.62, 0.16)], 8, "trim")
         mesh.box((-9.75, 0.20, 4.25), (-9.50, 0.46, 4.52), "trim", skip="bt")
     else:
-        mesh.turned(lamp, (1, 0, 0), [(0.0, 0.25), (0.54, 0.27)], 8, ["trim", "trim", "lens"], first=False)
+        mesh.turned(lamp, (1, 0, 0), [(0.0, 0.20), (0.53, 0.245)], 8, ["trim", "trim", "lens"], first=False)
 
 
 def boards(mesh, near):
@@ -456,7 +457,7 @@ def front(mesh, near):
         text(mesh, "5248", lambda u, v: (0.892, 0.58 + u, 1.00 + v), 0.17, (1, 0, 0), thick=0.17)
         text(mesh, "Л", lambda u, v: (0.892, -0.52 + u, 1.00 + v), 0.17, (1, 0, 0), thick=0.17)
     else:
-        mesh.box((0.88, -0.16, 0.92), (COUPLERS[0], 0.16, 1.22), "steel", skip="r")
+        mesh.box((0.88, -0.14, 0.94), (COUPLERS[0], 0.14, 1.19), "steel", skip="r")
 
 
 def frame(mesh, near):
@@ -514,8 +515,9 @@ def cab(mesh, near):
                 mesh.box((-12.72, low, z - 0.02), (-12.34, high, z + 0.02), "trim", skip="fr" + ("s" if side > 0 else "l"))
             mesh.bar((-12.50, side * 1.53, 2.10), (-12.50, side * 1.53, 3.85), 0.035, 0.035, "steel", ends=False)
         else:
-            mesh.plate(place, [rear, PANES[0][0], PANES[1][1], fore], [FLOOR, SILL, HEAD, EAVES], lambda i, j: "glass" if i == 1 and j == 1 else "cab", way)
-            mesh.plate(lambda u, v: (u, side * (WALL + 0.03), v), [-11.95, -10.70], [2.27, 2.53], lambda i, j: "rod", way)
+            rows = [(FLOOR, None), (2.27, "rod"), (2.53, None), (SILL, "glass"), (HEAD, None), (EAVES, None)]  # the number, the windows
+            for (low, ink), (high, _) in zip(rows, rows[1:]):
+                mesh.plate(place, [rear, PANES[0][0], PANES[1][1], fore] if ink else [rear, fore], [low, high], lambda i, j: ink if i == 1 else "cab", way)
     arch = roof(near)
     # The roof stands a little over both ends; over the front wall it falls to the boiler
     for (ya, za), (yb, zb) in zip(arch, arch[1:]):
@@ -530,6 +532,7 @@ def cab(mesh, near):
         place = lambda u, v: (fore, side * u, v)
         if near:
             mesh.plate(place, [0.95, 1.12, 1.44, WALL], [FLOOR, SILL, HEAD, EAVES], lambda i, j: "glass" if i == 1 and j == 1 else "cab", (1, 0, 0))
+            mesh.face([place(*p) for p in ((0.95, EAVES), (1.485, EAVES), (1.395, 4.26), (0.95, 4.50))], "cab", (1, 0, 0))  # up under the roof
         else:
             mesh.plate(place, [0.95, WALL], [FLOOR, EAVES], lambda i, j: "cab", (1, 0, 0))
     # Behind it is dark: a wall a hand inside of the open back
@@ -559,7 +562,7 @@ def tender(mesh, near):
     mesh.face([(BUNKER_END[1], BODY, MID), (BUNKER_END[1], -BODY, MID), (BUNKER_END[0], -BODY, HIGH), (BUNKER_END[0], BODY, HIGH)], "tender", (-1, 0, 1))
     mesh.face([(TANK, BODY, LOW), (TANK, -BODY, LOW), (TANK, -BODY, HIGH), (TANK, BODY, HIGH)], "frame", (1, 0, 0))
     # The hood behind the cab
-    hood = [(1.52, 3.90), (1.30, 4.32), (0.80, 4.50), (-0.80, 4.50), (-1.30, 4.32), (-1.52, 3.90)] if near else [(1.45, 3.90), (0.95, 4.48), (-0.95, 4.48), (-1.45, 3.90)]
+    hood = [(1.52, 3.90), (1.30, 4.32), (0.80, 4.50), (-0.80, 4.50), (-1.30, 4.32), (-1.52, 3.90)] if near else [(1.45, 3.90), (0.93, 4.43), (-0.93, 4.43), (-1.45, 3.90)]
     mesh.prism(hood, -14.55, TANK + 0.02, "trim", skip=(len(hood) - 1,))
     coal(mesh, near)
     # Frame, bogies, coupler
@@ -577,7 +580,7 @@ def tender(mesh, near):
                 mesh.face([at(0.525, k, n, TYRE[0]) for k in range(n)], "frame", (0, -side, 0))
                 mesh.box((x - 0.13, min(side * 0.98, side * 1.16), 0.38), (x + 0.13, max(side * 0.98, side * 1.16), 0.72), "steel", skip="s" if side > 0 else "l")
             else:
-                mesh.face([at(0.525, k, n, TYRE[1]) for k in range(n)], "steel", (0, side, 0))
+                mesh.face([at(0.525, k, n, TYRE[1] - 0.06) for k in range(n)], "steel", (0, side, 0))
         if near:
             for b, a in (TENDER[:2], TENDER[2:]):  # the side of a bogie is one plate with a hole to each side of its springs
                 y, m = side * 1.05, (a + b) / 2
@@ -602,7 +605,7 @@ def coal(mesh, near):
                  [0.0, 0.34, 0.50, 0.30, 0.02], [-0.10, -0.04, 0.02, -0.05, -0.10]]
         xs, ys = np.linspace(-14.45, -18.95, 6), np.linspace(-1.46, 1.46, 5)
     else:
-        rises, xs, ys = [[0.0, 0.50, 0.0], [0.0, 0.70, 0.0], [-0.05, 0.0, -0.05]], np.linspace(-14.45, -18.95, 3), np.linspace(-1.46, 1.46, 3)
+        rises, xs, ys = [[0.0, 0.30, 0.0], [0.0, 0.50, 0.0], [-0.10, 0.0, -0.10]], np.linspace(-14.45, -18.95, 3), np.linspace(-1.46, 1.46, 3)
     shift = lambda i, j: (0.16 * np.sin(5.1 * i + 2.3 * j) if 0 < i < len(xs) - 1 else 0.0, 0.10 * np.cos(3.7 * i + 4.1 * j) if 0 < j < len(ys) - 1 else 0.0)
     at = lambda i, j: (xs[i] + shift(i, j)[0], ys[j] + shift(i, j)[1], HIGH - 0.10 + rises[i][j])
     for i in range(len(xs) - 1):
@@ -615,14 +618,15 @@ def coal(mesh, near):
 
 
 def glow():
-    """What burns at night, 6 mm before the glass it stands for. Of the front windows only a strip beside the boiler
+    """What burns at night, 3 cm before the glass it stands for: less is lost in the steps of the depth buffer from 60 m on,
+    as seen from the cabin of the van. Of the front windows only a strip beside the boiler
     would show, in the shape of a letter: they stay dark."""
     mesh = Mesh()
     lamp = lambda x, y, z, r, n: mesh.face([(x, y + r * np.cos(2 * np.pi * k / n), z + r * np.sin(2 * np.pi * k / n)) for k in range(n)], "white", (1, 0, 0))
-    lamp(0.626, 0.0, 4.21, 0.235, 12)
+    lamp(0.65, 0.0, 4.21, 0.235, 12)
     for side in (1, -1):
-        lamp(0.966, side * 0.72, 1.64, 0.115, 8)
-        mesh.plate(lambda u, v: (u, side * (WALL + 0.006), v), [PANES[0][0], PANES[0][1], PANES[1][0], PANES[1][1]], [SILL, HEAD],
+        lamp(0.99, side * 0.72, 1.64, 0.115, 8)
+        mesh.plate(lambda u, v: (u, side * (WALL + 0.03), v), [PANES[0][0], PANES[0][1], PANES[1][0], PANES[1][1]], [SILL, HEAD],
                    lambda i, j: None if i == 1 else "white", (0, side, 0))
     return mesh
 
