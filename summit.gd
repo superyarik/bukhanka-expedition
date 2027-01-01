@@ -7,6 +7,12 @@ const RED := Color("#a8392c")
 const BLACK := Color("#26282a")
 const POST := Color("#6a6c66")
 const BLUE := Color("#334c55")
+## «15» of flat pieces, 0.28 m high.
+const FIFTEEN: Array[PackedVector2Array] = [
+    [Vector2(-.115,-.14),Vector2(-.065,-.14),Vector2(-.065,.14),Vector2(-.105,.14),Vector2(-.175,.085),Vector2(-.155,.05),Vector2(-.115,.075)],
+    [Vector2(.005,.095),Vector2(.165,.095),Vector2(.165,.14),Vector2(-.04,.14),Vector2(-.04,-.01),Vector2(.005,.01)],
+    [Vector2(-.04,-.01),Vector2(.005,.01),Vector2(.07,.045),Vector2(.14,.02),Vector2(.17,-.045),Vector2(.125,-.035),Vector2(.105,-.01),Vector2(.07,.003),Vector2(.0,-.02)],
+    [Vector2(.17,-.045),Vector2(.14,-.115),Vector2(.07,-.14),Vector2(-.04,-.125),Vector2(-.03,-.085),Vector2(.07,-.095),Vector2(.11,-.075),Vector2(.125,-.035)]]
 
 var _st: SurfaceTool
 
@@ -99,6 +105,14 @@ func _warning(course: Node3D,i: int,way: int,bend: float) -> void:
         if bend<0.0: # to the left
             for k in piece.size(): piece[k].x = -piece[k].x
         _flat(middle,piece,BLACK,.024)
+    # Under it the speed for the turn: a heavy car slides out of it when it drives faster.
+    var plate := at*Transform3D(Basis.IDENTITY,Vector3(0,1.55,0))
+    for ring: Array in [[.37,RED,0.0],[.285,WHITE,.012]]:
+        var round_plate := PackedVector2Array()
+        for k in 12: round_plate.append(Vector2.from_angle(TAU*k/12.0)*ring[0])
+        _flat(plate,round_plate,ring[1],ring[2])
+        if ring[1]==RED: _flat(plate*Transform3D(Basis(Vector3.UP,PI),Vector3(0,0,-.004)),round_plate,POST)
+    for piece: PackedVector2Array in FIFTEEN: _flat(plate,piece,BLACK,.024)
 
 ## A red board with white arrows at the outer edge of a turn.
 func _chevron(course: Node3D,i: int,bend: float) -> void:

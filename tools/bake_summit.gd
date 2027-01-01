@@ -36,11 +36,16 @@ const WALL_SOUTH := 317.0
 const WALL_NORTH := 366.0
 const WALL_X := 478.24       # behind the front of the portal
 const PORTAL_HALF := 8.25    # the rock ends under the concrete, which goes to 8.48 m
-const CREST: Array[Vector3] = [ # edge of the wall: x, height over the floor, z
-    Vector3(482.4,19.5,318.2),Vector3(481.2,24.5,323.6),Vector3(482.9,25.3,329.9),Vector3(481.4,29.6,334.2),Vector3(483.3,28.6,341.0),
-    Vector3(481.3,27.0,346.6),Vector3(483.0,26.4,352.6),Vector3(481.2,22.0,358.0),Vector3(482.6,18.4,365.8)]
+const WALL_TOP_X := 482.4    # about the line of its edge
+## It stands nearly upright: pillars of broken rock, some before and some behind the others. Each: where it begins and
+## ends, metres behind the front of the portal, height over the floor, and whether the gap after it goes in like a cleft.
+const PILLARS := [
+    [318.2,321.4,1.9,18.6,false],[322.9,328.3,-0.4,23.4,false],[329.8,333.2,2.0,25.0,true],[334.9,341.2,0.5,29.4,false],
+    [342.5,345.6,1.9,28.6,true],[347.1,353.0,0.2,27.6,false],[354.3,357.2,2.3,24.6,false],[358.5,362.5,-0.1,22.6,false],[363.6,365.8,1.3,18.6,false]]
 
 var rng := RandomNumberGenerator.new()
+var crest: Array[Vector3] = []         # edge of the wall: x, height over the floor, z
+var upright: Array[Vector3] = []       # the corners in the wall, in the world
 var ribs := FastNoiseLite.new()
 var rough := FastNoiseLite.new()
 var road := PackedVector3Array()
@@ -83,6 +88,7 @@ func _run() -> void:
     rough.frequency = 1.0/17.0
     rough.fractal_octaves = 2
     _lay_road()
+    _lay_wall()
     _outline()
     _stretch()
     _place_corners()
@@ -156,13 +162,54 @@ func _smooth(values: PackedFloat32Array,rounds: int) -> PackedFloat32Array:
 func beside(i: int,off: float) -> Vector2:
     return Vector2(road[i].x,road[i].z)+Vector2(-along[i].y,along[i].x)*off
 
+# ---------------------------------------------------------------------------- the wall over the gate
+
+## The corners of the pillars: each has a left and a right edge, broken two times on the way up. Over a break the rock
+## stands back on a ledge or comes forward a little.
+func _lay_wall() -> void:
+    for k in PILLARS.size():
+        var pillar: Array = PILLARS[k]
+        var tall: float = pillar[3]
+        var breaks := [tall*rng.randf_range(0.34,0.46),tall*rng.randf_range(0.66,0.78)]
+        var turn := rng.randf_range(-0.45,0.45) # it does not look straight ahead
+        var slant := rng.randf_range(0.4,1.3)*(1.0 if k<4 else -1.0)
+        var back := [0.0,rng.randf_range(0.5,0.9),0.0]
+        back[2] = back[1]+(rng.randf_range(0.5,0.9) if k%3!=1 else -0.35)
+        if k%3==2: back[1] = -0.3
+        for side in 2:
+            var z: float = pillar[side]
+            var at := func(y: float,part: int,lean: float) -> Vector3:
+                return Vector3(WALL_X+pillar[2]+back[part]+lean+turn*(side*2-1)+rng.randf_range(-.16,.16),Layout.FLOOR+y,z+rng.randf_range(-.18,.18))
+            var skew := rng.randf_range(-0.9,0.9)
+            var line: Array[Vector3] = []
+            line.append(at.call(breaks[0]*0.5,0,0.05))
+            line.append(at.call(breaks[0]+skew,0,0.15))
+            line.append(at.call(breaks[0]+skew+rng.randf_range(0.8,1.1),1,0.15))
+            line.append(at.call((breaks[0]+breaks[1])*0.5,1,0.3))
+            line.append(at.call(breaks[1]-skew,1,0.4))
+            line.append(at.call(breaks[1]-skew+rng.randf_range(0.8,1.1),2,0.45))
+            if tall-breaks[1]>7.0: line.append(at.call((breaks[1]+tall)*0.5+0.5,2,0.6))
+            for p in line:
+                if p.x<WALL_X+0.25 and absf(p.z-341.0)<PORTAL_HALF+2.5: p.x = WALL_X+0.25
+                if (Vector2(p.z,p.y)-Vector2(341.0,Layout.FLOOR+1.5)).length()>PORTAL_HALF+1.1: upright.append(p)
+            # The edge is broken off aslant and lies further back.
+            crest.append(Vector3(WALL_X+maxf(pillar[2]+back[2],0.0)+rng.randf_range(1.3,2.4),tall+slant*(side*2-1),z))
+        if pillar[4]: # the cleft after it
+            var z: float = (pillar[1]+PILLARS[k+1][0])*0.5
+            var low: float = minf(tall,PILLARS[k+1][3])-0.6
+            var deep: float = maxf(pillar[2],PILLARS[k+1][2])+1.9
+            for part: float in [0.18,0.38,0.58,0.78]:
+                var p := Vector3(WALL_X+deep+part*0.8,Layout.FLOOR+low*part,z+rng.randf_range(-.15,.15))
+                if (Vector2(p.z,p.y)-Vector2(341.0,Layout.FLOOR+1.5)).length()>PORTAL_HALF+1.1: upright.append(p)
+            crest.append(Vector3(WALL_X+deep+1.4,lerpf(crest[-1].y,PILLARS[k+1][3],0.5)-1.3,z))
+
 # ---------------------------------------------------------------------------- the foot
 
 func _outline() -> void:
     var ends := _wall_ends()
     cut.append(Vector2(400,ends[0][0].z))
     for at: Vector3 in ends[0]: cut.append(Vector2(at.x,at.z))
-    for c in CREST: cut.append(Vector2(c.x,c.z))
+    for c in crest: cut.append(Vector2(c.x,c.z))
     for k in range(ends[1].size()-1,-1,-1): cut.append(Vector2(ends[1][k].x,ends[1][k].z))
     cut.append(Vector2(400,ends[1][0].z))
     const MIDDLE := Vector2(562,401)
@@ -235,8 +282,8 @@ func _stretch() -> void:
                 field[k] = Layout.TOP_Y
             elif not inside(p):
                 field[k] = land(p.x,p.y)
-                if p.y>WALL_SOUTH and p.y<WALL_NORTH and p.x>CREST[0].x-4.0 and p.x<500.0: field[k] = Layout.FLOOR+22.0
-            elif p.y>WALL_SOUTH and p.y<WALL_NORTH and p.x<CREST[0].x+4.0:
+                if p.y>WALL_SOUTH and p.y<WALL_NORTH and p.x>WALL_TOP_X-4.0 and p.x<500.0: field[k] = Layout.FLOOR+22.0
+            elif p.y>WALL_SOUTH and p.y<WALL_NORTH and p.x<WALL_TOP_X+4.0:
                 field[k] = Layout.FLOOR+_crest_at(p.y)
             else:
                 field[k] = lerpf(land(p.x,p.y),100.0,0.4)
@@ -264,9 +311,9 @@ func _peak(peak: Array,p: Vector2) -> float:
     return Layout.TOP_Y+peak[1]*(1.0-1.2*maxf(minf(d,1.4)-0.3,0.0))-2.7*peak[2]*maxf(d-1.4,0.0)
 
 func _crest_at(z: float) -> float:
-    for i in CREST.size()-1:
-        if z<=CREST[i+1].z: return lerpf(CREST[i].y,CREST[i+1].y,clampf((z-CREST[i].z)/(CREST[i+1].z-CREST[i].z),0.0,1.0))
-    return CREST[-1].y
+    for i in crest.size()-1:
+        if z<=crest[i+1].z: return lerpf(crest[i].y,crest[i+1].y,clampf((z-crest[i].z)/(crest[i+1].z-crest[i].z),0.0,1.0))
+    return crest[-1].y
 
 func skin(p: Vector2) -> float:
     var g := (p-GRID.position)/STEP
@@ -371,7 +418,7 @@ func _place_corners() -> void:
                 var p: Vector2 = peak[0]+Vector2.from_angle(turn+TAU*(k+rng.randf_range(-.2,.2))/ring[0])*peak[2]*rng.randf_range(ring[1],ring[2])
                 if p.distance_to(TOP)>TOP_RADIUS+1.8: add(p,maxf(_peak(peak,p)+rng.randf_range(-1.6,0.9)*peak[1]/10.0,skin(p)-1.0),ROCK,1.9)
     # The edge of the wall over the gate and its two ends, down to the ground.
-    for c in CREST: add(Vector2(c.x,c.z),Layout.FLOOR+c.y,WALL)
+    for c in crest: add(Vector2(c.x,c.z),Layout.FLOOR+c.y,WALL)
     for side: Array in _wall_ends():
         for at: Vector3 in side: add(Vector2(at.x,at.z),at.y,WALL)
     # The foot.
@@ -454,7 +501,7 @@ func _place_corners() -> void:
 ## The two ends of the wall, from the ground up to its edge, without the edge itself.
 func _wall_ends() -> Array:
     var ends := []
-    for end: Array in [[Vector3(479.0,land(479,WALL_SOUTH-0.6)-1.2,WALL_SOUTH-0.6),CREST[0]],[Vector3(478.6,land(478.6,WALL_NORTH+0.8)-1.2,WALL_NORTH+0.8),CREST[-1]]]:
+    for end: Array in [[Vector3(479.0,land(479,WALL_SOUTH-0.6)-1.2,WALL_SOUTH-0.6),crest[0]],[Vector3(478.6,land(478.6,WALL_NORTH+0.8)-1.2,WALL_NORTH+0.8),crest[-1]]]:
         var top: Vector3 = end[1]+Vector3(0,Layout.FLOOR,0)
         var line: Array[Vector3] = []
         for k in 3:
@@ -555,48 +602,77 @@ func _wall() -> PackedVector3Array:
     var ends := _wall_ends()
     var rim: Array[Vector3] = [] # round the wall: the foot northwards with the gate in it, up, the edge southwards, down
     rim.append(ends[0][0])
-    for z: float in [322.5,327.8]: rim.append(Vector3(WALL_X+rng.randf_range(-.3,.3),land(WALL_X,z)-1.2,z))
+    var feet := func(first: int,last: int) -> void:
+        for k in range(first,last):
+            for side in 2:
+                var z: float = PILLARS[k][side]
+                if absf(z-341.0)>PORTAL_HALF+1.0 and z>WALL_SOUTH+2.0 and z<WALL_NORTH-2.0: rim.append(Vector3(WALL_X+PILLARS[k][2],land(WALL_X,z)-1.2,z))
+    feet.call(0,4)
     rim.append(Vector3(WALL_X,Layout.FLOOR-0.6,341.0-PORTAL_HALF))
     for k in range(1,14):
         var a := PI*k/14.0
         rim.append(Vector3(WALL_X,Layout.FLOOR+1.54+sin(a)*(5.38+1.25),341.0-cos(a)*PORTAL_HALF))
     rim.append(Vector3(WALL_X,Layout.FLOOR-0.6,341.0+PORTAL_HALF))
-    for z: float in [354.2,360.4]: rim.append(Vector3(WALL_X+rng.randf_range(-.3,.3),land(WALL_X,z)-1.2,z))
+    feet.call(4,PILLARS.size())
     rim.append_array(ends[1])
-    for k in range(CREST.size()-1,-1,-1): rim.append(CREST[k]+Vector3(0,Layout.FLOOR,0))
+    for k in range(crest.size()-1,-1,-1): rim.append(crest[k]+Vector3(0,Layout.FLOOR,0))
     for k in range(ends[0].size()-1,0,-1): rim.append(ends[0][k])
     var shape := PackedVector2Array()
-    for p in rim: shape.append(Vector2(p.z,p.y))
+    for p in rim: shape.append(_upright(p))
     var all: Array[Vector3] = rim.duplicate()
-    for k in 4000:
-        var q := Vector2(rng.randf_range(WALL_SOUTH,WALL_NORTH),Layout.FLOOR+rng.randf_range(1.5,26.0))
-        if not Geometry2D.is_point_in_polygon(q,shape): continue
-        var up := (q.y-Layout.FLOOR)/_crest_at(q.x)
+    for p in upright:
         var gap := INF
-        for p in all: gap = minf(gap,(Vector2(p.z,p.y)-q).length())
-        var clear := 4.4 if (q-Vector2(341,Layout.FLOOR+4)).length()>13.0 else 3.1
-        if gap<clear: continue
-        # It leans back with the height; whole columns of it stand out or back.
-        var x := lerpf(WALL_X,_crest_x(q.x),pow(up,1.1))+1.1*sin(floorf((q.x+0.8*sin(q.y*.4))/5.7)*2.4)+rng.randf_range(-.4,.4)
-        all.append(Vector3(maxf(x,WALL_X+0.25),q.y,q.x))
+        for o in rim: gap = minf(gap,_upright(o).distance_to(_upright(p)))
+        if gap>0.8 and Geometry2D.is_point_in_polygon(_upright(p),shape): all.append(p)
+    for k in 4000: # what is still empty: the middle of the broad faces
+        var z := rng.randf_range(WALL_SOUTH,WALL_NORTH)
+        var p := Vector3(0,Layout.FLOOR+rng.randf_range(1.5,30.0),z)
+        if not Geometry2D.is_point_in_polygon(_upright(p),shape): continue
+        var gap := INF
+        var sum := 0.0
+        var mean := 0.0
+        for o in all:
+            var far := _upright(o).distance_to(_upright(p))
+            gap = minf(gap,far)
+            sum += pow(far,-3.0)
+            mean += o.x*pow(far,-3.0)
+        if gap<2.1: continue
+        p.x = maxf(mean/sum+rng.randf_range(-.5,.5),WALL_X+0.25)
+        all.append(p)
     var flat := PackedVector2Array()
-    for p in all: flat.append(Vector2(p.z,p.y)-Vector2(341,60))
+    for p in all: flat.append(_upright(p))
     var tri := Geometry2D.triangulate_delaunay(flat)
     var faces := PackedVector3Array()
+    var sides := {}
     for t in range(0,tri.size(),3):
-        var mid := (flat[tri[t]]+flat[tri[t+1]]+flat[tri[t+2]])/3.0+Vector2(341,60)
+        var mid := (flat[tri[t]]+flat[tri[t+1]]+flat[tri[t+2]])/3.0
         if not Geometry2D.is_point_in_polygon(mid,shape): continue
         var a := all[tri[t]]
         var b := all[tri[t+1]]
         var c := all[tri[t+2]]
+        for k in 3: sides[Vector2i(mini(tri[t+k],tri[t+(k+1)%3]),maxi(tri[t+k],tri[t+(k+1)%3]))] = true
         if (c-a).cross(b-a).x>0.0: faces.append_array([a,c,b]) # a face looks to -X
         else: faces.append_array([a,b,c])
+    for k in rim.size():
+        var o := (k+1)%rim.size()
+        if not sides.has(Vector2i(mini(k,o),maxi(k,o))): printerr("WALL: open between ",rim[k]," and ",rim[o])
+    for p in all: wall_corners.append(p)
     return faces
+var wall_corners := PackedVector3Array()
 
-func _crest_x(z: float) -> float:
-    for i in CREST.size()-1:
-        if z<=CREST[i+1].z: return lerpf(CREST[i].x,CREST[i+1].x,clampf((z-CREST[i].z)/(CREST[i+1].z-CREST[i].z),0.0,1.0))
-    return CREST[-1].x
+## A place in the wall as the faces are joined there: lower than it is, so that the faces stand upright.
+func _upright(p: Vector3) -> Vector2:
+    return Vector2(p.z-341.0,(p.y-60.0)*0.45)
+
+## How far a place lies behind the rest of the wall round it.
+func _recess(at: Vector3) -> float:
+    var sum := 0.0
+    var mean := 0.0
+    for o in wall_corners:
+        if absf(o.z-at.z)>6.0 or absf(o.y-at.y)>6.0: continue
+        sum += 1.0
+        mean += o.x
+    return at.x-mean/sum if sum>0.0 else 0.0
 
 # ---------------------------------------------------------------------------- what stands on it
 
@@ -617,6 +693,7 @@ func _block(at: Vector3,turn: Basis,size: Vector3,crooked: float) -> PackedVecto
             else: faces.append_array([a,b,c])
     return faces
 
+var look := {} # three corners -> the colour of the face
 var surface := {} # square of 8 m -> faces, to stand things on
 
 func _height(p: Vector2) -> float:
@@ -713,7 +790,8 @@ func _foot_blocks() -> Array:
 const DARK := Color("#4a4941")
 const PALE := Color("#8b8672")
 const MOSS := Color("#5b6043")
-const STONE := Color("#b5ae98")
+const STONE := Color("#8f856c")
+const TRODDEN := Color("#796c54")  # the gravel of the road is darker and warmer than that before the gate
 
 var parts := {} # square of the chunk -> [places, normals, colours, masks]
 
@@ -780,6 +858,7 @@ func _paint_and_store() -> void:
         if t[3]==0 and sharpest(a,b,c)<deg_to_rad(9.0): thin += 1
         var n := (c-a).cross(b-a).normalized()
         var part := _part((a+b+c)/3.0)
+        var painted: int = part[2].size()
         var tone := rng.randf_range(-.13,.13)
         for k in 3:
             var at := corner(t[k])
@@ -795,7 +874,7 @@ func _paint_and_store() -> void:
                         metre = m
                 # Worn wheel tracks and a dark edge; on the first metres it is still the gravel of the land.
                 var worn := smoothstep(8.0,26.0,metre)
-                part[2].append(Layout.gravel(places[t[k]]).darkened(worn*0.13*exp(-pow((off-1.0)/0.55,2.0))).lerp(DARK,worn*0.28 if kinds[t[k]]==EDGE else 0.0))
+                part[2].append(Layout.gravel(places[t[k]]).lerp(TRODDEN,worn*0.62).darkened(worn*0.15*exp(-pow((off-1.0)/0.55,2.0))).lerp(DARK,worn*0.28 if kinds[t[k]]==EDGE else 0.0))
                 part[3].append(Vector2.ZERO)
             else:
                 part[1].append(n)
@@ -805,11 +884,14 @@ func _paint_and_store() -> void:
                 if kinds[t[k]]==FOOT: color = color.lerp(Terrain._ground_color(at.x,at.z) if to_road(places[t[k]])>6.0 else Layout.gravel(places[t[k]]),0.7)
                 part[2].append(color)
                 part[3].append(Vector2(0,1))
+        look[Vector3i(t[0],t[1],t[2])] = (part[2][painted]+part[2][painted+1]+part[2][painted+2])*(1.0/3.0)
     out.road_corners = road_faces.size()
     var wall := _wall()
     var tones := PackedFloat32Array()
     for k in wall.size()/3: tones.append(rng.randf_range(-.13,.13))
-    _put(wall,func(at: Vector3,n: Vector3,k: int) -> Color: return _rock_tint((wall[k*3]+wall[k*3+1]+wall[k*3+2])/3.0,n,tones[k]).darkened(0.16*(1.0-smoothstep(0.0,7.0,at.y-Layout.FLOOR))),1.0)
+    _put(wall,func(at: Vector3,n: Vector3,k: int) -> Color: 
+        var deep := _recess(at)
+        return _rock_tint((wall[k*3]+wall[k*3+1]+wall[k*3+2])/3.0,n,tones[k]-0.10).darkened(clampf(deep*0.19,0.0,0.45)).lightened(clampf(-deep*0.05,0.0,0.09)),1.0)
     rock_faces.append_array(wall)
     out.faces = road_faces+rock_faces
     var stones := _edge_stones()
@@ -821,6 +903,7 @@ func _paint_and_store() -> void:
         var tone := rng.randf_range(-.1,.2)
         _put(block,func(at: Vector3,n: Vector3,k: int) -> Color: return DARK.lerp(PALE,0.5+tone).lerp(MOSS,clampf((n.y-.7)*1.4,0.0,.4)),1.0)
         out.loose_faces.append_array(block)
+    _far_body()
     out.road = road
     out.half = half
     out.outline = foot
@@ -859,6 +942,136 @@ func _shared(arrays: Array) -> Array:
     arrays[Mesh.ARRAY_TEX_UV2] = small[3]
     arrays[Mesh.ARRAY_INDEX] = index
     return arrays
+
+## The rock as it is seen from behind the view distance. Of its corners those are taken one after the other that the
+## faces so far miss by most; round it lies the hill down to where the haze takes it.
+func _far_body() -> void:
+    const CORNERS := 395
+    var at := PackedVector2Array()
+    var y := PackedFloat32Array()
+    for k in range(0,foot.size(),3):
+        if before_gate(foot[k]): continue
+        at.append(foot[k])
+        y.append(land(foot[k].x,foot[k].y)-0.5)
+    for c in crest:
+        at.append(Vector2(c.x,c.z))
+        y.append(Layout.FLOOR+c.y)
+    for z: float in [WALL_SOUTH-0.6,329.0,341.0,353.0,WALL_NORTH+0.8]:
+        at.append(Vector2(WALL_X-0.3,z))
+        y.append(land(WALL_X,z)-0.5)
+    var free := PackedInt32Array()
+    for i in places.size():
+        if kinds[i]!=FOOT and kinds[i]!=WALL: free.append(i)
+    var origin := Vector2(560,400)
+    var tri := PackedInt32Array()
+    const ROUNDS_FAR := 14
+    for r in ROUNDS_FAR+1:
+        var near := PackedVector2Array()
+        for p in at: near.append(p-origin)
+        tri = Geometry2D.triangulate_delaunay(near)
+        if r==ROUNDS_FAR: break
+        var squares_of := {}
+        for t in range(0,tri.size(),3):
+            var low := (at[tri[t]].min(at[tri[t+1]]).min(at[tri[t+2]])/16.0).floor()
+            var high := (at[tri[t]].max(at[tri[t+1]]).max(at[tri[t+2]])/16.0).floor()
+            for x in range(int(low.x),int(high.x)+1):
+                for z in range(int(low.y),int(high.y)+1): squares_of.get_or_add(Vector2i(x,z),[]).append(t)
+        var worst := {} # face -> [miss, corner]
+        for i in free:
+            var p := places[i]
+            for t: int in squares_of.get(Vector2i((p/16.0).floor()),[]):
+                var a := at[tri[t]]
+                var b := at[tri[t+1]]
+                var c := at[tri[t+2]]
+                var d := (b-a).cross(c-a)
+                var u := (p-a).cross(c-a)/d
+                var v := (b-a).cross(p-a)/d
+                if u<0.0 or v<0.0 or u+v>1.0: continue
+                var miss := absf(heights[i]-(y[tri[t]]+(y[tri[t+1]]-y[tri[t]])*u+(y[tri[t+2]]-y[tri[t]])*v))
+                if minf(p.distance_to(a),minf(p.distance_to(b),p.distance_to(c)))<4.0: miss *= 0.3
+                if not worst.has(t) or worst[t][0]<miss: worst[t] = [miss,i]
+                break
+        var list := worst.values()
+        list.sort_custom(func(a: Array,b: Array) -> bool: return a[0]>b[0])
+        for k in mini(ceili(float(CORNERS-at.size())/(ROUNDS_FAR-r)),list.size()):
+            at.append(places[list[k][1]])
+            y.append(heights[list[k][1]])
+    var faces := [PackedVector3Array(),PackedVector3Array(),PackedColorArray(),PackedVector2Array()]
+    var hill := 0
+    # The hill first: it is the part that lets the sky through.
+    const SIDES := 24
+    const RINGS := [[0.0,1.0],[20.0,1.0],[52.0,0.8],[95.0,0.35],[150.0,0.0]]
+    var middle := Vector2(566,398)
+    for k in SIDES:
+        for ring in RINGS.size()-1:
+            var four: Array[Vector3] = []
+            var tints: Array[Color] = []
+            for c: Array in [[k,ring],[k+1,ring],[k+1,ring+1],[k,ring+1]]:
+                var way := Vector2.from_angle(TAU*float(c[0]%SIDES)/SIDES)
+                var edge := 60.0
+                while edge<170.0 and Geometry2D.is_point_in_polygon(middle+way*(edge+3.0),foot): edge += 2.0
+                var p: Vector2 = middle+way*(edge+RINGS[c[1]][0]-3.0)
+                four.append(Vector3(p.x,land(p.x,p.y)-0.8,p.y))
+                var tint := Color(0,0,0)
+                for o: Vector2 in [Vector2(-7,-5),Vector2(6,-8),Vector2(5,7),Vector2(-6,8)]: tint += Terrain._ground_color(p.x+o.x,p.y+o.y)*0.25
+                tints.append(Color(tint,RINGS[c[1]][1]))
+            for t: Array in [[0,1,2],[0,2,3]]: hill += _far_face(faces,four[t[0]],four[t[1]],four[t[2]],[tints[t[0]],tints[t[1]],tints[t[2]]],0.0)
+    for t in range(0,tri.size(),3):
+        var mid := (at[tri[t]]+at[tri[t+1]]+at[tri[t+2]])/3.0
+        if not inside(mid) and not (mid.x>WALL_X-0.3 and mid.y>WALL_SOUTH-1.0 and mid.y<WALL_NORTH+1.0): continue
+        var three: Array[Vector3] = []
+        for k in 3: three.append(Vector3(at[tri[t+k]].x,y[tri[t+k]],at[tri[t+k]].y))
+        var tint := Color(0,0,0)
+        var count := 0
+        for u: Array in [[.34,.33,.33],[.6,.2,.2],[.2,.6,.2],[.2,.2,.6],[.45,.45,.1],[.1,.45,.45],[.45,.1,.45]]:
+            var p := at[tri[t]]*float(u[0])+at[tri[t+1]]*float(u[1])+at[tri[t+2]]*float(u[2])
+            var under := _look_at(p)
+            if under.a==0.0: continue
+            tint += under
+            count += 1
+        tint = tint*(1.0/count) if count>0 else DARK.lerp(PALE,0.45)
+        tint.a = 1.0
+        _far_face(faces,three[0],three[1],three[2],[tint,tint,tint],0.0)
+    # The gate: a ring of concrete and the dark in it.
+    for arch: Array in [[8.4,8.3,Color("#8d8674")],[7.0,6.9,Color("#26251f")]]:
+        var line: Array[Vector3] = []
+        for k in 7:
+            var a := PI*k/6.0
+            line.append(Vector3(Layout.Hangar.MOUTH.x-0.7,Layout.FLOOR+(arch[1]*sin(a) if k>0 and k<6 else -0.5),341.0-cos(a)*arch[0]))
+        for k in range(1,6): _far_face(faces,line[0],line[k],line[k+1],[arch[2],arch[2],arch[2]],1.0)
+    var arrays := []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = faces[0]
+    arrays[Mesh.ARRAY_NORMAL] = faces[1]
+    arrays[Mesh.ARRAY_COLOR] = faces[2]
+    arrays[Mesh.ARRAY_TEX_UV] = faces[3]
+    out.far_body = arrays
+    print("FAR %d faces, %d of them hill" % [faces[0].size()/3,hill])
+
+func _far_face(to: Array,a: Vector3,b: Vector3,c: Vector3,tints: Array,on_top: float) -> int:
+    var n := (c-a).cross(b-a).normalized()
+    if (n.x>0.0 if on_top>0.0 else n.y<0.0):
+        n = -n
+        to[0].append_array([a,c,b])
+        to[2].append_array(PackedColorArray([tints[0],tints[2],tints[1]]))
+    else:
+        to[0].append_array([a,b,c])
+        to[2].append_array(PackedColorArray(tints))
+    to[1].append_array([n,n,n])
+    to[3].append_array([Vector2(on_top,0),Vector2(on_top,0),Vector2(on_top,0)])
+    return 1
+
+## The colour of the near rock at a place; nothing beside it.
+func _look_at(p: Vector2) -> Color:
+    for t: PackedInt32Array in surface.get(Vector2i((p/8.0).floor()),[]):
+        var a := places[t[0]]
+        var d := (places[t[1]]-a).cross(places[t[2]]-a)
+        var u := (p-a).cross(places[t[2]]-a)/d
+        var v := (places[t[1]]-a).cross(p-a)/d
+        if u>=-0.001 and v>=-0.001 and u+v<=1.001:
+            var key := Vector3i(t[0],t[1],t[2])
+            return look[key] if look.has(key) else look[Vector3i(t[0],t[2],t[1])]
+    return Color(0,0,0,0)
 
 func _list_faces() -> void:
     var low := Vector2(INF,INF)

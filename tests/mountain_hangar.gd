@@ -136,7 +136,9 @@ func probe_shell_and_walls() -> void:
     var faces: PackedVector3Array=Summit.ROCK.faces
     for t: int in range(0,faces.size(),3):
         var n:=(faces[t+2]-faces[t]).cross(faces[t+1]-faces[t]).normalized()
-        if n.y<0.0 and (n.y<-.45 or n.x>0.0): inverted.append(str(faces[t]))
+        # Only the broken wall over the gate hangs over here and there, and there every face looks out of it.
+        var wall:=faces[t].x<488.0 and absf(faces[t].z-341.0)<26.0
+        if n.y<0.0 and (not wall or n.x>-.05): inverted.append(str(faces[t]))
     check(inverted.is_empty(),"no_floating_slabs: no rock face is inside out; %d inverted, first: %s" % [inverted.size(),inverted.slice(0,3)])
     # Nothing of it hangs into the vault.
     var inside: Array[String]=[]

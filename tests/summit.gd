@@ -178,7 +178,9 @@ func probe_faces() -> void:
         var b := faces[t+1]
         var c := faces[t+2]
         var n := (c-a).cross(b-a).normalized()
-        hidden += int(n.y<-0.45 or n.y<0.0 and n.x>0.0) # the wall over the gate hangs over a little here and there
+        # Only the broken wall over the gate hangs over here and there, and there every face looks out of it.
+        var wall := a.x<488.0 and absf(a.z-341.0)<26.0
+        hidden += int(n.y<0.0 and (not wall or n.x>-0.05))
         if t>=L.ROCK.road_corners: thin += int(minf((b-a).angle_to(c-a),minf((a-b).angle_to(c-b),(a-c).angle_to(b-c)))<deg_to_rad(9.0))
         for k in 3:
             var u := Vector3i((faces[t+k]*200.0).round())
