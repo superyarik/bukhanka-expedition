@@ -34,6 +34,7 @@ func _run() -> void:
     wipers_sweep()
     await cabin_cameras()
     mint_meets()
+    kit_on_the_body()
     cabin_keeps_its_colours()
     print("VAN_FIT failures=",failures)
     quit(int(failures != 0))
@@ -415,6 +416,53 @@ func mint_meets() -> void:
     Variants.decorate(body,game.garage.wheels,game.taxi.door_art,0)
     var gone := Variants.PAINT.filter(func(name: String) -> bool: return not skin.has(name))+VanGrime.Paint.filter(func(name: String) -> bool: return not skin.has(name))
     check(gone.is_empty(),"mint_meets: paint and mud ask for no surface that is not there: %s" % [gone])
+
+## The kit of the orange van, in every pose: the rack stands on the roof with its feet, the undertray and the beam of
+## the spare wheel lie against the bumpers, and nothing of it is before a lamp for the camera behind or the road ahead.
+func kit_on_the_body() -> void:
+    var gear := Variants.decorate(body,game.garage.wheels,game.taxi.door_art,2)
+    var to_body := body.global_transform.affine_inverse()
+    for pose: Array in [["on the ground",0.0,0.0],["in flight",1.0,0.0],["in drift",0.0,1.0]]:
+        Variants.transform_gear(gear,pose[1],pose[2])
+        var worst := Vector2(INF,-INF)
+        for foot: MeshInstance3D in gear.get_node("RoofRack").get_children().filter(func(part: MeshInstance3D) -> bool: return part.mesh is BoxMesh and part.position.y < 0.0):
+            var least := INF
+            for k in 9:
+                var p: Vector3 = to_body*foot.global_transform*(foot.mesh.size*Vector3(0.5*(k%3-1),-0.5,0.5*(k/3-1)))
+                least = minf(least,p.y-float(meets([skin],p+Vector3.UP*0.3,Vector3.DOWN).get("at",Vector3.DOWN).y))
+            worst = Vector2(minf(worst.x,least),maxf(worst.y,least))
+        check(worst.x > -0.02 and worst.y < 0.002,"kit_on_the_body: %s the feet of the rack stand %.0f to %.0f mm over the roof" % [pose[0],worst.x*1000.0,worst.y*1000.0])
+        for end: Array in [["FrontBullbar",-1.0],["RearCarrier",1.0]]:
+            var beam: MeshInstance3D = gear.get_node(end[0]).get_child(0)
+            var box: AABB = to_body*beam.global_transform*beam.mesh.get_aabb()
+            var gap := -INF
+            for x: float in [-0.6,-0.3,0.0,0.3,0.6]:
+                var near := INF
+                for share: float in [0.1,0.5,0.9]:
+                    var wall := meets([skin],Vector3(x,box.position.y+box.size.y*share,3.0*end[1]),Vector3(0,0,-end[1]))
+                    near = minf(near,(box.position.z if end[1] > 0.0 else -box.end.z)-float(wall.get("at",Vector3.ZERO).z)*end[1])
+                gap = maxf(gap,near)
+            check(gap < 0.03,"kit_on_the_body: %s the lowest beam of %s is %.0f mm from the van" % [pose[0],end[0],gap*1000.0])
+        var kit := [drawn(gear)]
+        var hidden := []
+        var lamps := {"fog_rear":[]}
+        for id: String in LAMPS:
+            lamps[id] = range(0,skin[LAMPS[id]].corners.size(),3).map(func(i: int) -> Vector3: return (skin[LAMPS[id]].corners[i]+skin[LAMPS[id]].corners[i+1]+skin[LAMPS[id]].corners[i+2])/3.0)
+        for y: float in [-0.025,0.0,0.025]:
+            lamps.fog_rear.append(to_body*game.lamps.fog_rear_lens.global_position+Vector3(0,y,0))
+        for id: String in lamps:
+            var covered := 0
+            var count := 0
+            for p: Vector3 in lamps[id]:
+                if p.z < 0.0 and pose[2] > 0.0:
+                    continue # in drift the undertray clears the splitter and is before the lower edge of the headlamps
+                var out := Vector3(0,0.35,1.0) if p.z > 0.0 else Vector3.FORWARD
+                count += 1
+                covered += int(meets(kit,p+out,-out).get("far",9.0) < out.length()-0.001)
+            if covered*3 > count:
+                hidden.append("%s %d of %d" % [id,covered,count])
+        check(hidden.is_empty(),"kit_on_the_body: %s it hides no lamp: %s" % [pose[0],hidden])
+    Variants.decorate(body,game.garage.wheels,game.taxi.door_art,0)
 
 func cabin_keeps_its_colours() -> void:
     var shown := func() -> Array:

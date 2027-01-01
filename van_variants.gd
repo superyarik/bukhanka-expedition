@@ -137,11 +137,11 @@ static func transform_gear(gear: Node3D, flight_blend: float, drift_blend: float
     var d := clampf(drift_blend,0.0,1.0)
     var retract := maxf(f,d)
     # Slide the basket forward in drift to clear the wing even during transition.
-    rack.position = Vector3(0,lerpf(1.70,1.69,retract),lerpf(0.0,-0.27,smoothstep(0.0,0.70,d)))
+    rack.position = Vector3(0,lerpf(1.674,1.663,retract),lerpf(0.0,-0.27,smoothstep(0.0,0.70,d)))
     rack.scale = Vector3(lerpf(1.0,0.9,f),lerpf(1.0,0.50,retract),lerpf(1.0,0.66,d))
     # Lift the undertray out of the splitter's stroke. Lower bars stay outside
     # the light cones; there is never a pole across either main headlight.
-    bumper.position = Vector3(0,lerpf(0.28,0.54,smoothstep(0.0,0.30,d)),lerpf(-2.20,-2.14,f))
+    bumper.position = Vector3(0,lerpf(0.28,0.54,smoothstep(0.0,0.30,d)),lerpf(-2.15,-2.09,f))
     bumper.scale = Vector3(1,lerpf(1.0,0.76,f),lerpf(1.0,0.87,retract))
     # Tuck the spare against the rear carrier but above the flight nozzles.
     carrier.position = Vector3(0,lerpf(0.0,0.13,f),lerpf(2.12,2.095,f))
@@ -156,7 +156,7 @@ static func _make_expedition() -> Node3D:
     var dark := _material(Color("#1b1d21"),0.29,0.55)
     var gray := _material(Color("#5a6062"),0.66,0.38)
     var orange := _material(Color("#be5432"),0.32,0.37)
-    var rack := _part(root,"RoofRack",Vector3(0,1.70,0))
+    var rack := _part(root,"RoofRack",Vector3(0,1.674,0))
     for height in [0.09,0.24]:
         var y: float = height
         var rim := PackedVector3Array([
@@ -174,7 +174,7 @@ static func _make_expedition() -> Node3D:
         _box(rack,Vector3(0,0.083,z),Vector3(1.43,0.027,0.052),dark)
     for x in [-0.44,0.0,0.44]:
         _tube(rack,Vector3(x,0.075,-1.55),Vector3(x,0.075,1.55),0.015,steel)
-    var guard := _part(root,"FrontBullbar",Vector3(0,0.28,-2.20))
+    var guard := _part(root,"FrontBullbar",Vector3(0,0.28,-2.15))
     _box(guard,Vector3(0,-0.055,-0.045),Vector3(1.99,0.145,0.28),dark)
     _box(guard,Vector3(0,0.019,-0.090),Vector3(1.92,0.047,0.30),steel)
     var bar := PackedVector3Array([Vector3(-0.91,0.0,-0.10),Vector3(-0.91,0.49,-0.10),
@@ -194,11 +194,12 @@ static func _make_expedition() -> Node3D:
     for x in [-0.57,0.57]:
         _box(guard,Vector3(x,-0.113,-0.127),Vector3(0.112,0.077,0.068),orange)
     var rear := _part(root,"RearCarrier",Vector3(0,0,2.12))
-    _box(rear,Vector3(0,0.245,0.01),Vector3(1.93,0.14,0.19),dark)
-    _tube(rear,Vector3(-0.60,0.35,0.034),Vector3(-0.17,0.71,0.074),0.024,steel)
-    _tube(rear,Vector3(-0.18,0.36,0.045),Vector3(-0.18,0.80,0.082),0.038,steel)
-    _box(rear,Vector3(-0.19,0.823,0.10),Vector3(0.34,0.22,0.105),dark)
-    var spare := _part(rear,"RearSpare",Vector3(-0.18,0.86,0.18))
+    _box(rear,Vector3(0,0.295,0.02),Vector3(1.88,0.14,0.19),dark) # on the bumper, over the fog lamp
+    # The spare wheel hangs clear of the reversing lamp on the left door.
+    _tube(rear,Vector3(0.44,0.35,0.034),Vector3(0.01,0.71,0.074),0.024,steel)
+    _tube(rear,Vector3(0.02,0.36,0.045),Vector3(0.02,0.80,0.082),0.038,steel)
+    _box(rear,Vector3(0.01,0.823,0.10),Vector3(0.34,0.22,0.105),dark)
+    var spare := _part(rear,"RearSpare",Vector3(0.02,0.86,0.18))
     var wheel := STOCK_WHEEL.instantiate() as Node3D
     spare.add_child(wheel)
     wheel.rotate_y(PI*0.5)
