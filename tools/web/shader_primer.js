@@ -69,10 +69,11 @@
 
     // For the game: web_shaders.gd. The answers: 1 yes, 0 no, -1 not known yet.
     window.shaderPrimer = {
+        /** The graphics of the next start, which reads them above. What is for this run only is not told here. */
+        remember: (choice) => write(CHOICE, choice),
         /** The graphics in force: at each start, and before each change of them in the game. It wins over what was read here. */
-        choose(choice, later) {
-            write(CHOICE, choice);
-            if (later || page === pageOf(choice)) return;
+        choose(choice) {
+            if (page === pageOf(choice)) return;
             page = pageOf(choice);
             if (now.over) start(); else worker.postMessage({page, had: had()});
         },
