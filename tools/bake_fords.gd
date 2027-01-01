@@ -80,7 +80,7 @@ func _bake(id: StringName,water: MeshInstance3D,length_m: float) -> void:
             depth[y*fine.x+x] = p.y-_ground(p)
     var mean := PackedFloat32Array()
     var edge := PackedFloat32Array()
-    var body := PackedFloat32Array() # how far outside the nearest thing
+    var body := PackedFloat32Array() # the way to the nearest thing that turns the stream: not a thin post
     var white := PackedFloat32Array()
     for y in size.y:
         for x in size.x:
@@ -90,12 +90,15 @@ func _bake(id: StringName,water: MeshInstance3D,length_m: float) -> void:
             var width: float = _place(banks,(x+0.5)/size.x,0.0).distance_to(_place(banks,(x+0.5)/size.x,1.0))
             edge.append(minf(minf(v,1.0-v)*width,_to_dry(p,Vector2i(x,y)*FINE,fine,depth,at)) if mean[-1]>0.0 else 0.0)
             var near := INF
+            var block := INF
             var wake := 0.0
             for thing: Array in things:
                 var gap := _outside(thing,p)
                 near = minf(near,gap)
+                if maxf(thing[2].x,thing[2].z)>0.2:
+                    block = minf(block,gap)
                 wake = maxf(wake,_wake(thing,p))
-            body.append(near)
+            body.append(block)
             white.append(clampf(maxf(1.0-smoothstep(0.05,0.45,near),wake),0.0,1.0))
     var flow := _stream(banks,length_m,size,mean,edge,body)
     var map := Image.create_empty(size.x,size.y,false,Image.FORMAT_RGB8)
@@ -217,11 +220,11 @@ func _ripples() -> void:
     var rng := RandomNumberGenerator.new()
     rng.seed = SEED
     var low := _waves(rng,1,4,14)
-    var high := _waves(rng,4,11,26)
-    var streaks := _waves(rng,1,6,22)
+    var high := _waves(rng,6,20,40)
+    var streaks := _waves(rng,4,13,40,1.7)
     var height := PackedFloat32Array()
     for i in low.size():
-        height.append(-absf(low[i])*0.9+high[i]*0.16)
+        height.append(-absf(low[i])*0.9+high[i]*0.10)
     var tile := Image.create_empty(TILE,TILE,false,Image.FORMAT_RGB8)
     var tilt := PackedVector2Array()
     var spread := 0.0
@@ -237,14 +240,16 @@ func _ripples() -> void:
         tile.set_pixel(i%TILE,i/TILE,Color(0.5+t.x,0.5+t.y,clampf(0.5+streaks[i]*0.22,0.0,1.0)))
     tile.save_png(out.path_join("ripples.png"))
 
-## The sum of `count` waves with low..high crests per tile, mean 0 and spread 1.
-func _waves(rng: RandomNumberGenerator,low: int,high: int,count: int) -> PackedFloat32Array:
+## The sum of `count` waves with low..high crests per tile, mean 0 and spread 1, so many times longer
+## downstream than across.
+func _waves(rng: RandomNumberGenerator,low: int,high: int,count: int,stretched := 1.0) -> PackedFloat32Array:
     var waves: Array[Vector4] = []
     while waves.size()<count:
         var k := Vector2i(rng.randi_range(-high,high),rng.randi_range(-high,high))
         var phase := rng.randf()*TAU
-        if k.length()>=low and k.length()<=high:
-            waves.append(Vector4(k.x,k.y,phase,1.0/pow(k.length(),0.8)))
+        var crests := Vector2(k.x*stretched,k.y).length()
+        if crests>=low and crests<=high:
+            waves.append(Vector4(k.x,k.y,phase,1.0/pow(crests,0.8)))
     var field := PackedFloat32Array()
     var spread := 0.0
     for y in TILE:

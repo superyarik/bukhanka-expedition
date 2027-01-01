@@ -287,7 +287,7 @@ func only_ground_uses_it() -> void:
     var forest: Array[Node] = course.get_node("Forest").get_children()
     check(forest.size()>50 and forest.all(func(n: MultiMeshInstance3D) -> bool: return n.material_override!=ground or ground==old),
         "only_ground_uses_it: none of the %d batches of trees" % forest.size())
-    check((ford.material_override==old)==GraphicsProfile.disabled("water") and ford.material_override!=ground or ground==old,
+    check((ford.material_override==old)==GraphicsProfile.disabled("water"),
         "only_ground_uses_it: not ShallowFord, which has the water of ford_visuals.gd")
     check(many.size()>50 and many.all(func(n: MultiMeshInstance3D) -> bool: return n.material_override==old),
         "only_ground_uses_it: the %d MultiMeshes keep the old material" % many.size())

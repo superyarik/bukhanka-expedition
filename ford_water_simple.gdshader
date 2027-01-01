@@ -10,6 +10,10 @@ uniform vec3 sky_low : source_color = vec3(0.66, 0.73, 0.75);
 uniform vec3 sky_high : source_color = vec3(0.34, 0.5, 0.62);
 uniform vec3 sun_way = vec3(0.48, 0.8, 0.36); // to the sun
 uniform vec3 sun_light = vec3(0.9);      // linear
+// The headlights of the van as one lamp, black by day: otherwise the beam would end at the bank.
+uniform vec3 lamp_light = vec3(0.0);     // linear
+uniform vec4 lamp_at = vec4(0.0);        // the place, w: 1 / reach
+uniform vec4 lamp_way = vec4(0.0, 0.0, 1.0, 0.9); // the direction, w: the cosine at the rim of the beam
 
 // Tiles a second for one metre a second. TIME starts anew after an hour: with the speeds of ford_visuals.gd
 // that is a whole number of tiles, as every wrap of fract() is, so the pattern never jumps.
@@ -27,6 +31,17 @@ void vertex() {
     world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
+// What the lamp throws on the water, with the fall-off of the engine's spot light.
+vec3 headlight(vec3 up) {
+    vec3 to_lamp = lamp_at.xyz - world;
+    float away = length(to_lamp);
+    to_lamp /= away;
+    float rim = clamp((1.0 - dot(-to_lamp, lamp_way.xyz)) / (1.0 - lamp_way.w), 0.0, 1.0);
+    float near = clamp(1.0 - pow(away * lamp_at.w, 4.0), 0.0, 1.0);
+    // The murky water shines a little of itself, whatever the angle.
+    return lamp_light * (1.0 - rim * rim) * near * near / away * (0.12 + max(dot(up, to_lamp), 0.0));
+}
+
 void fragment() {
     vec3 under = texture(bed, UV).rgb;
     vec3 waves = texture(ripples, drift.xy).rgb + texture(ripples, drift.zw).rgb - 1.0;
@@ -37,9 +52,13 @@ void fragment() {
     vec3 mirrored = reflect(-eye, up);
     vec3 sky = mix(sky_low, sky_high, clamp(mirrored.y * 1.4, 0.0, 1.0));
     float away = 1.0 - facing;
-    float mirror = 0.03 + 0.97 * away * away * away * away * away;
-    vec3 body = mix(shallow, deep, murk(under.r * depths.x + depths.y)) * daylight;
+    float mirror = 0.06 + 0.94 * away * away * away * away * away;
+    vec3 falls = daylight;
+    if (lamp_light.r > 0.0) { // a branch on a uniform: the day pays nothing for it
+        falls += headlight(up);
+    }
+    vec3 body = mix(shallow, deep, murk(under)) * (1.0 + dot(tilt, SHADE)) * falls;
     float glint = pow(clamp(dot(mirrored, sun_way), 0.0, 1.0), 90.0);
     float white = white_water(waves.b, under.g, under.b * EDGE);
-    ALBEDO = mix(mix(body, sky, mirror) + sun_light * glint, vec3(0.80) * daylight, white);
+    ALBEDO = mix(mix(body, sky, mirror) + sun_light * glint, vec3(0.80) * falls, white);
 }

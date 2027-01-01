@@ -16,12 +16,15 @@ const EDGE := 1.5 # metres from the edge of the water, the top of the edge scale
 ## deep: metres of water at the top of the depth scale. speed: metres a second of the stream.
 ## phase: seconds that one ford is ahead, so that they do not move in step.
 const FORDS := {
-    &"mill":{"deep":0.5,"half_m":3.4,"speed":0.7,"phase":0.0,"shallow":Color("#6f6a4e"),"deep_tint":Color("#2c4a48")},
-    &"stone":{"deep":2.0,"half_m":7.3,"speed":1.0,"phase":13.0,"shallow":Color("#8a8260"),"deep_tint":Color("#1f4450")},
+    &"mill":{"deep":0.5,"half_m":3.4,"speed":0.75,"phase":0.0,"shallow":Color("#6f6a4e"),"deep_tint":Color("#2c4a48")},
+    &"stone":{"deep":2.0,"half_m":7.3,"speed":1.0,"phase":13.0,"shallow":Color("#8f8060"),"deep_tint":Color("#1f4450")},
 }
 
 var _bound := {} # id -> [mesh, length in metres]
 var _light := {} # the uniforms of the last set_light
+## One of the two headlights, if the game has a van: its beam is drawn on the water that takes no lights.
+var headlight: SpotLight3D
+var _beaming := false
 
 static func wanted() -> bool:
     return not GraphicsProfile.disabled("water")
@@ -38,6 +41,7 @@ func bind_ford(id: StringName,mesh: MeshInstance3D,length_m: float,profile: Dict
     material.set_shader_parameter("ripples",load(ART+"ripples.png"))
     if full:
         material.set_shader_parameter("current",load(ART+"%s_flow.png" % id))
+        material.render_priority = -1 # clear: drawn before the glass of the van, the spray and the foam
     material.set_shader_parameter("span",Vector2(length_m,2.0*ford.half_m))
     material.set_shader_parameter("depths",Vector2(ford.deep+DRY,-DRY))
     material.set_shader_parameter("speed",ford.speed)
@@ -47,6 +51,24 @@ func bind_ford(id: StringName,mesh: MeshInstance3D,length_m: float,profile: Dict
     for name: StringName in _light:
         material.set_shader_parameter(name,_light[name])
     mesh.material_override = material
+    set_process(not full)
+
+func _process(_dt: float) -> void:
+    var on := is_instance_valid(headlight) and headlight.visible
+    if not on and not _beaming:
+        return
+    _beaming = on
+    var light := Color.BLACK
+    if on:
+        light = headlight.light_color.srgb_to_linear()*headlight.light_energy*0.7
+    for ford: Array in _bound.values():
+        var material: ShaderMaterial = ford[0].material_override
+        material.set_shader_parameter(&"lamp_light",Vector3(light.r,light.g,light.b))
+        if on:
+            var at := headlight.global_position
+            var way := -headlight.global_basis.z
+            material.set_shader_parameter(&"lamp_at",Vector4(at.x,at.y,at.z,1.0/headlight.spot_range))
+            material.set_shader_parameter(&"lamp_way",Vector4(way.x,way.y,way.z,cos(deg_to_rad(headlight.spot_angle))))
 
 ## The light of the scene, for the water that has no lights: graphics_lighting.gd hands it over when it changes.
 func set_light(light: Dictionary) -> void:

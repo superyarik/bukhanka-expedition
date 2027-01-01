@@ -1,6 +1,11 @@
 extends SceneTree
-## The two fords: the drawn water and the height a wheel finds stay where they were in 0.42.0.
+## The two fords: the drawn water and the height a wheel finds stay where they were in 0.42.0; the new look
+## (ford_visuals.gd) flows one way without a jump, and its baked maps fit the ground.
+## Run plain, with -- --mobile-quality and with -- --gfx-disable=water.
 const Terrain = preload("res://expedition_terrain.gd")
+const Fords = preload("res://ford_visuals.gd")
+const GraphicsProfile = preload("res://graphics_profile.gd")
+const MobileQuality = preload("res://mobile_quality.gd")
 const SINK := 0.022 # a contact is wet when it lies more than this under the water
 # What is drawn and what a wheel is told differ at the pond by half of its disc.
 const MILL_Y := -0.305
@@ -10,6 +15,13 @@ const POND_Y := -0.735
 var failures := 0
 var course: Node3D
 
+## Counts the flat glints of the old mill ford.
+class Course extends Terrain:
+    var glints := 0
+    func _put(kind: String,p: Vector3,s: Vector3,c: Color,yaw: float=0.0,roll: float=0.0) -> void:
+        glints += int(is_equal_approx(s.y,0.009))
+        super(kind,p,s,c,yaw,roll)
+
 func _initialize() -> void:
     call_deferred("_run")
 
@@ -18,11 +30,20 @@ func check(ok: bool, label: String) -> void:
     failures += int(not ok)
 
 func _run() -> void:
-    course = Terrain.new()
+    course = Course.new()
     root.add_child(course)
-    await process_frame
+    await physics_frame
     surface_and_contact_unchanged()
+    uv_runs_downstream()
+    if GraphicsProfile.disabled("water"):
+        the_old_look_is_back()
+    else:
+        masks_fit_the_ground()
+        profiles_give_their_material()
     course.free()
+    flow_does_not_jump()
+    shaders_are_cheap()
+    await in_the_game()
     print("FAILURES ",failures)
     quit(mini(failures,1))
 
@@ -30,10 +51,7 @@ func mill() -> MeshInstance3D:
     return course.get_node("ShallowFord")
 
 func stone() -> MeshInstance3D:
-    for part: MeshInstance3D in course.get_node("Destinations").find_children("*","MeshInstance3D",false,false):
-        if is_equal_approx(part.mesh.get_aabb().size.x,144.0):
-            return part
-    return null
+    return course.get_node("Destinations/StoneFord")
 
 ## The cross sections in the numbers of 0.42.0, [x, z of one bank, z of the other]: written out here,
 ## so that the test does not follow a change of the layout.
@@ -55,9 +73,6 @@ func surface_and_contact_unchanged() -> void:
     for ford: Array in [["mill",mill(),mill_sections(),MILL_Y,MILL_Y],["stone",stone(),stone_sections(),STONE_Y,STONE_LEVEL]]:
         var label: String = "surface_and_contact_unchanged: the %s ford" % ford[0]
         var node: MeshInstance3D = ford[1]
-        if node==null:
-            check(false,label+" is not there")
-            continue
         var sections: Array = ford[2]
         var faces := node.mesh.get_faces()
         check(node.global_transform==Transform3D.IDENTITY and faces.size()==(sections.size()-1)*6,"%s has %d triangles in place" % [label,faces.size()/3])
@@ -114,3 +129,226 @@ func drawn_y(faces: PackedVector3Array,first: int,x: float,z: float) -> float:
         if u>=-0.0001 and v>=-0.0001 and u+v<=1.0001:
             return a.y+ab.y*u+ac.y*v
     return -INF
+
+func uv_runs_downstream() -> void:
+    for ford: Array in [["mill",mill(),mill_sections()],["stone",stone(),stone_sections()]]:
+        var arrays: Array = ford[1].mesh.surface_get_arrays(0)
+        var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+        var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+        var way := [0.0]
+        for i in range(1,ford[2].size()):
+            var from: Array = ford[2][i-1]
+            var to: Array = ford[2][i]
+            way.append(way[-1]+Vector2(to[0]-from[0],(to[1]+to[2]-from[1]-from[2])*0.5).length())
+        var wrong := 0
+        for i in vertices.size():
+            var at := 0
+            while absf(ford[2][at][0]-vertices[i].x)>0.001: at += 1
+            var bank := 0.0 if absf(vertices[i].z-ford[2][at][1])<0.001 else 1.0
+            wrong += int(uvs[i].distance_to(Vector2(way[at]/way[-1],bank))>0.0001)
+        check(wrong==0 and way[-1]>ford[2][-1][0]-ford[2][0][0],
+            "uv_runs_downstream: the %s ford, U the share of %.1f m towards +X, V from bank to bank (%d of %d vertices differ)" % [ford[0],way[-1],wrong,vertices.size()])
+
+func the_old_look_is_back() -> void:
+    check(course.fords==null and course.get_node_or_null("Fords")==null,"--gfx-disable=water: no node of the new look")
+    check(course.glints==72,"--gfx-disable=water: the %d flat glints of the mill ford" % course.glints)
+    check(mill().material_override==course.ground_material(),"--gfx-disable=water: the mill ford wears the material of the ground")
+    var old: Material = stone().material_override
+    check(old is ShaderMaterial and old.shader.resource_path.is_empty() and "TIME*2.9" in old.shader.code,"--gfx-disable=water: the stone ford has its old shader")
+
+## The maps are baked by tools/bake_fords.gd: after a change of the ground they have to be baked again.
+func masks_fit_the_ground() -> void:
+    check(course.glints==0,"the new look builds no flat glints")
+    for ford: Array in [[&"mill",mill(),mill_sections()],[&"stone",stone(),stone_sections()]]:
+        var deep: float = Fords.FORDS[ford[0]].deep
+        var bed := picture(Fords.ART+"%s.png" % ford[0])
+        var flow := picture(Fords.ART+"%s_flow.png" % ford[0])
+        check(bed.get_size()==Fords.MAP_SIZE and flow.get_size()==Fords.MAP_SIZE,"masks_fit_the_ground: the maps of the %s ford are %s" % [ford[0],bed.get_size()])
+        var lines: Array = ford[2]
+        var way := [0.0]
+        for i in range(1,lines.size()):
+            way.append(way[-1]+Vector2(lines[i][0]-lines[i-1][0],(lines[i][1]+lines[i][2]-lines[i-1][1]-lines[i-1][2])*0.5).length())
+        var samples := 0
+        var apart := 0.0
+        var backwards := 0
+        var rim := 0.0
+        var wet := 0
+        for x in range(1,Fords.MAP_SIZE.x,3):
+            var at: float = (x+0.5)/Fords.MAP_SIZE.x*way[-1]
+            var i := 0
+            while way[i+1]<at: i += 1
+            var t := inverse_lerp(way[i],way[i+1],at)
+            for y in range(0,Fords.MAP_SIZE.y,3):
+                var v := (y+0.5)/Fords.MAP_SIZE.y
+                var z := lerpf(lerpf(lines[i][1],lines[i+1][1],t),lerpf(lines[i][2],lines[i+1][2],t),v)
+                var real := clampf(ford[1].mesh.get_aabb().position.y-ground(lerpf(lines[i][0],lines[i+1][0],t),z),-Fords.DRY,deep)
+                var held := bed.get_pixel(x,y)
+                apart = maxf(apart,absf(held.r*(deep+Fords.DRY)-Fords.DRY-real))
+                samples += 1
+                if real>0.02:
+                    wet += 1
+                    backwards += int(flow.get_pixel(x,y).r<0.5)
+                    if y==0: rim = maxf(rim,held.b)
+        check(samples>900 and wet>200 and apart<0.02,"masks_fit_the_ground: the %s ford, %d samples of the depth, at most %.3f m from the ground" % [ford[0],samples,apart])
+        check(backwards==0,"masks_fit_the_ground: the %s ford runs downstream everywhere (%d of %d against it)" % [ford[0],backwards,wet])
+        check(rim<0.25,"masks_fit_the_ground: the %s ford ends at its banks (%.2f)" % [ford[0],rim])
+
+func picture(path: String) -> Image:
+    return (load(path) as Texture2D).get_image()
+
+func ground(x: float,z: float) -> float:
+    var query := PhysicsRayQueryParameters3D.create(Vector3(x,60,z),Vector3(x,-20,z))
+    while true:
+        var hit := course.get_world_3d().direct_space_state.intersect_ray(query)
+        if hit.is_empty(): return INF
+        if hit.collider.has_meta("winter_ground"): return hit.position.y
+        query.exclude += [hit.rid] # a building
+    return INF
+
+func profiles_give_their_material() -> void:
+    var phone := GraphicsProfile.resolve(&"mobile",true,false)
+    var pc := GraphicsProfile.resolve(&"balanced",false,false)
+    check(phone.water_detail==false and pc.water_detail==true and GraphicsProfile.resolve(&"ultra",false,false).water_detail==true
+        and GraphicsProfile.resolve(&"ultra",false,true).water_detail==false and GraphicsProfile.resolve(&"",true,true).water_detail==false,
+        "water_detail: the full water on a PC, the simple one on phones and in every browser")
+    check(shader_of(mill())==Fords.SIMPLE and shader_of(stone())==Fords.SIMPLE,"without a profile the water is the simple one")
+    var fords: Node3D = course.fords
+    fords.set_light({&"daylight":Vector3(0.1,0.2,0.3)})
+    var nodes := Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
+    var gone: Array[WeakRef] = []
+    for profile: Dictionary in [phone,pc,phone]:
+        for id: StringName in Fords.FORDS:
+            gone.append(weakref(fords.mesh_of(id).material_override))
+            fords.bind_ford(id,fords.mesh_of(id),fords.length_of(id),profile)
+            var material: ShaderMaterial = fords.mesh_of(id).material_override
+            check(shader_of(fords.mesh_of(id))==(Fords.FULL if profile.water_detail else Fords.SIMPLE) and material.get_shader_parameter("daylight")==Vector3(0.1,0.2,0.3),
+                "the %s profile: the %s ford has its shader and the light that shines" % [profile.id,id])
+            check((material.get_shader_parameter("current")!=null)==profile.water_detail,"the %s profile %s the map of the stream" % [profile.id,"loads" if profile.water_detail else "does not load"])
+    check(gone.all(func(old: WeakRef) -> bool: return old.get_ref()==null) and Performance.get_monitor(Performance.OBJECT_NODE_COUNT)==nodes,
+        "phone, PC, phone: nothing of the former looks stays")
+    check(fords.mesh_of(&"mill")==mill() and fords.mesh_of(&"stone")==stone() and mill().material_override!=stone().material_override
+        and mill().material_override.shader==stone().material_override.shader,"both fords: one shader, a material each")
+    check(mill().material_override.get_shader_parameter("phase")!=stone().material_override.get_shader_parameter("phase"),"the fords do not move in step")
+
+func shader_of(water: MeshInstance3D) -> String:
+    return water.material_override.shader.resource_path
+
+## The code of a shader with its includes, without the comments.
+func code_of(path: String) -> String:
+    var code := FileAccess.get_file_as_string(path)
+    for found in RegEx.create_from_string("#include \"(.+)\"").search_all(code):
+        code = code.replace(found.get_string(),FileAccess.get_file_as_string(found.get_string(1)))
+    return RegEx.create_from_string("//[^\n]*").sub(code,"",true)
+
+func number(code: String,name: String) -> float:
+    return RegEx.create_from_string("const float %s = ([0-9.]+);" % name).search(code).get_string(1).to_float()
+
+func formula(code: String,name: String) -> String:
+    var found := RegEx.create_from_string("float %s = ([^;]+);" % name).search(code)
+    return found.get_string(1) if found!=null else ""
+
+func whole(x: float) -> bool:
+    return absf(x-roundf(x))<0.0001
+
+func flow_does_not_jump() -> void:
+    var hour: float = ProjectSettings.get_setting("rendering/limits/time/time_rollover_secs")
+    var simple := code_of(Fords.SIMPLE)
+    # Only whole tiles are taken off the way: fract() in front of every place where the time comes in.
+    check(simple.count("TIME")==1 and formula(simple,"way")=="(TIME + phase) * speed" and simple.count("fract(way * ")==2
+        and RegEx.create_from_string("\\bway\\b").search_all(simple).size()==3,"flow_does_not_jump: the simple water slides by parts of a tile")
+    var full := code_of(Fords.FULL)
+    for id: StringName in Fords.FORDS:
+        var speed: float = Fords.FORDS[id].speed
+        for rate: String in ["SMALL_RATE","LARGE_RATE"]:
+            var tiles := hour*speed*number(simple,rate)
+            check(tiles>0.0 and whole(tiles),"flow_does_not_jump: %s, TIME starts anew after %.3f tiles of %s" % [id,tiles,rate])
+    check(whole(hour/number(full,"CYCLE")),"flow_does_not_jump: TIME starts anew after %.2f cycles of the full water" % (hour/number(full,"CYCLE")))
+    # The two copies start anew half a cycle apart, each where its share is 0.
+    check(formula(full,"first")=="fract(turn)" and formula(full,"second")=="fract(turn + 0.5)" and "mix(two, one, seen)" in full,"flow_does_not_jump: two copies, half a cycle apart")
+    var seen := Expression.new()
+    seen.parse(formula(full,"seen"),["first"])
+    var share := func(first: float) -> float: return seen.execute([first])
+    check(is_zero_approx(share.call(0.0)) and is_zero_approx(share.call(1.0)) and is_equal_approx(share.call(0.5),1.0) and is_equal_approx(share.call(0.25),0.5),
+        "flow_does_not_jump: a copy is unseen where it starts anew (%.2f and %.2f), and only the other one is seen" % [share.call(0.0),share.call(1.0)])
+    var tile := picture(Fords.ART+"ripples.png")
+    var size := tile.get_width()
+    var inside := 0.0
+    var seam := 0.0
+    for i in size:
+        for k in size:
+            var step := maxf(far(tile.get_pixel(k,i),tile.get_pixel((k+1)%size,i)),far(tile.get_pixel(i,k),tile.get_pixel(i,(k+1)%size)))
+            if k==size-1: seam = maxf(seam,step)
+            else: inside = maxf(inside,step)
+    check(seam<=inside,"flow_does_not_jump: the tile has no seam (%.2f at the edges, %.2f inside)" % [seam,inside])
+
+func far(a: Color,b: Color) -> float:
+    return maxf(absf(a.r-b.r),maxf(absf(a.g-b.g),absf(a.b-b.b)))
+
+func shaders_are_cheap() -> void:
+    for path: String in [Fords.SIMPLE,Fords.FULL]:
+        var code := code_of(path)
+        check(not code.contains("SCREEN_TEXTURE") and not code.contains("DEPTH_TEXTURE") and not code.contains("hint_screen") and not code.contains("hint_depth") and not code.contains("hint_normal_roughness"),
+            "%s reads neither the screen nor its depth" % path.get_file())
+    var simple := code_of(Fords.SIMPLE)
+    var fragment := simple.substr(simple.find("void fragment()"))
+    check("unshaded" in simple and "shadows_disabled" in simple and not "ALPHA" in simple and not "void light()" in simple,"the simple water is opaque and asks for no light")
+    check(fragment.count("texture(")==3 and simple.count("texture(")==3,"the simple water: three samples a pixel (%d)" % fragment.count("texture("))
+    var bytes := 0
+    for file in DirAccess.get_files_at(Fords.ART):
+        if file.ends_with(".import"):
+            var config := ConfigFile.new()
+            config.load(Fords.ART+file)
+            bytes += FileAccess.get_file_as_bytes(config.get_value("remap","path")).size()
+            check(config.get_value("params","compress/mode")==0 and config.get_value("params","detect_3d/compress_to")==0
+                and config.get_value("params","mipmaps/generate")==(file=="ripples.png.import"),"%s: lossless; mipmaps only for the tile" % file)
+    check(bytes>10000 and bytes<=60000,"the maps take %d bytes in a package" % bytes)
+
+func in_the_game() -> void:
+    var game: Node3D = load("res://lab.tscn").instantiate()
+    root.add_child(game)
+    current_scene = game
+    for i in 20:
+        await physics_frame
+    course = game.course
+    if GraphicsProfile.disabled("water"):
+        await the_old_look_is_back_in(game)
+        return
+    var simple := MobileQuality.wanted()
+    var waters: Array[MeshInstance3D] = [mill(),stone()]
+    for water in waters:
+        check(shader_of(water)==(Fords.SIMPLE if simple else Fords.FULL),"the game dresses %s in %s" % [water.name,shader_of(water).get_file()])
+        check(game.warmup.has(water.material_override),"the water of %s is warmed up" % water.name)
+    var of := func(name: StringName) -> Variant: return waters[0].material_override.get_shader_parameter(name)
+    var day: Vector3 = of.call(&"daylight")
+    var sky: Color = of.call(&"sky_low")
+    check(day.y>0.5 and waters[1].material_override.get_shader_parameter(&"daylight")==day,"by day the light falls on both waters: %s" % day)
+    var painted := [0]
+    game.day_night.repainted.connect(func(_snow: float) -> void: painted[0] += 1)
+    for i in 10:
+        await physics_frame
+    check(painted[0]==0,"a day that does not change hands over no light (%d)" % painted[0])
+    game.day_night.toggle()
+    game.day_night.advance(2.0,0.0)
+    var night: Vector3 = of.call(&"daylight")
+    check(painted[0]>0 and night.y<day.y*0.25 and of.call(&"sky_low").v<sky.v*0.6,"at night the water is dark: %s" % night)
+    await process_frame
+    await process_frame
+    var lamp: Variant = of.call(&"lamp_light")
+    if simple:
+        check(lamp is Vector3 and lamp.x>1.0 and Vector3(of.call(&"lamp_at").x,of.call(&"lamp_at").y,of.call(&"lamp_at").z).distance_to(game.car.global_position)<4.0,"the simple water sees the headlights: %s" % lamp)
+        game.lamps.set_headlights(false)
+        await process_frame
+        await process_frame
+        check(of.call(&"lamp_light")==Vector3.ZERO,"and loses them when they go out")
+    else:
+        check(lamp==null,"the full water has real lamps, no copy of them")
+    game.day_night.toggle()
+    game.day_night.advance(2.0,1.0)
+    check(of.call(&"snow")==1.0 and of.call(&"sky_low")!=sky,"the winter reaches the water")
+
+func the_old_look_is_back_in(game: Node3D) -> void:
+    check(course.fords==null and mill().material_override==course.ground_material(),"--gfx-disable=water: the same in the game")
+    game.day_night.toggle()
+    game.day_night.advance(2.0,0.0)
+    await process_frame
+    check(game.day_night.repainted.get_connections().is_empty(),"--gfx-disable=water: nobody asks for the light")
