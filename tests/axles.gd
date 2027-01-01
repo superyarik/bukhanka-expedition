@@ -53,10 +53,11 @@ func shown() -> int:
     return count
 
 ## Triangles of the body mesh, on surfaces of `material`, that lie inside `box` whole.
+## Without a material: of all surfaces.
 func triangles_in(mesh: Mesh, material: String, box: AABB) -> int:
     var found := 0
     for surface in mesh.get_surface_count():
-        if mesh.surface_get_material(surface).resource_name != material:
+        if material != "" and mesh.surface_get_material(surface).resource_name != material:
             continue
         var arrays := mesh.surface_get_arrays(surface)
         var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -125,9 +126,10 @@ func _body_model() -> void:
     var mesh := (game.body_art.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D).mesh
     var old := 0
     for z: float in [-AxleArt.AXLE_Z,AxleArt.AXLE_Z]:
-        old += triangles_in(mesh,"steel dark",AABB(Vector3(-0.63,-0.06,z-0.06),Vector3(1.26,0.12,0.12)))
-        old += triangles_in(mesh,"underside",AABB(Vector3(-0.07,-0.11,z-0.11),Vector3(0.20,0.22,0.22)))
-    old += triangles_in(mesh,"steel dark",AABB(Vector3(-0.02,-0.08,-0.9),Vector3(0.10,0.12,2.0)))
+        old += triangles_in(mesh,"",AABB(Vector3(-0.63,-0.06,z-0.06),Vector3(1.26,0.12,0.12)))
+        old += triangles_in(mesh,"",AABB(Vector3(-0.07,-0.11,z-0.11),Vector3(0.20,0.22,0.22)))
+    for z: Vector2 in [Vector2(-0.9,-0.27),Vector2(0.17,1.1)]: # before and behind the transfer case
+        old += triangles_in(mesh,"",AABB(Vector3(-0.02,-0.08,z.x),Vector3(0.36,0.12,z.y-z.x)))
     check(old==0,"the body model has no fixed axles and shaft left (%d triangles)" % old)
     check(triangles_in(mesh,"underside",CASE.grow(0.01))>100,"the body model carries the transfer case")
     check(CASE.has_point(AxleArt.PINS[0]) and CASE.has_point(AxleArt.PINS[1]),"both shafts aim inside the transfer case")
