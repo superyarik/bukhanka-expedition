@@ -28,6 +28,7 @@ const GraphicsProfile = preload("res://graphics_profile.gd")
 const GroundVisuals = preload("res://ground_visuals.gd")
 const GraphicsLighting = preload("res://graphics_lighting.gd")
 const LampHalos = preload("res://lamp_halos.gd")
+const LightBeams = preload("res://light_beams.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const AtmosphereFx = preload("res://atmosphere_fx.gd")
 const FullScreen = preload("res://full_screen.gd")
@@ -123,6 +124,7 @@ var ground_visuals := GroundVisuals.new()
 var lamps: VehicleLamps
 var halos: LampHalos # only where the profile has them
 var atmosphere: AtmosphereFx # null without haze
+var light_beams: LightBeams # the light of the lamps in the air: as the halos
 var night_button_label: Label
 var garage: GarageFleet
 var mountain_fleet: MountainFleet
@@ -455,6 +457,10 @@ func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
         halos.name = "LampHalos"
         add_child(halos)
         halos.setup(lamps,body_art,big_body_art,trailer_rig.trailer_lamps)
+    if LightBeams.wanted(profile):
+        light_beams = LightBeams.new()
+        light_beams.name = "LightBeams"
+        light_beams.setup(lamps,car,trailer_rig,env)
 
 func _warm_shaders() -> void:
     # What shows up later: the snow, the spray of the ford and the tyre smoke.
@@ -1578,6 +1584,8 @@ func _process(dt: float) -> void:
         trailer_rig.trailer_lamps[trailer_rig.attached].mirror(lamps)
     if halos!=null:
         halos.update(day_night.blend)
+    if light_beams!=null:
+        light_beams.update(dt,day_night.blend,winter.haze,chase.global_position)
     flight.sync_engine_spill(day_night.blend)
     drift_smoke.sample(car,drift.active and drift.blend>0.25 and not flight.active)
     if flight.active:

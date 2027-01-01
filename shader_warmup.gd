@@ -58,6 +58,20 @@ func add_lamp(light: Light3D) -> void:
 func has(material: Material) -> bool:
     return material!=null and _shaders.has(_shader_of(material))
 
+## A PC has no warm-up. What would freeze its picture later, at the press of a key, is drawn once in the very first
+## picture, behind the splash. The material must show nothing now; `mesh` has the vertex format it will be drawn with.
+static func draw_once(parent: Node3D, material: Material, mesh: Mesh) -> void:
+    if DisplayServer.get_name()=="headless":
+        return
+    var speck := MeshInstance3D.new()
+    speck.name = "FirstDraw"
+    speck.mesh = mesh
+    speck.material_override = material
+    speck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    speck.custom_aabb = AABB(Vector3.ONE*-2000.0,Vector3.ONE*4000.0) # wherever the camera looks
+    parent.add_child(speck)
+    RenderingServer.frame_post_draw.connect(speck.queue_free,CONNECT_ONE_SHOT)
+
 func run(camera: Camera3D) -> void:
     if done or running:
         return
