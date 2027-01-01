@@ -84,6 +84,7 @@ func build(course: Node3D) -> void:
     _rng.seed = 9051
     _flame = StandardMaterial3D.new()
     _flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    _flame.vertex_color_use_as_albedo = true # it has none: one shader with the bright pieces of prop_batch.gd
     _flame.albedo_color = Color("#ffb347")
     _stone = StaticBody3D.new()
     _stone.name = "Stone"
@@ -916,7 +917,7 @@ func _door() -> void:
     var haze := StandardMaterial3D.new()
     haze.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     haze.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-    haze.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+    haze.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES # these puffs do not turn: one shader with the smoke of the train
     # Without this the sprite loses the particle scale and unborn particles show at full size.
     haze.billboard_keep_scale = true
     haze.vertex_color_use_as_albedo = true

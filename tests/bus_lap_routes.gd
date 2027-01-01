@@ -20,8 +20,7 @@ func route_corners() -> PackedVector2Array:
     var spurs: Array = game.course.SPURS
     match number:
         2:
-            # The hut of the timber depot stands on the ring at (144, 554): past it on the inside.
-            return ring(-91.0,62.0,78)+PackedVector2Array([Vector2(154,544.5),Vector2(145,547),Vector2(136,552)])+ring(70.0,277.0,105)
+            return ring(-91.0,277.0,185)
         3:
             var up := PackedVector2Array()
             for z in range(285,351,5):

@@ -36,6 +36,7 @@ const GraphicsLighting = preload("res://graphics_lighting.gd")
 const LampHalos = preload("res://lamp_halos.gd")
 const LightBeams = preload("res://light_beams.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
+const Rehearsal = preload("res://graphics_rehearsal.gd")
 const AtmosphereFx = preload("res://atmosphere_fx.gd")
 const FullScreen = preload("res://full_screen.gd")
 const Logbook = preload("res://logbook.gd")
@@ -77,6 +78,7 @@ var chase: Camera3D
 var mode := DEFAULT_TRANSFER_MODE
 var stage := 0
 var info: Label
+var hud_layer: CanvasLayer # the whole HUD, see _make_version_label()
 var message: Label
 var expires := 0.0
 var reverse := false
@@ -380,6 +382,7 @@ func _ready() -> void:
     day_night.setup(world_env.environment,sun)
     if course.fords != null: # the first step of the day paints, so the water has its light from the start
         day_night.repainted.connect(GraphicsLighting.light_fords.bind(course.fords,world_env.environment,sun))
+    day_night.repainted.connect(ground_visuals.set_fog.bind(world_env.environment))
     day_night.repainted.connect(func() -> void:
         var level := GraphicsLighting.daylight(world_env.environment,sun)
         wet_fx.set_daylight(level)
@@ -390,6 +393,7 @@ func _ready() -> void:
         atmosphere.name = "Atmosphere"
         add_child(atmosphere)
         atmosphere.setup(world_env.environment,course)
+        atmosphere.thickened.connect(ground_visuals.set_fog.bind(world_env.environment))
     lamps = VehicleLamps.new()
     lamps.name = "VehicleLamps"
     car.add_child(lamps)
@@ -424,6 +428,8 @@ func _ready() -> void:
     mountain_fleet.name = "MountainFleet"
     add_child(mountain_fleet)
     mountain_fleet.setup()
+    for parked: Node in [garage,mountain_fleet]:
+        _share_glass(parked)
     _make_eight_hull()
     if is_instance_valid(body_art):
         axles = AxleArt.new()
@@ -484,8 +490,8 @@ func _guard_graphics() -> void:
     add_child(guard)
 
 func _warm_shaders() -> void:
-    # What shows up later: the snow, the spray of the ford and the tyre smoke.
-    for effect: Node in [winter.snow,wet_fx.get_node("WaterDrops"),wet_fx.get_node("FoamRipples"),drift_smoke,vehicle_fx]:
+    # What shows up later at the van: the snow, the spray of the ford, the clods, the dust, the smoke and the hover kit.
+    for effect: Node in [winter.snow,wet_fx,mud_fx,drift_smoke,vehicle_fx,flight.fx,flight.smoke]:
         warmup.add_tree(effect)
     # Not on any node yet: the tyre tracks, the mud on the van and, without the new ground, the
     # material that the winter lays over it. The new ground shows its snow with its own shader.
@@ -502,12 +508,12 @@ func _warm_shaders() -> void:
     if course.fords != null:
         warmup.add_tree(course.fords.mesh_of(&"stone")) # the other ford has the same shader
         warmup.add_tree(course.fords.get_node("WheelWaves"))
-    # The cabin lamp reaches the van and the ground around it, where all of these are drawn.
+    # The cabin lamp reaches the van and what comes near it, and nothing else.
     warmup.beside = find_child("CabinBounce",true,false)
     for beam in lamps.beams:
         warmup.add_lamp(beam)
-    # A PC would pay for it at every start (macOS keeps no compiled shaders) and does not freeze long.
-    if MobileQuality.wanted():
+    if ShaderWarmup.wanted():
+        warmup.add_kinds(self) # all the rest of the world
         # From the chase position, not from where the camera still is before the first frame.
         var at := chase.global_transform
         _camera(1.0)
@@ -515,6 +521,24 @@ func _warm_shaders() -> void:
         chase.global_transform = at
     else:
         warmup.let_go()
+        _rehearse_night()
+        graphics.started.connect(func() -> void: Rehearsal.give_way(get_viewport()))
+        graphics.settled.connect(func(_choice: StringName, _error: Error) -> void: _rehearse_night())
+
+## A PC has no warm-up, and the first night of each start would hold the picture for a second and more: with the headlamps
+## all in sight asks for another shader. They are made now, a thing at a time, in a small picture that nobody sees, while
+## the game goes on, and once more for other graphics.
+func _rehearse_night() -> void:
+    if not Rehearsal.draws:
+        return
+    await RenderingServer.frame_post_draw
+    if graphics.busy or lamps.beams[0].visible:
+        return
+    Rehearsal.run(get_viewport().get_camera_3d(),_night_settings(),get_viewport().scaling_3d_scale,get_viewport().msaa_3d,day_night.sun)
+
+## What the night changes in the shaders, as [object, property, value]: how strong the lamps are does not matter.
+func _night_settings() -> Array:
+    return (lamps.beams+[lamps.tail_pool]).map(func(lamp: SpotLight3D) -> Array: return [lamp,&"visible",true])
 
 func _setup_actions() -> void:
     var bindings := {
@@ -643,6 +667,15 @@ func _apply_cabin_glass(graphic: Node3D) -> void:
             glass.cull_mode = BaseMaterial3D.CULL_DISABLED
             glass.render_priority = 2
             mesh_node.set_surface_override_material(i,glass)
+
+## The glass of the parked vans with the flags of the driven one, or it would be a shader of its own. It looks the
+## same: nothing of it is solid enough for the depth prepass it was imported with.
+func _share_glass(vans: Node) -> void:
+    for part: MeshInstance3D in vans.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count() if part.mesh!=null else 0:
+            var glass := part.get_active_material(i) as StandardMaterial3D
+            if glass!=null and glass.resource_name.begins_with("Clear glazing"):
+                glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 func _take_cabin_paint(graphic: Node3D) -> void:
     for part: MeshInstance3D in graphic.find_children("*","MeshInstance3D",true,false):
@@ -1656,24 +1689,27 @@ func _process(dt: float) -> void:
         else:
             grass_tracks.cut_paths()
     vehicle_fx.advance(dt,car,winter.haze,flight.active)
-    # The lines below are assigned more than once a frame on purpose: see docs/graphics/baseline.md, «F на M12».
-    camera_help.text = ("Свайп — обзор   ·   щипок — зум" if touch_ui else
+    # Each line of the HUD is put together first and written once: one that is another word for a moment is shaped and
+    # drawn anew in every frame.
+    var help_line := ("Свайп — обзор   ·   щипок — зум" if touch_ui else
         ("H — посадка  ·  Y — выкл. двигатели  ·  Space / Shift — высота" if flight.active else
          "H — взлёт   ·   тяни — обзор   ·   прокрутка / + / − — зум   ·   V — камера сзади"))
     var eight_ground := not touch_ui and car.eight_by_eight_variant>=0 and not flight.active
     if eight_ground:
-        camera_help.text = "H — взлёт   ·   A/D — поворот бортами   ·   K — карта   ·   U — пересесть в ангаре   ·   Q — свет · O — ПТФ"
+        help_line = "H — взлёт   ·   A/D — поворот бортами   ·   K — карта   ·   U — пересесть в ангаре   ·   Q — свет · O — ПТФ"
     elif not touch_ui and free_mode and not flight.active:
-        camera_help.text += "   ·   T — сойти с маршрута" if bus.active() else "   ·   T — такси"
+        help_line += "   ·   T — сойти с маршрута" if bus.active() else "   ·   T — такси"
     if _inside_camera():
-        camera_help.text = ("Свайп — оглядеться  ·  ☰ → ВИД — сменить ракурс" if touch_ui else
+        if touch_ui: # Twice, on purpose. A hot weak phone draws this view 4.5 ms of 50 sooner: the work of a new line in each
+            camera_help.text = help_line # frame seems to keep the clock of its processor up. See docs/graphics/performance-0.46.md.
+        help_line = ("Свайп — оглядеться  ·  ☰ → ВИД — сменить ракурс" if touch_ui else
                             "Тяни мышью — оглядеться  ·  C — сменить ракурс  ·  V — вид сзади")
     if not touch_ui:
-        camera_help.text += "   ·   J — зима   ·   L — ночь"
+        help_line += "   ·   J — зима   ·   L — ночь"
         if not eight_ground:
-            camera_help.text += "   ·   Q — свет · O — ПТФ"
+            help_line += "   ·   Q — свет · O — ПТФ"
         if can_fullscreen and not bus.active(): # with the bus hint the line is already as wide as the screen
-            camera_help.text += " · Enter — экран"
+            help_line += " · Enter — экран"
     elif is_instance_valid(winter_button_label):
         winter_button_label.text = "МЕТЕЛЬ" if winter.enabled else "ЗИМА"
         night_button_label.text = "ДЕНЬ" if day_night.enabled else "НОЧЬ"
@@ -1693,6 +1729,7 @@ func _process(dt: float) -> void:
         graphics_button.visible = touch_menu_open and not panel_open
         for menu_button in touch_menu_plain:
             menu_button.visible = touch_menu_open
+    camera_help.text = help_line
     _update_audio(dt)
     expires = maxf(0.0,expires-dt)
     message.visible = expires > 0.0
@@ -1739,30 +1776,30 @@ func _process(dt: float) -> void:
     if not practice and not run.is_finished():
         stage_hint = "Створ пропущен  ·  вернись" if z > target + 1.5 else stage_name + ("   ·   створ в %d м" % maxi(0,roundi(target-z)))
     var bus_hint := bus.hud() if free_mode and not taxi.enabled else ""
-    hint.text = (taxi.hud() if taxi.enabled else (_nearest_place() if bus_hint.is_empty() else bus_hint)) if free_mode else stage_hint
+    var hint_line: String = (taxi.hud() if taxi.enabled else (_nearest_place() if bus_hint.is_empty() else bus_hint)) if free_mode else stage_hint
     var hangar_target := mountain_fleet.candidate(car.global_position) if free_mode and not flight.active and not bus.active() else -1
     var garage_target := garage.candidate(car.global_position) if free_mode and not flight.active and not bus.active() and car.eight_by_eight_variant<0 else -1
     if hangar_target>=0 and not is_instance_valid(taxi.passenger):
         var target_name := mountain_fleet.target_name(hangar_target)
-        hint.text = ("АНГАР · Остановись напротив: " if car.linear_velocity.length()>YAW_LIMIT else
+        hint_line = ("АНГАР · Остановись напротив: " if car.linear_velocity.length()>YAW_LIMIT else
             ("АНГАР · ПЕРЕСЕСТЬ: " if touch_ui else "АНГАР · U — пересесть: ")) + target_name
     elif garage_target >= 0 and not is_instance_valid(taxi.passenger):
         var trim: String = GarageFleet.TRIM_NAMES[garage.slots[garage_target%3]]
         if car.linear_velocity.length()>YAW_LIMIT:
-            hint.text = "ГАРАЖ · Остановись напротив: "+trim
+            hint_line = "ГАРАЖ · Остановись напротив: "+trim
         else:
-            hint.text = ("ГАРАЖ · ПЕРЕСЕСТЬ: " if touch_ui else "ГАРАЖ · U — пересесть: ")+trim
+            hint_line = ("ГАРАЖ · ПЕРЕСЕСТЬ: " if touch_ui else "ГАРАЖ · U — пересесть: ")+trim
     if touch_ui and is_instance_valid(garage_button):
         garage_button.visible = (garage_target>=0 or hangar_target>=0) and car.linear_velocity.length()<=YAW_LIMIT and not is_instance_valid(taxi.passenger)
     var can_tow := free_mode and not flight.active
     trailer_rig.tow_bar.visible = not flight.active
     var tow_status := trailer_rig.status(touch_ui) if can_tow else ""
     var hint_font := HINT_FONT
-    var long_hint := bus_hint if hint.text==bus_hint else ""
+    var long_hint := bus_hint if hint_line==bus_hint else ""
     var folded := car.current_gear<0 and trailer_rig.reverse_blocked()
     if (bus_hint.is_empty() or bus.elsewhere() or folded) and not tow_status.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0:
         var bay_hint := trials.bay_hint()
-        hint.text = tow_status if bay_hint.is_empty() else bay_hint
+        hint_line = tow_status if bay_hint.is_empty() else bay_hint
         long_hint = bay_hint
     # The long hints of the bay and of the bus get a smaller font.
     var hint_room := BUS_HINT_WIDTH if long_hint==bus_hint else HINT_WIDTH
@@ -1772,13 +1809,13 @@ func _process(dt: float) -> void:
         hint.add_theme_font_size_override("font_size",hint_font)
     var trial_hint := trials.hud()
     if not trial_hint.is_empty() and not taxi.enabled and hangar_target < 0 and garage_target < 0 and tow_status.is_empty():
-        hint.text = trial_hint
+        hint_line = trial_hint
+    hint.text = hint_line
     if is_instance_valid(trailer_button):
         trailer_button.visible = can_tow and not full_map and not tow_status.is_empty() and not bus.active()
         trailer_label.text = "ОТЦЕПИТЬ" if trailer_rig.attached != null else "СЦЕПКА"
-    haul_label.text = hauls.hud()
-    if haul_label.text.is_empty():
-        haul_label.text = bus.status()
+    var haul_line: String = hauls.hud()
+    haul_label.text = bus.status() if haul_line.is_empty() else haul_line
     haul_label.visible = not haul_label.text.is_empty() and not full_map and not _graphics_open()
     free_map.set_haul(hauls.target())
     expanded_map.set_haul(hauls.target())
@@ -2156,8 +2193,9 @@ func _panel(parent_node: Node, at: Vector2, dimensions: Vector2, color: Color) -
     return p
 
 func _make_ui() -> void:
-    var canvas := CanvasLayer.new()
-    add_child(canvas)
+    hud_layer = CanvasLayer.new()
+    add_child(hud_layer)
+    var canvas := hud_layer
     var top := _panel(canvas,Vector2(16,12),Vector2(345,71),Color(0.06,0.13,0.13,0.91))
     var title := _label("БУХАНКА   /   ЛЕСНАЯ ЭКСПЕДИЦИЯ",Vector2(12,6),17)
     title.modulate = Color("#e6bc7e")
@@ -2589,14 +2627,12 @@ func _notification(what: int) -> void:
         _cancel_orbit_pointer()
         _let_go(HELD+BRAKE_KEYS)
 
-## Build version in the corner on phones, so a report names the installed APK.
+## Build version in the corner on phones, so a report names the installed APK. In the layer of the rest: after each
+## layer the engine cuts the work of the graphics chip, and a weak phone pays 4 ms to take the whole screen up again.
 func _make_version_label() -> void:
-    var canvas := CanvasLayer.new()
-    canvas.layer = 8
-    add_child(canvas)
     var version := _label("Игра %s" % ProjectSettings.get_setting("application/config/version","?"),Vector2(12,65),12)
     version.name = "VersionLabel"
-    canvas.add_child(version)
+    hud_layer.add_child(version) # the last: over everything
 
 func _label(words: String, at: Vector2, fontsize: int) -> Label:
     var l := Label.new()

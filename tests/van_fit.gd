@@ -147,7 +147,7 @@ func lamps_on_the_glass() -> void:
         var other := Node3D.new()
         var disc := EightArt.add_lenses(other,0)[0][0] as StandardMaterial3D
         other.free()
-        check(lens.emission_texture == EightArt.fluting() and ShaderWarmup._shader_of(lens) == ShaderWarmup._shader_of(disc),"lamps_on_the_glass: the headlamp glows through its flutes, with the shader of the 8x8")
+        check(lens.emission_texture == EightArt.fluting(Color("#fff9e8")) and ShaderWarmup._shader_of(lens) == ShaderWarmup._shader_of(disc),"lamps_on_the_glass: the headlamp glows through its flutes, with the shader of the 8x8")
         var arrays := mesh.mesh.surface_get_arrays(i)
         var worst := 0.0
         for k in arrays[Mesh.ARRAY_VERTEX].size():

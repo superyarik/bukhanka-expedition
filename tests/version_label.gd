@@ -18,6 +18,9 @@ func _run() -> void:
     var build := str(ProjectSettings.get_setting("application/config/version"))
     if game.touch_ui:
         check(label != null and label.text == "Игра " + build,"phone shows the build version: " + (label.text if label else "none"))
+        var layers := game.find_children("*","CanvasLayer",true,false).filter(func(layer: CanvasLayer) -> bool: return layer.layer < 100) # without the cover of the warm-up
+        check(layers == [label.get_parent()] and label.get_index() == label.get_parent().get_child_count()-1,
+            "one layer holds the whole HUD, the label over the rest")
     else:
         check(label == null,"desktop has no version label")
     quit(1 if failures else 0)

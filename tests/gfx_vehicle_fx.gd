@@ -192,8 +192,8 @@ func one_effect_per_contact() -> void:
         [Vector2(-375,-91),"one_effect_per_contact: asphalt",8.0,8.0,1.0,""],
         [road(8),"one_effect_per_contact: the first metres of the road, hard for the wheels though brown",8.0,8.0,1.0,""],
         # Green ground where no plants may stand, so that grass_coverage is 0.
-        [Vector2(-79,-359),"no_dust_on_green: rolling on the bank of the pond",8.0,0.0,0.0,""],
-        [Vector2(-79,-359),"no_dust_on_green: spinning on the bank of the pond",0.0,8.0,1.0,"clods"],
+        [Vector2(-100,-360),"no_dust_on_green: rolling on the bank of the pond",8.0,0.0,0.0,""],
+        [Vector2(-100,-360),"no_dust_on_green: spinning on the bank of the pond",0.0,8.0,1.0,"clods"],
         [Vector2(482,82),"no_dust_on_green: rolling beside the stone ford",8.0,0.0,0.0,""],
         [Vector2(482,82),"no_dust_on_green: spinning beside the stone ford",0.0,8.0,1.0,"clods"],
         [Vector2(482,310),"no_dust_on_green: rolling at the hangar",8.0,0.0,0.0,""],

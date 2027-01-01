@@ -9,6 +9,7 @@ const Switch = preload("res://graphics_switch.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const Menu = preload("res://graphics_menu.gd")
 const Guard = preload("res://graphics_guard.gd")
+const Rehearsal = preload("res://graphics_rehearsal.gd")
 const TEST_FILE := "user://graphics-test.cfg" # of every game that a test starts
 const OTHERS := ["user://settings.cfg","user://logbook.cfg","user://expedition-best-v2.cfg"]
 const BOAT := 2 # a trailer
@@ -250,12 +251,12 @@ func wears(want: Dictionary) -> Array:
             if material!=null and part.mesh.surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR and material.vertex_color_use_as_albedo!=(want.van_shade or paint):
                 shaded += 1
     say.call(shaded==0,"van shade or paint wrong on %d surfaces" % shaded)
-    say.call(is_equal_approx(root.scaling_3d_scale,want.scale_3d) and is_equal_approx(game.day_night.sun.directional_shadow_max_distance,want.shadow_m),"scale or shadow")
+    say.call(is_equal_approx(root.scaling_3d_scale,want.scale_3d) and is_equal_approx(game.day_night.sun.directional_shadow_max_distance,minf(want.shadow_m,35.0) if phone else want.shadow_m),"scale or shadow")
     say.call(root.msaa_3d==edges(want),"smooth edges")
     # A phone keeps these with every profile: another value is another shader of everything in sight.
     var spare: bool = phone or want.id==&"mobile"
     var beams: Array = game.lamps.beams+game.lamps.fog_beams
-    say.call((game.day_night.sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)==spare and beams.any(func(b: SpotLight3D) -> bool: return b.shadow_enabled)!=spare,"splits of the sun or shadow of the headlamps")
+    say.call(game.day_night.sun.directional_shadow_mode==splits(want) and beams.any(func(b: SpotLight3D) -> bool: return b.shadow_enabled)!=spare,"splits of the sun or shadow of the headlamps")
     say.call((game.course.ground_material().specular_mode==BaseMaterial3D.SPECULAR_DISABLED)==phone,"specular of the earth")
     var panes := {}
     for van: Node in [game.car,game.garage,game.mountain_fleet]:
@@ -369,9 +370,13 @@ func settle_in(place: String) -> void:
                 if i>10 and not game.bus.locked(): break
     await ticks(150)
 
+## How many maps the shadow of the sun has: one on a phone that has started with «Экономный», with any graphics then.
+func splits(of: Dictionary) -> DirectionalLight3D.ShadowMode:
+    return DirectionalLight3D.SHADOW_ORTHOGONAL if phone else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if of.id==&"mobile" else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+
 ## What decides together which shaders the whole picture needs.
 func pipeline(of: Dictionary) -> Array:
-    return [of.scale_3d<1.0,phone or of.id==&"mobile",edges(of)]
+    return [of.scale_3d<1.0,splits(of),edges(of)]
 
 ## Five places, four switches in each. A picture without trees or grass would be seen by `watch`, and so would one that
 ## has something of the old graphics and something of the new: nobody has drawn its shaders beforehand.
@@ -382,7 +387,7 @@ func switch_twenty_times() -> void:
     var whole := [[],[]] # of the graphics before the switch and after it
     var watch := func() -> void:
         torn[0] += int(phone and is_equal_approx(root.scaling_3d_scale,1.0) and not game.day_night.env.adjustment_enabled)
-        torn[0] += int([root.scaling_3d_scale<1.0,game.day_night.sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,root.msaa_3d] not in whole)
+        torn[0] += int([root.scaling_3d_scale<1.0,game.day_night.sun.directional_shadow_mode,root.msaa_3d] not in whole)
         bare[0] += int(game.course.get_node("Forest").get_child_count()==0 or game.course.get_node("Undergrowth").get_child_count()==0)
     whole.assign([pipeline(game.graphics.profile)])
     process_frame.connect(watch)
@@ -694,6 +699,16 @@ func guard_looks_again() -> void:
     drive(guard,21.0,30.0)
     check(game.graphics.busy,"guard: two in a row do")
     await settled()
+    # The hidden night of graphics_rehearsal.gd makes the frames longer, on a slow computer for more than the warm-up.
+    guard = await new_guard()
+    drive(guard,30.0,30.0)
+    Rehearsal.latest = clock
+    drive(guard,24.5,30.0)
+    check(not game.graphics.busy,"guard: the look beside a hidden picture does not count, and it looks twice anew")
+    drive(guard,1.0,30.0)
+    check(game.graphics.busy,"guard: and then it asks")
+    Rehearsal.latest = 0
+    await settled()
     # One long frame is a load; a computer that has only such frames needs help more than any other.
     guard = await new_guard()
     drive(guard,16.0,16.7)
@@ -858,6 +873,7 @@ func menu() -> void:
     await menu_busy()
     await menu_error()
     await menu_says_what_auto_is()
+    await menu_says_what_waits()
     ear.queue_free()
 
 func menu_opens() -> void:
@@ -1073,6 +1089,29 @@ func menu_says_what_auto_is() -> void:
         check((("сейчас: " if choice==&"auto" else "будет: ")+here) in note,"menu_says_what_auto_is: with %s: %s" % [choice,note])
         await key(KEY_ESCAPE)
 
+## A phone changes the number of maps of the sun's shadow only with a new start, and says so while such a choice is picked.
+func menu_says_what_waits() -> void:
+    await change(&"auto")
+    await key(KEY_COMMA)
+    var shown: Control = game.graphics_menu
+    var waiting := func() -> Array:
+        return Settings.CHOICES.filter(func(choice: StringName) -> bool:
+            shown._pick(choice)
+            return shown.words()==Menu.LATER_SHADOWS)
+    var said: Array = waiting.call()
+    check(said==([&"balanced",&"ultra"] if phone else []),"menu_says_what_waits: started with «Авто»: %s" % [said])
+    await key(KEY_ESCAPE)
+    await change(&"ultra")
+    await key(KEY_COMMA)
+    check((shown.words()==Menu.LATER_SHADOWS)==phone,"menu_says_what_waits: and still, when «Высокий» is in force: %s" % shown.words())
+    var sun: DirectionalLight3D = game.day_night.sun
+    var maps := sun.directional_shadow_mode
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+    said = waiting.call()
+    check(said==([&"auto",&"mobile"] if phone else []),"menu_says_what_waits: a phone that has started with «Высокий»: %s" % [said])
+    sun.directional_shadow_mode = maps
+    await key(KEY_ESCAPE)
+
 ## Every row on every device, in the font it is drawn with.
 func menu_words_fit() -> void:
     var font := ThemeDB.fallback_font
@@ -1085,6 +1124,7 @@ func menu_words_fit() -> void:
         var b := GraphicsProfile.resolve(&"balanced",DEVICES[device][0],DEVICES[device][1])
         var u := GraphicsProfile.resolve(&"ultra",DEVICES[device][0],DEVICES[device][1])
         check(("трава" in notes[3])==(u.grass_ratio>b.grass_ratio) and ("ени" in notes[3])==(u.shadow_m>b.shadow_m),"menu_words_fit: %s: «Высокий» promises only what it brings" % device)
+    check(width.call(Menu.LATER_SHADOWS,Menu.WORDS_FONT)<=Menu.ROWS.size.x-6.0,"menu_words_fit: the line over the buttons: %.0f" % width.call(Menu.LATER_SHADOWS,Menu.WORDS_FONT))
     for choice in Settings.CHOICES:
         check(width.call(Menu.NAMES[choice],Menu.NAME_FONT)+width.call(Menu.IN_FORCE,Menu.NOTE_FONT)+20.0<=Menu.ROOM,"menu_words_fit: %s and its mark" % Menu.NAMES[choice])
         check(width.call(Menu.notes(true,false)[0]+Menu.NOW+Menu.NAMES[choice],Menu.NOTE_FONT)<=Menu.ROOM,"menu_words_fit: «Авто» as %s" % Menu.NAMES[choice])

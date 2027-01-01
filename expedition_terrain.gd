@@ -43,6 +43,9 @@ const POIS := [
 ]
 const LOOP_CENTER := Vector2(0.0,143.0)
 const LOOP_RADII := Vector2(360.0,445.0)
+const POND := Vector2(-125.0,-341.0) # the water of the southern pond: its middle, its half axes, its top
+const POND_HALF := Vector2(52.0,28.0) # all of its edge lies in the ground, the shore is at about 0.8 of this
+const POND_LEVEL := -0.735
 const SPURS := [
     [Vector2(-355,71),Vector2(-235,48),Vector2(-143,17),Vector2(-75,5),Vector2(0,0)],
     [Vector2(15,376),Vector2(95,421),Vector2(169,497),Vector2(148,536),Vector2(136,565)],
@@ -159,7 +162,21 @@ static func land(x: float,z: float) -> float:
     # A shallow basin on the south spur; keep the approach dry.
     var pond: float = pow((x+126.0)/69.0,2.0)+pow((z+339.0)/43.0,2.0)
     base=lerpf(-1.32+0.075*cos(x*0.13+z*0.12),base,smoothstep(0.08,1.2,pond))
+    base=_pond_bank(p,base,road)
     return DriftLayout.height(p,WashLayout.height(p,ClayClimb.height(p,Layout.shape_height(p,lerpf(inner,base,smoothstep(0.0,81.0,d))))))
+
+## The land falls away on two sides of the southern pond: a low grass bank holds the water there. `base` is the
+## land as it lies, `road` is 0 on a road and 1 beside it. Only what lies lower than the bank is raised.
+## The ground has a column only every 11 m here: a gentle shore and a wide crest, or the shore line has teeth.
+static func _pond_bank(p: Vector2,base: float,road: float) -> float:
+    var from := p-POND
+    var q := (from/POND_HALF).length() # 1 at the edge of the water
+    if q<0.3 or q>2.6:
+        return base
+    var out := from.length()*(1.0-1.0/q) # metres outside that edge
+    var bank := POND_LEVEL-1.15+1.7*smoothstep(-16.0,3.0,out)-0.36*maxf(out-9.0,0.0)-2.0*(1.0-road)
+    var gap := 0.4-absf(base-bank)
+    return maxf(base,bank)+(gap*gap*0.625 if gap>0.0 else 0.0)
 
 static func _sample_inner(x: float,z: float) -> float:
     var off: float = x-center_x(z)
@@ -196,8 +213,8 @@ static func grass_coverage(x: float,z: float) -> float:
         return inner*path_mask
     var dist := _road_distance(Vector2(x,z))
     var wide := maxf(smoothstep(0.0,36.0,outer),1.0-smoothstep(4.0,9.0,dist))
-    var pond := pow((x+126.0)/69.0,2.0)+pow((z+339.0)/43.0,2.0)
-    return lerpf(inner,smoothstep(4.0,12.0,dist)*smoothstep(0.62,1.19,pond),wide)*path_mask
+    var pond := ((point-POND)/POND_HALF).length_squared()
+    return lerpf(inner,smoothstep(4.0,12.0,dist)*smoothstep(0.75,1.35,pond),wide)*path_mask
 
 static func _clay_band(z: float) -> float:
     return _band(z,76.0,87.0,125.0,135.0)
@@ -493,6 +510,7 @@ func _scenery() -> void:
         var col: Color=Color("#87837a").lerp(Color("#514d47"),_rng.randf())
         var turn: float = _rng.randf()*TAU # drawn even for a skipped stone: the rest of the scatter stays where it was
         if StartRampLayout.keep_clear(Vector2(x,z)): continue
+        if Vector2(x+13.9,z-6.6).length()<1.5: p=Vector3(x-2.3,sample(x-2.3,z),z) # it lay before the door of the cordon cabin
         _put("stone",p+Vector3.UP*s*0.12,Vector3(s,s*0.5,s*0.72),col,turn)
     for i: int in range(320):
         var z: float = _rng.randf_range(-26.0,412.0)
@@ -517,10 +535,11 @@ func _scenery() -> void:
             var y: float = sample(x,z)
             for h: float in [0.36,0.78]:
                 _put("box",Vector3(x,y+h,z),Vector3(0.11,0.12,2.0),Color("#78604a"))
-    _cabin(Vector3(center_x(1.0)-11.0,0.0,1.0),Vector3(6.0,3.0,5.6), 0.13, true)
+    _cabin(Vector3(-13.5,0.0,10.75),Vector3(6.0,3.0,5.6), 0.10, true) # looks over the western spur, between the stones of the scatter
     _woodpile(center_x(0.0)-8.0,6.0)
-    # The mill stands over its stream: a deeper plinth would stand in the water that tools/bake_fords.gd has baked.
-    _cabin(Vector3(center_x(238.0)+13.0,0.0,235.0),Vector3(6.9,3.6,5.2),-0.22,false,0.0)
+    # One corner of the mill stands over its stream: the plinth ends 3 mm above the water. A deeper one
+    # would be a thing in the water for tools/bake_fords.gd.
+    _cabin(Vector3(center_x(238.0)+13.0,0.0,235.0),Vector3(6.9,3.6,5.2),-0.22,false,0.225)
     _millwheel(center_x(238.0)+10.35,238.4)
     _cabin(Vector3(center_x(255.0)+12.0,0.0,256.0),Vector3(4.0,2.4,3.4),0.12,true)
     _woodpile(center_x(254.0)+8.0,254.0)
@@ -560,9 +579,11 @@ func _birch(p: Vector3,h: float, skip_placement := false) -> void:
         var crown: Vector3 = p+OldTrees.crown_offset(h,i)
         scatter_spots.append(Vector2(crown.x,crown.z))
 
+## Its foot goes 0.6 m into the ground: far from the track the triangles of the ground are wide, they lie up to
+## half a metre under sample().
 func _post(x: float,z: float,h: float,w: float) -> void:
     var y: float = sample(x,z)
-    _put("box",Vector3(x,y+h*0.5,z),Vector3(w,h,w),Color("#514236"))
+    _put("box",Vector3(x,y+(h-0.6)*0.5,z),Vector3(w,h+0.6,w),Color("#514236"))
 
 func _trail_stake(x: float,z: float,tall: bool) -> void:
     var h: float=0.90 if tall else 0.54
@@ -581,7 +602,7 @@ func _ford_posts() -> void:
 func _sign(x: float,z: float,caption: String) -> void:
     var y: float = sample(x,z)
     var p := Vector3(x,y+1.49,z)
-    _post(x,z,1.7,0.16)
+    _post(x,z+0.07,1.7,0.16) # behind the board: in the middle it would cover the letters
     _put("box",p,Vector3(1.8,0.42,0.10),Color("#514035"))
     _put("box",p-Vector3(0,0,0.053),Vector3(1.71,0.34,0.010),Color("#9a7145"))
     var l := Label3D.new()
@@ -641,30 +662,36 @@ func _millwheel(x: float,z: float) -> void:
         _put("box",p+radial*1.42,Vector3(0.71,0.13,0.72),c,0.0,t)
         if i%2==0: _put("box",p+radial*0.77,Vector3(0.055,1.51,0.10),c.lightened(0.18),0.0,t)
     _put("trunk",p,Vector3(0.26,1.54,0.26),c,angle,angle)
+    for side: float in [-1.0,1.0]: # two beams from the wall of the mill carry the axle
+        _put("box",p+Vector3(side*0.68,0.0,-0.73),Vector3(0.15,0.17,1.76),c)
     _block(p,Vector3(0.82,2.69,2.69),0.0)
 
 func _woodpile(x: float,z: float) -> void:
     var p:=Vector3(x,sample(x,z),z)
     var tint := Color("#766044")
+    # It lies on the slope, and thick ends over thin ones: so the logs touch along their whole length.
+    var along := atan((sample(x,z-0.63)-sample(x,z+0.63))/1.26)
+    var across: float = (sample(x+0.45,z)-sample(x-0.45,z))/0.9
     for layer: int in range(3):
         for i: int in range(4-layer):
-            _put("trunk",p+Vector3((i+0.5*layer-1.5)*0.30,0.16+layer*0.25,0.0),Vector3(0.295,1.26,0.295),tint.lightened(i*0.055),0.0,PI*0.5)
+            var off: float = (i+0.5*layer-1.5)*0.30
+            _put("trunk",p+Vector3(off,off*across+0.09+layer*0.20,0.0),Vector3(0.33,1.26,0.33),tint.lightened(i*0.055),0.0,PI*(0.5 if layer%2==0 else -0.5)+along)
 
 func _lookout(x: float,z: float) -> void:
     var p:=Vector3(x,sample(x,z)-0.15,z)
     var tint:=Color("#675146")
     for ax: float in [-1.1,1.1]:
         for az: float in [-1.1,1.1]:
-            _put("box",p+Vector3(ax,3.06,az),Vector3(0.17,6.12,0.17),tint)
+            _put("box",p+Vector3(ax,2.86,az),Vector3(0.17,6.52,0.17),tint) # 0.55 m into the ground: it slopes
             _block(p+Vector3(ax,2.8,az),Vector3(0.19,5.8,0.19),0.0)
         _put("box",p+Vector3(ax,2.7,0),Vector3(0.16,0.16,3.0),tint,0.0,0.64)
         _put("box",p+Vector3(ax,2.7,0),Vector3(0.16,0.16,3.0),tint,0.0,-0.64)
     _put("box",p+Vector3(0,4.64,0),Vector3(2.75,0.20,2.72),tint)
     _put("roof",p+Vector3(0,6.0,0),Vector3(3.2,0.85,3.1),Color("#57534a"))
     for i: int in range(11):
-        _put("box", p+Vector3(0.0,0.3+i*0.38,-1.30),Vector3(0.58,0.10,0.12),tint)
+        _put("box", p+Vector3(0.0,0.3+i*0.38,-1.30),Vector3(0.62,0.10,0.12),tint)
     for side: float in [-1.0,1.0]:
-        _put("box",p+Vector3(side*0.35,2.28,-1.32),Vector3(0.10,4.57,0.14),tint)
+        _put("box",p+Vector3(side*0.35,2.08,-1.32),Vector3(0.10,4.97,0.14),tint)
 
 func _block(p: Vector3,s: Vector3,yaw: float) -> void:
     var body:=StaticBody3D.new()
@@ -944,7 +971,7 @@ func _open_scenery() -> void:
     _cabin(Vector3(-337,0,86),Vector3(7.1,3.4,5.1),-0.10,true)
     _cabin(Vector3(-337,0,59),Vector3(5.4,2.7,5.1),0.08,false)
     _sign(-346,71,"ХУТОР")
-    _cabin(Vector3(144,0,554),Vector3(7.5,3.2,5.7),0.09,false)
+    _cabin(Vector3(155,0,560),Vector3(7.5,3.2,5.7),1.45,false) # between the two roads at the store, looks at their junction
     _woodpile(125,572)
     _woodpile(127,576)
     _woodpile(130,575)
@@ -957,7 +984,7 @@ func _open_scenery() -> void:
         var h: float=_rng.randf_range(1.2,2.6)
         _put("stone",Vector3(x,sample(x,z)+0.17*h,z),Vector3(h,h,h),Color("#8d8980"),_rng.randf()*TAU)
     _sign(-84,-302,"ЮЖНЫЙ ПРУД")
-    _put("box",Vector3(-102,sample(-102,-317)+0.18,-317),Vector3(2.2,0.18,1.1),Color("#6e5f4e"),0.17)
+    _put("box",Vector3(-103,POND_LEVEL+0.08,-321),Vector3(2.2,0.18,1.1),Color("#6e5f4e"),0.17)
     var pond:=MeshInstance3D.new()
     var disc:=CylinderMesh.new()
     disc.height=0.03
@@ -965,8 +992,8 @@ func _open_scenery() -> void:
     disc.bottom_radius=1.0
     disc.radial_segments=40
     pond.mesh=disc
-    pond.position=Vector3(-126,-0.75,-339)
-    pond.scale=Vector3(58.0,1.0,37.0)
+    pond.position=Vector3(POND.x,-0.75,POND.y)
+    pond.scale=Vector3(POND_HALF.x,1.0,POND_HALF.y)
     var mat:=StandardMaterial3D.new()
     mat.albedo_color=Color("#668d8e")
     mat.roughness=0.6
@@ -995,8 +1022,8 @@ func water_y_at_contact(point: Vector3) -> float:
         var left := 2.0*floorf(x*0.5)
         if absf(z-lerpf(_stream_z(left),_stream_z(left+2.0),(x-left)*0.5))<3.4 and point.y+0.022<-.305:
             return -.305
-    if ((Vector2(x,z)-Vector2(-126,-339))/Vector2(58,37)).length_squared()<.984 and point.y+0.022<-.735:
-        return -.735
+    if ((Vector2(x,z)-POND)/POND_HALF).length_squared()<.984 and point.y+0.022<POND_LEVEL:
+        return POND_LEVEL
     return -INF
 
 func ford_water_y() -> float:

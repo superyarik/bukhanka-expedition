@@ -16,15 +16,15 @@ const MARGIN := 1.5 # m, the vehicle is this far inside before the driver brakes
 const UPRIGHT := 0.8 # least up.y
 ## 87.7…99.5 % with the road speed and the look ahead changed by 1 m/s and 2 m (2026-12-23), so three stars are not sure.
 const CARGO := 70.0
-## Out of the hangar, down the branch and the expedition route, round the hut at its start with room to spare, over
-## the western spur, where the line keeps uphill because the ground drops away south of (-240, 45), and
+## Out of the hangar, down the branch and the expedition route, round the end of the fence at its start with room to
+## spare, over the western spur, where the line keeps uphill because the ground drops away south of (-240, 45), and
 ## across the ring road to the northern street of the town.
 const ROAD: Array[Vector2] = [Vector2(478,341),Vector2(443,341),Vector2(430,338),Vector2(425,312),Vector2(418,302.3),Vector2(401,301),Vector2(339,291),Vector2(235,286),Vector2(156,270),Vector2(90,263),Vector2(12,268)]
 const EXPEDITION := Vector2(256.0,24.0) # z of the route, from and to
-const SPUR: Array[Vector2] = [Vector2(0,4),Vector2(-1,-6),Vector2(-6,-11),Vector2(-12,-11.5),Vector2(-19,-7),Vector2(-28,-1),Vector2(-42,3),Vector2(-75,5),Vector2(-143,17),Vector2(-205,42),Vector2(-222,51),Vector2(-236,55.5),Vector2(-255,56),Vector2(-285,57.5),Vector2(-340,67),Vector2(-352,63),Vector2(-379,4),Vector2(-394,-27)]
+const SPUR: Array[Vector2] = [Vector2(0,4),Vector2(-1,-6),Vector2(-6,-9.5),Vector2(-12,-6.5),Vector2(-20,0),Vector2(-42,3),Vector2(-75,5),Vector2(-143,17),Vector2(-205,42),Vector2(-222,51),Vector2(-236,55.5),Vector2(-255,56),Vector2(-285,57.5),Vector2(-340,67),Vector2(-352,63),Vector2(-379,4),Vector2(-394,-27)]
 ## Places a careful driver knows and takes slowly: x and z, m around them, m/s.
 const ROUGH: Array[Vector4] = [
-    Vector4(104,264,8,4.0),Vector4(-6,-11,8,3.0),Vector4(-36,2,5,3.0),Vector4(-96,9,6,4.0),Vector4(-236,55,15,3.5)
+    Vector4(104,264,8,4.0),Vector4(-6,-9,8,3.0),Vector4(-36,2,5,3.0),Vector4(-96,9,6,4.0),Vector4(-236,55,15,3.5)
 ]
 ## The last points before each stop.
 const STREETS: Array = [

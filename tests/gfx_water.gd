@@ -40,6 +40,7 @@ func _run() -> void:
     root.add_child(course)
     await physics_frame
     surface_and_contact_unchanged()
+    the_pond_has_a_shore()
     uv_runs_downstream()
     if GraphicsProfile.disabled("water"):
         the_old_look_is_back()
@@ -129,11 +130,49 @@ func surface_and_contact_unchanged() -> void:
         check(not is_finite(course.water_y_at_contact(Vector3(sections[0][0]-0.05,ford[4]-0.5,(sections[0][1]+sections[0][2])*0.5)))
             and not is_finite(course.water_y_at_contact(Vector3(sections[-1][0]+0.05,ford[4]-0.5,(sections[-1][1]+sections[-1][2])*0.5))),label+" ends where it ended")
     var pond: Array[Node] = course.find_children("*","MeshInstance3D",false,false).filter(func(part: MeshInstance3D) -> bool: return part.mesh is CylinderMesh)
-    check(pond.size()==1 and pond[0].position==Vector3(-126,-0.75,-339) and pond[0].scale==Vector3(58,1,37)
-        and pond[0].material_override is StandardMaterial3D and pond[0].material_override.albedo_color==Color("#668d8e"),"the pond lies as it lay, in its own material")
+    check(pond.size()==1 and pond[0].position==Vector3(-125,-0.75,-341) and pond[0].scale==Vector3(52,1,28)
+        and pond[0].material_override is StandardMaterial3D and pond[0].material_override.albedo_color==Color("#668d8e"),"the pond lies in its basin, in its own material")
     for wheel: Array in [[-0.6,true],[-SINK-0.002,true],[-SINK+0.002,false],[0.4,false]]:
-        check(is_finite(course.water_y_at_contact(Vector3(-126.0+57.0,POND_Y+wheel[0],-339)))==wheel[1],"the pond: a contact at %+.3f is %s" % [wheel[0],"wet" if wheel[1] else "dry"])
-    check(not is_finite(course.water_y_at_contact(Vector3(-126.0+57.8,POND_Y-0.5,-339))),"the pond ends at its edge")
+        check(is_finite(course.water_y_at_contact(Vector3(-125.0+51.0,POND_Y+wheel[0],-341)))==wheel[1],"the pond: a contact at %+.3f is %s" % [wheel[0],"wet" if wheel[1] else "dry"])
+    check(not is_finite(course.water_y_at_contact(Vector3(-125.0+51.8,POND_Y-0.5,-341))),"the pond ends at its edge")
+
+## The water of the pond is a flat disc: all of its edge lies inside the drawn ground, which the wheels feel too,
+## or the water hangs in the air beside a slope.
+func the_pond_has_a_shore() -> void:
+    var pond: MeshInstance3D = course.find_children("*","MeshInstance3D",false,false).filter(func(part: MeshInstance3D) -> bool: return part.mesh is CylinderMesh)[0]
+    var hanging := PackedStringArray()
+    var lowest := INF
+    var leaks := PackedStringArray()
+    for i in 144:
+        var way := Vector3(cos(TAU*i/144.0),0,sin(TAU*i/144.0))
+        # The disc has 40 straight sides: the edge lies between these two rings.
+        for ring: float in [0.995,1.0]:
+            var at := pond.global_transform*(way*ring)
+            var over := ground_y(at.x,at.z)-POND_Y
+            lowest = minf(lowest,over)
+            if over<0.0: hanging.append("%.2f m at %d deg" % [over,i*360/144])
+        # From the middle outwards there is one shore, and no water again behind it.
+        var shore := false
+        for step in range(4,40):
+            var at := pond.global_transform*(way*step/40.0)
+            var dry := ground_y(at.x,at.z)>POND_Y
+            if shore and not dry:
+                leaks.append("%d deg" % (i*360/144))
+                break
+            shore = shore or dry
+    check(hanging.is_empty(),"the edge of the pond lies inside the ground, %.2f m under it at least; over the air: %d of 288 points %s" % [lowest,hanging.size(),", ".join(hanging.slice(0,4))])
+    check(leaks.is_empty(),"the pond has one shore all round %s" % ", ".join(leaks.slice(0,4)))
+
+## The ground as it is drawn: its collider has the same triangles.
+func ground_y(x: float,z: float) -> float:
+    var skip: Array[RID] = []
+    while true:
+        var ray := PhysicsRayQueryParameters3D.create(Vector3(x,40,z),Vector3(x,-40,z),1,skip)
+        var hit := course.get_world_3d().direct_space_state.intersect_ray(ray)
+        if hit.is_empty(): return -INF
+        if not hit.collider.is_in_group("SceneryCollision"): return hit.position.y
+        skip.append(hit.rid)
+    return -INF
 
 ## The height of the triangles over (x, z), looked for from the vertex `first` on through one segment.
 func drawn_y(faces: PackedVector3Array,first: int,x: float,z: float) -> float:
