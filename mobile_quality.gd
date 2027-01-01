@@ -1,5 +1,6 @@
 extends RefCounted
-## Lighter rendering for phones. Desktop keeps full quality.
+## Two things. What belongs to a phone whatever its graphics (`wanted`, `fit_device`, `spare_lights`), and what
+## belongs to «Экономный» on any device (`apply`), with the way back (`restore`).
 ## Numbers come from measurements on the GL Compatibility renderer,
 ## see docs/performance-android.md.
 
@@ -18,6 +19,14 @@ const FLIGHT_FAR := 300.0        # instead of 560 m; ground camera keeps 140 m
 const SMALL_PROP := 3.0          # metres: props below this cast no shadow
 const HUGE := 60.0               # terrain strips, MultiMesh sectors, water keep drawing at any range
 
+const SEEN_AS := &"_seen_as"     # what is mounted on something larger has the size of that here
+
+## True while «Экономный» is in force, on a PC too. What the game puts down later asks for it.
+static var light := false
+static var _props := {}  # id of a prop -> its shadow, range and margin before `apply`
+static var _others := {} # [id of a lamp, the sun, ..., property] -> its value before
+
+## A phone, or the preview of one on a PC: the sort of device, not the choice of the graphics.
 static func wanted() -> bool:
     return handheld() or "--mobile-quality" in OS.get_cmdline_user_args()
 
@@ -26,39 +35,78 @@ static func wanted() -> bool:
 static func handheld() -> bool:
     return OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available())
 
-static func apply(game: Node3D) -> int:
-    var viewport := game.get_viewport()
-    viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-    viewport.scaling_3d_scale = SCALE_3D
+## Once, at the start of a phone. The engine's own filter is hard there.
+static func fit_device(game: Node3D) -> void:
     Engine.max_fps = MAX_FPS
-    for sun: DirectionalLight3D in game.find_children("*","DirectionalLight3D",true,false):
-        sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-        sun.directional_shadow_split_1 = SUN_SHADOW_NEAR_SPLIT
     RenderingServer.directional_soft_shadow_filter_set_quality(SHADOW_FILTER)
-    for beam: SpotLight3D in game.lamps.beams:
-        beam.shadow_enabled = false
-        beam.spot_range = minf(beam.spot_range,HEADLIGHT_REACH)
-    for beam: SpotLight3D in game.lamps.fog_beams:
-        beam.shadow_enabled = false
-        beam.spot_range = minf(beam.spot_range,HEADLIGHT_REACH)
-    # The ground fills half the screen, and its specular under the headlights costs a fifth of a
-    # night frame. Lambert instead of Burley gained nothing measurable and darkened the road.
-    var ground: StandardMaterial3D = game.course.ground_material()
-    ground.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-    # The clear glass of the vans fills two fifths of the driver's picture, and the shadow costs five samples a pixel.
+    # The specular of bare earth under the headlights costs a fifth of a night frame. Lambert instead of Burley
+    # gained nothing measurable and darkened the road. A PC keeps it: it would be one shader more at each switch.
+    game.course.ground_material().specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    # The clear glass of the vans fills two fifths of the driver's picture, and the sun's shadow costs five samples in
+    # each pixel of it. A PC keeps that with any graphics, for the same reason.
     for root: Node in [game.car,game.garage,game.mountain_fleet]:
         for part: MeshInstance3D in root.find_children("*","MeshInstance3D",true,false):
             for i in part.mesh.get_surface_count() if part.mesh!=null else 0:
                 var glass := part.get_active_material(i) as StandardMaterial3D
                 if glass!=null and glass.resource_name.begins_with("Clear glazing"):
                     glass.disable_receive_shadows = true
-    game.lamps.running_tail_pool = false
-    game.lamps.beam_energy *= HEADLIGHT_GAIN
-    game.flight_far = FLIGHT_FAR
-    if is_instance_valid(game.plush):
-        for g: GeometryInstance3D in game.plush.find_children("*","GeometryInstance3D",true,false):
-            g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## The lamps and the sun of a phone, and of «Экономный» on a PC. On a phone they stay so with any graphics: two
+## splits more or a shadow of the headlamps would be another shader of every lit material in sight, seconds of a
+## still picture on a weak phone.
+static func spare_lights(game: Node3D, shadow_m := SUN_SHADOW_DISTANCE) -> void:
+    for sun: DirectionalLight3D in game.find_children("*","DirectionalLight3D",true,false):
+        _put(sun,&"directional_shadow_mode",DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)
+        _put(sun,&"directional_shadow_split_1",SUN_SHADOW_NEAR_SPLIT*SUN_SHADOW_DISTANCE/shadow_m)
+    for beam: SpotLight3D in game.lamps.beams+game.lamps.fog_beams:
+        _put(beam,&"shadow_enabled",false)
+        _put(beam,&"spot_range",minf(beam.spot_range,HEADLIGHT_REACH))
+    _put(game.lamps,&"running_tail_pool",false)
+    _put(game.lamps,&"beam_energy",_before(game.lamps,&"beam_energy")*HEADLIGHT_GAIN)
+
+## Brings the game to «Экономный» and remembers what was there. Safe to call again.
+static func apply(game: Node3D) -> int:
+    light = true
+    spare_lights(game)
+    _put(game.get_viewport(),&"scaling_3d_mode",Viewport.SCALING_3D_MODE_BILINEAR)
+    _put(game.get_viewport(),&"scaling_3d_scale",SCALE_3D)
+    _put(game,&"flight_far",FLIGHT_FAR)
+    for small: Node in [game.plush,game.axles]:
+        if is_instance_valid(small):
+            for g: GeometryInstance3D in small.find_children("*","GeometryInstance3D",true,false):
+                _no_shadow(g)
     return limit_far_props(game,kept_nodes(game))
+
+## Gives everything back as it was before the first `apply`. Who had no shadow then gets none.
+static func restore() -> void:
+    light = false
+    for id: int in _props:
+        if is_instance_id_valid(id):
+            var g := instance_from_id(id) as GeometryInstance3D
+            g.cast_shadow = int(_props[id].x) as GeometryInstance3D.ShadowCastingSetting
+            g.visibility_range_end = _props[id].y
+            g.visibility_range_end_margin = _props[id].z
+    for key: Array in _others:
+        if is_instance_id_valid(key[0]):
+            instance_from_id(key[0]).set(key[1],_others[key])
+    _props = {}
+    _others = {}
+
+static func _before(what: Object, property: StringName) -> Variant:
+    return _others.get([what.get_instance_id(),property],what.get(property))
+
+static func _put(what: Object, property: StringName, value: Variant) -> void:
+    _others[[what.get_instance_id(),property]] = _before(what,property)
+    what.set(property,value)
+
+static func _remember(g: GeometryInstance3D) -> void:
+    if not _props.has(g.get_instance_id()):
+        _props[g.get_instance_id()] = Vector3(g.cast_shadow,g.visibility_range_end,g.visibility_range_end_margin)
+
+static func _no_shadow(g: GeometryInstance3D) -> void:
+    if g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+        _remember(g)
+        g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Never range-limited: the player's van, time-trial gates, the forest (a sector may be smaller than
 ## HUGE, but a tree must show as far as the camera sees), the undergrowth with ranges of its own, and effects that draw
@@ -77,22 +125,25 @@ static func kept_nodes(game: Node3D) -> Array[Node]:
 static func limit_far_props(root: Node, keep: Array[Node]) -> int:
     var changed := 0
     for node in root.find_children("*","GeometryInstance3D",true,false):
-        var g := node as GeometryInstance3D
-        if _kept(g,keep):
-            continue
-        var size := extent(g)
-        if size >= HUGE:
-            continue
-        if size < SMALL_PROP:
-            g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        if g.visibility_range_end <= 0.0:
-            limit_range(g)
-        changed += 1
+        if not _kept(node,keep):
+            changed += int(limit(node))
     return changed
 
-## Also for a prop that the game puts down after `apply`. What is mounted on something larger takes the `size` of that.
-static func limit_range(g: GeometryInstance3D, size := 0.0) -> void:
-    g.visibility_range_end = maxf(50.0,30.0+(size if size>0.0 else extent(g))*20.0)
+## The same for one prop that the game puts down while `light`. What is mounted on something larger goes out of
+## sight with that, and its shadow lies in the shadow of that.
+static func limit(g: GeometryInstance3D) -> bool:
+    var size := extent(g)
+    if size >= HUGE:
+        return false
+    if size < SMALL_PROP or g.has_meta(SEEN_AS):
+        _no_shadow(g)
+    if g.visibility_range_end <= 0.0:
+        limit_range(g)
+    return true
+
+static func limit_range(g: GeometryInstance3D) -> void:
+    _remember(g)
+    g.visibility_range_end = maxf(50.0,30.0+float(g.get_meta(SEEN_AS,extent(g)))*20.0)
     g.visibility_range_end_margin = 5.0
 
 ## Average half-diagonal of the visible box in world metres.

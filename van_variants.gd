@@ -42,16 +42,17 @@ static func parked_van() -> Node3D:
         part.mesh.set_meta("fleet_prepared",true) # build_van.py has laid its paint out by height already
     return art
 
-## On a phone the kit of a parked van goes out of sight together with the van, not before it as its own size would
+## With «Экономный» the kit of a parked van goes out of sight together with the van, not before it as its own size would
 ## have it, and casts no shadow, as all small things there.
 static func decorate_parked(art: Node3D, variant: int) -> void:
     var gear := decorate(art,[],null,variant)
-    if gear == null or not MobileQuality.wanted():
+    if gear == null:
         return
     var size := MobileQuality.extent(_mesh_children(art)[0])
     for part in _mesh_children(gear):
-        MobileQuality.limit_range(part,size)
-        part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        part.set_meta(MobileQuality.SEEN_AS,size)
+        if MobileQuality.light:
+            MobileQuality.limit(part)
 
 static func _paint_tree(root: Node3D, variant: int) -> void:
     for part in _mesh_children(root):

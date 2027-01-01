@@ -296,7 +296,7 @@ func _put_down(stop: Dictionary, count: int) -> void:
     gifts.position = -Vector3(middle.x,0.0,middle.z)
     pile.add_child(gifts)
     add_child(pile)
-    if MobileQuality.wanted():
+    if MobileQuality.light:
         MobileQuality.limit_range(gifts) # as `apply` did for the props that were there at the start
     piles.append(pile)
 

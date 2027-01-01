@@ -434,6 +434,7 @@ func _ready() -> void:
     _open_world()
     if MobileQuality.wanted():
         # Deferred so props that modules add with call_deferred are covered too.
+        MobileQuality.fit_device.call_deferred(self)
         MobileQuality.apply.call_deferred(self)
     _apply_graphics.call_deferred(world_env.environment,sun) # after the phone limits
     warmup = ShaderWarmup.new()

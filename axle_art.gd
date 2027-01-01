@@ -4,7 +4,6 @@ extends Node3D
 ## one draw call per axle. Add it to the body skin: the skin banks in flight and hides on the 8×8.
 ## `setup` makes the beams follow the wheels of the driven van; a parked one has the dark of its axles in its mesh,
 ## copied by hand in axles() of art/tools/build_van.py: whoever changes the shape here changes it there too.
-const MobileQuality = preload("res://mobile_quality.gd")
 const CyberFlight = preload("res://cyber_flight.gd")
 const HUB := 0.74 # half the track: the hub centres in axle coordinates
 const BEAM := 0.60 # half the beam; the wheel's inner face is at 0.58
@@ -52,9 +51,6 @@ func setup(vehicle: Vehicle, hover: CyberFlight) -> void:
     right = [car.front_right_wheel,car.rear_right_wheel]
     # After the wheels have moved their visuals in this frame.
     process_priority = 100
-    if MobileQuality.wanted():
-        for beam in beams:
-            beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     set_process(true)
     _follow()
 

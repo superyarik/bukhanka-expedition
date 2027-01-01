@@ -1,5 +1,6 @@
 extends SceneTree
-## Phone rendering profile: lighter settings apply only on mobile and keep the game playable.
+## «Экономный», as a phone starts with it: lighter settings that keep the game playable. What a phone keeps with
+## any graphics is asked too; the way back is in gfx_profiles.gd.
 const MobileQuality = preload("res://mobile_quality.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const GraphicsLighting = preload("res://graphics_lighting.gd")
@@ -67,10 +68,13 @@ func _run() -> void:
     var env: Environment = (game.find_children("*","WorldEnvironment",true,false)[0] as WorldEnvironment).environment
     GraphicsLighting.new().apply(env,sun,GraphicsProfile.resolve(&"mobile",true,false))
     check(not env.ssao_enabled and not env.glow_enabled,"phone: no SSAO, no glow")
-    check(ground.specular_mode==BaseMaterial3D.SPECULAR_DISABLED and ground.diffuse_mode==BaseMaterial3D.DIFFUSE_BURLEY,
-        "phone ground: no specular, the Burley diffuse stays")
     check(is_equal_approx(viewport.scaling_3d_scale,MobileQuality.SCALE_3D) and viewport.scaling_3d_mode==Viewport.SCALING_3D_MODE_BILINEAR,
         "phone renders 3D at 0.7 scale")
+    check(Engine.max_fps==0 and ground.specular_mode==BaseMaterial3D.SPECULAR_SCHLICK_GGX and panes.keys().all(func(glass: StandardMaterial3D) -> bool: return not glass.disable_receive_shadows),
+        "«Экономный» on a PC does not bring the frame cap of a phone, nor another shader of the earth and of the glass")
+    MobileQuality.fit_device(game)
+    check(ground.specular_mode==BaseMaterial3D.SPECULAR_DISABLED and ground.diffuse_mode==BaseMaterial3D.DIFFUSE_BURLEY,
+        "phone ground: no specular, the Burley diffuse stays")
     check(Engine.max_fps==60,"phone caps the frame rate at 60")
     for variant: int in [0,1,-1]: # the 8x8 that is driven is built at the first change to it
         game._set_eight_variant(variant)
@@ -97,9 +101,8 @@ func _run() -> void:
     game.lamps.advance(1.0/120.0,1.0,true,false,0.0)
     check(game.lamps.tail_pool.visible,"phone: braking still lights the ground behind")
 
-    # The bus builds its signs after `apply`: a second bus with the phone profile, in the same world.
+    # The bus builds its signs after `apply`: a second bus in the same world.
     var bus: Node3D = SharkBus.new()
-    bus.phone = true
     game.add_child(bus)
     bus.setup(game.course,game.car,game.body_art,game.taxi.hinge,game.logbook,game.notices,false)
     for i in bus.BUILD_FRAME:

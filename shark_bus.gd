@@ -55,7 +55,6 @@ const UNKNOWN := -2
 
 var route := 1
 var improved := false
-var phone := MobileQuality.wanted() # a test sets it before the signs are built
 var seed := 0:
     set(value):
         seed = value
@@ -289,7 +288,7 @@ func _build_stops() -> void:
         stop.name = "BusStop_"+id
         _signs.add_child(stop)
     _find_waits()
-    if phone:
+    if MobileQuality.light:
         MobileQuality.limit_far_props(_signs,[])
 
 func _fresh_queues() -> void:

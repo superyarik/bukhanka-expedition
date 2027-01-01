@@ -265,7 +265,7 @@ static func _ground_masks(x: float,z: float,up := 1.0) -> Vector2:
     return Vector2(wet,rock)
 
 ## Shared by the flat props beside the ground, and by the ground itself until it is dressed;
-## MobileQuality cheapens it.
+## a phone takes its specular away.
 func ground_material() -> StandardMaterial3D:
     return _ground_mat
 

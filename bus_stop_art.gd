@@ -7,8 +7,8 @@ extends RefCounted
 ##     differs from course.sample() by up to half a metre between the corners of the coarse outer mesh. Use it for
 ##     the stops, the queue and the way out. It casts rays: call the result after the first physics frame.
 ## Meshes and materials are shared by all stops, only the paint has a mesh of its own. A stop is 4 meshes and
-## 2 labels: 6 draw calls without shadows. The stops are built after MobileQuality.apply(), so on a phone the
-## owner passes them to MobileQuality.limit_far_props(): it takes the shadows off and limits the range.
+## 2 labels: 6 draw calls without shadows. The stops are built after MobileQuality.apply(), so with «Экономный»
+## the owner passes them to MobileQuality.limit_far_props(): it takes the shadows off and limits the range.
 ## The board is parallel to the road. The queue goes back along the road from the sign, so the posts stand 0.9 m
 ## apart, between the places 0 and 1, and the bench is on the other side.
 const Routes := preload("res://bus_routes.gd")
@@ -24,7 +24,7 @@ const BENCH := Vector3(1.2,0.07,0.36)
 const BENCH_X := 1.7 # m from the sign, forward along the road
 const BENCH_HEIGHT := 0.45
 # m of a post or a leg under the ground: the ground slopes. Deeper, and the frame is a prop of 3 m for
-# MobileQuality, which leaves it a shadow: two more draw calls on a phone.
+# MobileQuality, which leaves it a shadow: two more draw calls with «Экономный».
 const SUNK := 0.30
 const FONT_SIZE := 44
 const TEXT_WIDTH := 1.46
