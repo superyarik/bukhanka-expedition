@@ -29,6 +29,7 @@ const GroundVisuals = preload("res://ground_visuals.gd")
 const GraphicsLighting = preload("res://graphics_lighting.gd")
 const LampHalos = preload("res://lamp_halos.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
+const AtmosphereFx = preload("res://atmosphere_fx.gd")
 const FullScreen = preload("res://full_screen.gd")
 const Logbook = preload("res://logbook.gd")
 const LogbookPage = preload("res://logbook_page.gd")
@@ -121,6 +122,7 @@ var warmup: ShaderWarmup
 var ground_visuals := GroundVisuals.new()
 var lamps: VehicleLamps
 var halos: LampHalos # only where the profile has them
+var atmosphere: AtmosphereFx # null without haze
 var night_button_label: Label
 var garage: GarageFleet
 var mountain_fleet: MountainFleet
@@ -351,6 +353,11 @@ func _ready() -> void:
     if course.fords != null: # the first step of the day paints, so the water has its light from the start
         day_night.repainted.connect(GraphicsLighting.light_fords.bind(course.fords,world_env.environment,sun))
     day_night.repainted.connect(func() -> void: wet_fx.set_daylight(GraphicsLighting.daylight(world_env.environment,sun)))
+    if AtmosphereFx.wanted(_graphics_profile()):
+        atmosphere = AtmosphereFx.new()
+        atmosphere.name = "Atmosphere"
+        add_child(atmosphere)
+        atmosphere.setup(world_env.environment)
     lamps = VehicleLamps.new()
     lamps.name = "VehicleLamps"
     car.add_child(lamps)
@@ -872,6 +879,9 @@ func _physics_process(dt: float) -> void:
         lamps.set_fog(not lamps.fog_on)
         _notify("Противотуманки включены" if lamps.fog_on else "Противотуманки выключены")
     day_night.advance(dt,winter.haze)
+    if atmosphere != null:
+        var eye := chase.global_position
+        atmosphere.update_weather(day_night.blend,winter.haze,eye,eye.y<TempleLayout.LEVEL+TempleLayout.TUNNEL_HEIGHT and TempleLayout.indoors(Vector2(eye.x,eye.z)))
     if Input.is_action_just_pressed("switch_mode"):
         if free_mode:
             _new_run()

@@ -30,6 +30,8 @@ const GRASS_RATIO_BALANCED := 0.6
 const GRASS_TO_M := 25.0
 const GRASS_TO_BALANCED_M := 45.0
 const GRASS_TO_ULTRA_M := 60.0
+# Low haze (atmosphere_fx.gd): none, the engine's height fog, with soft layers over the water, with shafts of light.
+enum {HAZE_NONE,HAZE_FOG,HAZE_LAYERS,HAZE_SHAFTS}
 
 ## `--gfx-profile=mobile` on a PC is not the preview of a phone: the phone's settings come with --mobile-quality.
 static func resolve(requested: StringName, handheld: bool, web: bool) -> Dictionary:
@@ -39,7 +41,7 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     if id == &"mobile":
         # No baked van shade on a phone: on a hot Galaxy M12 it cost 0.8-2.35 ms (views C, E, G, G_hall).
         return {"id":id,"ssao":false,"glow":false,"van_shade":false,"ground_detail":false,"water_detail":false,
-            "shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}.merged(_forest(false)).merged(_grass(id,web))
+            "haze":HAZE_FOG,"shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}.merged(_forest(false)).merged(_grass(id,web))
     # "glow" is the halo of the lamps (lamp_halos.gd), not the engine's glow, which stays off.
     # SSAO is off everywhere: on snow it drew a grey fringe round fence posts and rails, and on the van
     # the baked shade does the visible work. --gfx-disable=ao and the constants wait for another try.
@@ -48,6 +50,7 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     # Its two 1024 maps are not in the Android and web packages (exclude_filter of Android, Web, Web Offline).
     # A browser has the trees and the water of a phone, for the same reasons.
     return {"id":id,"ssao":false,"glow":not web,"van_shade":true,"ground_detail":not web,"water_detail":not web,
+        "haze":HAZE_FOG if web else HAZE_SHAFTS if id == &"ultra" else HAZE_LAYERS,
         "shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}.merged(_forest(not web)).merged(_grass(id,web))
 
 ## "forest_detail" is the trees of cards near the camera. Their meshes and atlas are not in the Android and
