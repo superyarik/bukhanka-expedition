@@ -4,8 +4,29 @@ extends SceneTree
 const AxleArt = preload("res://axle_art.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const VanGrime = preload("res://van_grime.gd")
+const PropBatch = preload("res://prop_batch.gd")
 const WHEEL := "res://art/van_wheel.glb"
 const OLD_WHEEL := "res://art/bukhanka_wheel.glb"
+const BODY := "res://art/van_body.glb"
+const DOOR := "res://art/van_door.glb"
+const WIPERS := "res://art/van_wipers.glb"
+## The former van: what its materials ask of the engine, the new one may ask too.
+const FORMER := ["res://art/bukhanka_body.glb","res://art/bukhanka_taxi_door.glb","res://art/bukhanka_stock_wipers.glb"]
+const BODY_SURFACES := ["olive","bumper","underside","steel","Clear glazing","cabin","vanlamp_head","vanlamp_reverse","vanlamp_tail","vanlamp_stop","vanlamp_corner_l","vanlamp_corner_r","vanlamp_blinker_l","vanlamp_blinker_r"]
+const DOOR_SURFACES := ["olive","Clear glazing","cabin"]
+const MOST_TRIANGLES := 16200 # body, door and wipers
+const MOST_SURFACES := 28 # with the four wheels
+const AXLE_Z := 1.15 # half the wheelbase
+const TRACK_X := 0.74 # the centre of a wheel
+const FLOOR := 0.23 # the underside of the floor
+const DROOP := 0.24 # how far a wheel hangs under the body
+const INNER_LOCK := 49.0 # degrees: 40 of lab.gd and what the inner wheel of a curve turns more
+const OUTER_LOCK := 31.0
+const CASE := AABB(Vector3(0.05,-0.09,-0.26),Vector3(0.24,0.25,0.42)) # the transfer case, see axle_art.gd
+const EYE := Vector3(-0.48,1.321,-1.24) # of the driver, see lab.gd
+const HINGE := Vector3(0.950,0.0,-0.268) # of the side door
+const OPEN := 1.24 # radians
+const SWEEP := 0.71 # radians of a wiper, see winter_weather.gd
 const RADIUS := 0.36 # of the physics
 const WIDTH := 0.224 # of the tyre
 const TAKEN_BACK := 0.1625 # the hub of the former wheel; the thruster of a folded wheel sits at 0.165
@@ -29,7 +50,23 @@ func _run() -> void:
         wheel_is_everywhere()
     else:
         check(false,"wheel_budget, wheel_fits: there is no "+WHEEL)
-    no_brand([WHEEL])
+    if [BODY,DOOR,WIPERS].all(func(path: String) -> bool: return ResourceLoader.exists(path)):
+        var body := surfaces(BODY)
+        var door := surfaces(DOOR)
+        body_budget()
+        body_materials()
+        body_frame(body,door)
+        lamps_by_side(body)
+        mirror_symmetry(body,door)
+        arches_closed(body)
+        door_opening_closed(body,door)
+        old_parts(body)
+        driver_sees(body,door)
+        wipers_on_the_glass(body)
+    else:
+        for name: String in ["body_budget","body_materials","body_frame","lamps_by_side","mirror_symmetry","arches_closed","door_opening_closed","old_parts","driver_sees","wipers_on_the_glass"]:
+            check(false,name+": there is no van_body.glb, van_door.glb or van_wipers.glb")
+    no_brand([WHEEL,BODY,DOOR,WIPERS])
     print("VAN_MODEL failures=",failures)
     quit(int(failures != 0))
 
@@ -124,6 +161,328 @@ func wheel_is_everywhere() -> void:
         paths.append(load("res://"+user.get_slice(":",0)).get_script_constant_map()[user.get_slice(":",1)].resource_path)
     check(paths.all(func(path: String) -> bool: return path == WHEEL),"every van and the spare have this wheel: %s" % [paths])
     check(not FileAccess.file_exists(OLD_WHEEL),"the former wheel is in no package")
+
+## The surfaces of a model by the names of their materials: the corners of the triangles in the frame of
+## the body, and the same for rays.
+func surfaces(path: String) -> Dictionary:
+    var found := {}
+    var scene: Node = load(path).instantiate()
+    root.add_child(scene)
+    var parts := scene.find_children("*","MeshInstance3D",true,false)
+    if scene is MeshInstance3D:
+        parts.append(scene)
+    for part: MeshInstance3D in parts:
+        for i in part.mesh.get_surface_count():
+            var arrays := part.mesh.surface_get_arrays(i)
+            var corners := PackedVector3Array()
+            for k: int in arrays[Mesh.ARRAY_INDEX]:
+                corners.append(part.global_transform*arrays[Mesh.ARRAY_VERTEX][k])
+            var rays := TriangleMesh.new()
+            rays.create_from_faces(corners)
+            var coat: StandardMaterial3D = part.mesh.surface_get_material(i)
+            found[coat.resource_name] = {"corners":corners,"rays":rays,"one_sided":coat.cull_mode == BaseMaterial3D.CULL_BACK}
+    scene.free()
+    return found
+
+## What one sees along a ray in some models: {"at","name","far"}, or nothing. `skip` holds names to look
+## through. What is drawn from one side only is not there for a look at its back.
+func meets(models: Array, from: Vector3, way: Vector3, skip := []) -> Dictionary:
+    var best := {}
+    for model: Dictionary in models:
+        for name: String in model:
+            if name in skip:
+                continue
+            var hit: Dictionary = model[name].rays.intersect_ray(from,way.normalized())
+            while model[name].get("one_sided",false) and not hit.is_empty():
+                var corner: int = hit.face_index*3
+                if Plane(model[name].corners[corner],model[name].corners[corner+1],model[name].corners[corner+2]).normal.dot(way) < 0.0:
+                    break
+                hit = model[name].rays.intersect_ray(hit.position+way.normalized()*0.0002,way.normalized())
+            if not hit.is_empty() and (best.is_empty() or from.distance_to(hit.position) < best.far):
+                best = {"at":hit.position,"name":name,"far":from.distance_to(hit.position)}
+    return best
+
+func box_of(corners: PackedVector3Array) -> AABB:
+    var box := AABB(corners[0],Vector3.ZERO)
+    for p in corners:
+        box = box.expand(p)
+    return box
+
+func body_budget() -> void:
+    var triangles := {}
+    var count := 0
+    for path: String in [BODY,DOOR,WIPERS,WHEEL]:
+        var model := surfaces(path)
+        var total := 0
+        for name: String in model:
+            total += model[name].corners.size()/3
+        triangles[path] = total
+        count += surface_count(path)*(4 if path == WHEEL else 1)
+    var driven: int = triangles[BODY]+triangles[DOOR]+wiper_triangles()
+    print("van_model: triangles of the body %d, of the door %d, of the wipers %d" % [triangles[BODY],triangles[DOOR],wiper_triangles()])
+    check(driven <= MOST_TRIANGLES,"body_budget: %d triangles without wheels and axles, at most %d" % [driven,MOST_TRIANGLES])
+    check(count <= MOST_SURFACES,"body_budget: %d surfaces with the four wheels, at most %d" % [count,MOST_SURFACES])
+    var size := 0
+    var former := 0
+    for i in 3:
+        size += FileAccess.get_file_as_bytes([BODY,DOOR,WIPERS][i]).size()
+        former += FileAccess.get_file_as_bytes(FORMER[i]).size()
+    check(size < former,"body_budget: the files have %d kB, the former ones %d kB" % [size/1024,former/1024])
+
+func meshes(path: String) -> Array[Mesh]:
+    var scene: Node = load(path).instantiate()
+    var found: Array[Mesh] = []
+    if scene is MeshInstance3D:
+        found.append(scene.mesh)
+    for part: MeshInstance3D in scene.find_children("*","MeshInstance3D",true,false):
+        found.append(part.mesh)
+    scene.free()
+    return found
+
+func surface_count(path: String) -> int:
+    return meshes(path).reduce(func(sum: int, mesh: Mesh) -> int: return sum+mesh.get_surface_count(),0)
+
+func wiper_triangles() -> int:
+    return meshes(WIPERS).reduce(func(sum: int, mesh: Mesh) -> int: return sum+mesh.get_faces().size()/3,0)
+
+func body_materials() -> void:
+    var known := {}
+    var formats := {}
+    for path: String in FORMER:
+        for mesh in meshes(path):
+            for i in mesh.get_surface_count():
+                var stock := mesh.surface_get_material(i)
+                known[[ShaderWarmup._shader_of(stock),stock.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED]] = true
+                formats[mesh.surface_get_format(i)] = true
+    var batch: StandardMaterial3D = PropBatch.new().matte_skin
+    for path: String in [BODY,DOOR]:
+        var all := meshes(path)
+        check(all.size() == 1,"body_materials: %s is one mesh" % path.get_file())
+        var mesh := all[0]
+        var names: Array = range(mesh.get_surface_count()).map(func(i: int) -> String: return mesh.surface_get_material(i).resource_name)
+        check(names == (BODY_SURFACES if path == BODY else DOOR_SURFACES),"body_materials: %s has %s" % [path.get_file(),names])
+        for i in mesh.get_surface_count():
+            var material := mesh.surface_get_material(i) as StandardMaterial3D
+            var coloured := mesh.surface_get_arrays(i)[Mesh.ARRAY_COLOR] != null
+            check(coloured == (names[i] == "cabin"),"body_materials: %s: only the cabin has its colours in the vertices" % names[i])
+            if names[i] == "cabin":
+                check(ShaderWarmup._shader_of(material) == ShaderWarmup._shader_of(batch) and material.albedo_color.is_equal_approx(Color.WHITE),"body_materials: the cabin has the shader of the batches of prop_batch.gd")
+                var tints := {}
+                for tint: Color in mesh.surface_get_arrays(i)[Mesh.ARRAY_COLOR]:
+                    tints[tint] = true
+                check(path == DOOR or tints.size() >= 10,"body_materials: %d colours in the cabin" % tints.size())
+            else:
+                check(known.has([ShaderWarmup._shader_of(material),names[i] == "Clear glazing"]),"body_materials: %s needs no shader of its own" % names[i])
+            check(formats.has(mesh.surface_get_format(i)),"body_materials: %s has a vertex format of the former van" % names[i])
+            check(material.albedo_texture == null and material.normal_texture == null,"body_materials: %s has no texture" % names[i])
+
+## The place in the frame of the game: nose to -Z, the wheel centres at y 0 and z +-1.15.
+func body_frame(body: Dictionary, door: Dictionary) -> void:
+    var shell := box_of(body["olive"].corners)
+    check(shell.position.distance_to(Vector3(-0.94,0.10,-2.08)) < 0.05 and shell.end.distance_to(Vector3(0.94,1.70,2.12)) < 0.05,"body_frame: the shell reaches from %.3v to %.3v" % [shell.position,shell.end])
+    var side := box_of(door["olive"].corners)
+    check(side.position.x > 0.7 and side.position.z > HINGE.z and side.end.z < 0.67,"body_frame: the side door stands in its opening: %.3v to %.3v" % [side.position,side.end])
+
+
+func lamps_by_side(body: Dictionary) -> void:
+    for name: String in ["blinker","corner"]:
+        for side: String in ["l","r"]:
+            var way := -1.0 if side == "l" else 1.0
+            var corners: PackedVector3Array = body["vanlamp_%s_%s" % [name,side]].corners
+            check(Array(corners).all(func(p: Vector3) -> bool: return p.x*way > 0.5),"lamps_by_side: vanlamp_%s_%s is on the %s" % [name,side,"left" if side == "l" else "right"])
+    var rear := func(name: String) -> Array: return Array(body[name].corners).filter(func(p: Vector3) -> bool: return p.z > 2.05 and p.y < 1.0 and p.x < -0.5).map(func(p: Vector3) -> float: return p.y)
+    var amber: Array = rear.call("vanlamp_blinker_l")
+    var tail: Array = rear.call("vanlamp_tail")
+    var stop: Array = rear.call("vanlamp_stop")
+    check(not amber.is_empty() and not tail.is_empty() and not stop.is_empty() and amber.min() > tail.max() and tail.min() > stop.max(),"lamps_by_side: at the rear the blinker is over the tail lamp and that over the brake lamp")
+    check(Array(body["vanlamp_stop"].corners).any(func(p: Vector3) -> bool: return p.y > 1.45),"lamps_by_side: the third brake lamp at the roof is a brake lamp")
+    check(Array(body["vanlamp_head"].corners).all(func(p: Vector3) -> bool: return p.z < -1.9),"lamps_by_side: the headlamps are in front")
+    check(Array(body["vanlamp_reverse"].corners).all(func(p: Vector3) -> bool: return p.z > 2.1 and p.x < 0.0),"lamps_by_side: the reversing lamp is at the rear on the left")
+    check(Array(body["vanlamp_blinker_l"].corners).any(func(p: Vector3) -> bool: return p.z < 0.0),"lamps_by_side: the repeaters on the sides blink too")
+
+## The points of `corners` without a twin across the middle of the van, one point within 3 mm.
+func alone(corners: PackedVector3Array, others: PackedVector3Array) -> int:
+    var there := {}
+    for p in others:
+        there[Vector3i((p*250.0).round())] = true
+    var count := 0
+    for p in corners:
+        var twin := Vector3i((Vector3(-p.x,p.y,p.z)*250.0).round())
+        var found := false
+        for i in 27:
+            found = found or there.has(twin+Vector3i(i%3-1,floori(i/3.0)%3-1,floori(i/9.0)-1))
+        count += int(not found)
+    return count
+
+func mirror_symmetry(body: Dictionary, door: Dictionary) -> void:
+    for pair: Array in [["vanlamp_head","vanlamp_head"],["vanlamp_tail","vanlamp_tail"],["vanlamp_stop","vanlamp_stop"],["vanlamp_corner_l","vanlamp_corner_r"],["vanlamp_blinker_l","vanlamp_blinker_r"]]:
+        var odd := alone(body[pair[0]].corners,body[pair[1]].corners)
+        check(odd == 0,"mirror_symmetry: %s and %s, %d points without a twin" % [pair[0],pair[1],odd])
+    # The sides of the shell, without the two fillers, which are not opposite each other.
+    var worst := 0.0
+    var where := Vector3.ZERO
+    for i in 40:
+        for j in 14:
+            var p := Vector3(2.0,0.15+j*0.1,-1.95+i*0.1)
+            if p.y > 0.38 and p.y < 0.64 and p.z > -0.65 and p.z < 0.13:
+                continue
+            var right := meets([body,door],p,Vector3.LEFT,["cabin","steel","bumper","underside","vanlamp_blinker_l","vanlamp_blinker_r"])
+            p.x = -2.0
+            var left := meets([body,door],p,Vector3.RIGHT,["cabin","steel","bumper","underside","vanlamp_blinker_l","vanlamp_blinker_r"])
+            if right.is_empty() != left.is_empty():
+                worst = INF
+                where = p
+            elif not right.is_empty() and right.at.x > 0.7 and absf(right.at.x+left.at.x) > worst:
+                worst = absf(right.at.x+left.at.x)
+                where = p
+    check(worst < 0.012,"mirror_symmetry: the sides differ by %.1f mm at most, at %.2v" % [worst*1000.0,where])
+
+func arches_closed(body: Dictionary) -> void:
+    var skip := ["bumper"] # the mud flaps
+    for sx: float in [-1.0,1.0]:
+        for sz: float in [-1.0,1.0]:
+            var label := "%s %s" % ["front" if sz < 0.0 else "rear","left" if sx < 0.0 else "right"]
+            # Wherever one looks from the hanging wheel up and to the inside, there is the liner. Only the
+            # flattest looks pass under the floor, and what they meet there hangs under it.
+            var open := 0
+            var last := Vector3.ZERO
+            for k in 5:
+                var from := Vector3(sx*(TRACK_X-0.10+0.04*k),-DROOP+0.05,sz*AXLE_Z+(k-2)*0.12)
+                for up in range(20,91,10):
+                    for turn in range(-60,61,15):
+                        var flat := deg_to_rad(turn)
+                        var way := Vector3(-sx*cos(flat)*cos(deg_to_rad(up)),sin(deg_to_rad(up)),sin(flat)*cos(deg_to_rad(up)))
+                        var hit := meets([body],from,way,skip)
+                        var under: bool = up == 20 if hit.is_empty() else hit.at.y < FLOOR
+                        if not under and (hit.is_empty() or not hit.name in ["underside","olive"] or hit.at.y > 0.45):
+                            open += 1
+                            last = way
+            check(open == 0,"arches_closed: %s: %d of 360 looks from the hanging wheel leave the arch, the last along %.2v" % [label,open,last])
+            # Nothing of the body stands where the wheel goes, from hanging down to pushed up.
+            var struck := {}
+            for turn: float in ([-INNER_LOCK,-OUTER_LOCK,0.0,OUTER_LOCK,INNER_LOCK] if sz < 0.0 else [0.0]):
+                if turn*sx < -OUTER_LOCK-1.0 or turn*sx > INNER_LOCK+1.0:
+                    continue
+                for y: float in [0.0,-0.08,-0.16,-DROOP]:
+                    var hub := Transform3D(Basis(Vector3.UP,deg_to_rad(turn)),Vector3(sx*TRACK_X,y,sz*AXLE_Z))
+                    for a in range(0,360,12):
+                        for side: float in [-0.092,0.0,0.092]:
+                            var rim := hub*Vector3(side,RADIUS*cos(deg_to_rad(a)),RADIUS*sin(deg_to_rad(a)))
+                            for name: String in body:
+                                if not body[name].rays.intersect_segment(hub*Vector3(side,0,0),rim).is_empty():
+                                    struck[name] = struck.get(name,0)+1
+            check(struck.is_empty(),"arches_closed: %s: the wheel goes through nothing, also at full lock: %s" % [label,struck])
+    # A van in the air shows its floor and nothing of the cabin.
+    var through := 0
+    var spot := Vector3.ZERO
+    for i in 33:
+        for j in 76:
+            var to := Vector3(-0.80+i*0.05,FLOOR,-1.85+j*0.05)
+            for way: Vector3 in [Vector3(0,1,0),Vector3(0.6,1,0),Vector3(-0.6,1,0),Vector3(0,1,0.8),Vector3(0,1,-0.8)]:
+                var hit := meets([body],to-way,way)
+                if hit.is_empty() or hit.at.y > 0.45:
+                    through += 1
+                    spot = to
+    check(through == 0,"arches_closed: %d of %d looks from below go through the floor, the last at %.2v" % [through,33*76*5,spot])
+
+func door_opening_closed(body: Dictionary, door: Dictionary) -> void:
+    # Shut: rays over the door and round it end at the skin or in the seam, not in the cabin.
+    var deep := 0
+    var last := Vector3.ZERO
+    var looked := 0
+    for i in 101:
+        for j in 141:
+            var from := Vector3(1.5,0.12+j*0.01,-0.30+i*0.01)
+            for way: Vector3 in [Vector3(-1,0,0),Vector3(-1,-0.15,0)]:
+                if from.y+way.y*0.57 < 0.12: # under the sill
+                    continue
+                looked += 1
+                var hit := meets([body,door],from,way)
+                var line := 0.93 if from.y < 0.95 else 0.80
+                if hit.is_empty() or hit.at.x < line-0.065:
+                    deep += 1
+                    last = from
+    check(deep == 0,"door_opening_closed: %d of %d looks at the shut door go through a seam, the last from %.2v" % [deep,looked,last])
+    # Open: the edge of the opening is closed all round: what one sees there is the van and not the road behind it.
+    var swing := Transform3D(Basis(Vector3.UP,OPEN),HINGE)*Transform3D(Basis.IDENTITY,-HINGE)
+    var holes := 0
+    for i in 24:
+        for j in 36:
+            var to := Vector3(0.85,0.18+j*0.038,-0.24+i*0.038)
+            for from: Vector3 in [Vector3(3.0,1.2,0.2),Vector3(2.4,0.5,1.6),Vector3(2.4,1.5,-1.4)]:
+                if meets([body],from,to-from).is_empty():
+                    holes += 1
+                    last = to
+    check(holes == 0,"door_opening_closed: %d looks into the open doorway go through the van, the last through %.2v" % [holes,last])
+    var wing := box_of(PackedVector3Array(Array(door["olive"].corners).map(func(p: Vector3) -> Vector3: return swing*p)))
+    check(wing.position.x > 0.80 and wing.end.x > 1.7,"door_opening_closed: opened by %.2f rad the door stands outside: x %.3f to %.3f" % [OPEN,wing.position.x,wing.end.x])
+
+func inside(corners: PackedVector3Array, box: AABB) -> int:
+    var count := 0
+    for i in range(0,corners.size(),3):
+        count += int(box.has_point(corners[i]) and box.has_point(corners[i+1]) and box.has_point(corners[i+2]))
+    return count
+
+## The axles and the shafts are drawn by axle_art.gd, the model has none; its exhaust bends over the rear beam.
+func old_parts(body: Dictionary) -> void:
+    var case := inside(body["underside"].corners,CASE.grow(0.01))
+    check(case > 100,"old_parts: the transfer case of the game is there: %d triangles" % case)
+    check(CASE.has_point(AxleArt.PINS[0]) and CASE.has_point(AxleArt.PINS[1]),"old_parts: both shafts aim inside it")
+    var fixed := 0
+    for name: String in body:
+        for z: float in [-AXLE_Z,AXLE_Z]:
+            fixed += inside(body[name].corners,AABB(Vector3(-0.63,-0.07,z-0.07),Vector3(1.26,0.14,0.14)))
+            fixed += inside(body[name].corners,AABB(Vector3(0.0,-0.17,z-0.17),Vector3(0.38,0.34,0.34)))
+        fixed += inside(body[name].corners,AABB(Vector3(-0.02,-0.08,0.2),Vector3(0.36,0.12,0.7)))
+    check(fixed == 0,"old_parts: no axle and no shaft in the model: %d triangles" % fixed)
+
+func driver_sees(body: Dictionary, door: Dictionary) -> void:
+    var way := func(yaw: float, pitch: float) -> Vector3: return Basis.from_euler(Vector3(deg_to_rad(pitch),deg_to_rad(yaw),0))*Vector3.FORWARD
+    var blocked := {}
+    for yaw in range(-40,29,4):
+        for pitch in range(-17,9,2):
+            var hit := meets([body,door],EYE,way.call(yaw,pitch))
+            if hit.is_empty() or hit.name != "Clear glazing":
+                blocked["%d,%d" % [yaw,pitch]] = "nothing" if hit.is_empty() else hit.name
+    # The mirror hangs at the upper edge to the right.
+    var others := blocked.keys().filter(func(key: String) -> bool: return not (int(key.get_slice(",",0)) <= -40 and int(key.get_slice(",",1)) >= 0))
+    check(others.is_empty(),"driver_sees: the road through the glass, in the way at yaw,pitch: %s" % [others])
+    var below := {}
+    for yaw in range(-40,29,4):
+        var hit := meets([body,door],EYE,way.call(yaw,-36))
+        below["nothing" if hit.is_empty() else hit.name] = true
+    check(below.keys() == ["cabin"],"driver_sees: the wheel and the dashboard below it: %s" % [below.keys()])
+
+## Each blade lies on the glass when it rests and when it has swept up.
+func wipers_on_the_glass(body: Dictionary) -> void:
+    var scene: Node = load(WIPERS).instantiate()
+    root.add_child(scene)
+    for side: String in ["Left","Right"]:
+        var pivot := scene.find_child("StockWiper"+side,true,false) as Node3D
+        var part := scene.find_child("StockWiper%sGeometry" % side,true,false) as MeshInstance3D
+        check(pivot != null and part != null and part.get_parent() == pivot and part.mesh.get_surface_count() == 1,"wipers_on_the_glass: %s: a pivot with one surface" % side)
+        if pivot == null or part == null:
+            continue
+        check(pivot.position.x*(-1.0 if side == "Left" else 1.0) > 0.4,"wipers_on_the_glass: %s is on its side" % side)
+        var rest := pivot.basis
+        var way := 1.0 if side == "Left" else -1.0
+        for step in 5:
+            pivot.basis = rest*Basis(Vector3.BACK,way*SWEEP*step/4.0)
+            var near := INF
+            var far := 0.0
+            var off := 0
+            for p: Vector3 in part.mesh.get_faces():
+                var at := part.global_transform*p
+                if at.distance_to(pivot.global_position) < 0.12:
+                    continue
+                var hit := meets([{"glass":body["Clear glazing"]}],at+Vector3(0,0,-0.3),Vector3.BACK)
+                if hit.is_empty() or hit.at.z > 0.0:
+                    off += 1
+                    continue
+                near = minf(near,hit.at.z-at.z)
+                far = maxf(far,hit.at.z-at.z)
+            check(off == 0 and near > 0.0 and far < 0.075,"wipers_on_the_glass: %s at %.2f rad: %.0f to %.0f mm before the glass, %d points beside it" % [side,SWEEP*step/4.0,near*1000.0,far*1000.0,off])
+    scene.free()
 
 ## Every key and every text of the description of a GLB.
 func texts(value: Variant, found := PackedStringArray()) -> PackedStringArray:
