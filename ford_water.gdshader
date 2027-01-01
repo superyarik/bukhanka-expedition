@@ -14,6 +14,7 @@ uniform float snow = 0.0;                // lies on the bed too: then the water 
 // An hour, after which TIME starts anew, is a whole number of cycles.
 const float CYCLE = 4.0;
 const float CHOP = 0.50;      // how steep the waves are
+const float CALM = 0.14;      // fewer white flecks away from the stones than on a phone: here the waves show the stream too
 
 varying highp vec2 metres;
 
@@ -40,7 +41,7 @@ void fragment() {
     vec3 up = normalize(vec3(-tilt.x, 1.0, -tilt.y)); // downstream is nearly +X at both fords
     NORMAL = normalize((VIEW_MATRIX * vec4(up, 0.0)).xyz);
     float edge = under.b * EDGE;
-    float white = white_water(waves.b, under.g, edge);
+    float white = white_water(waves.b - CALM, under.g, edge);
     float away = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
     float mirror = 0.04 + 0.96 * away * away * away * away * away;
     ALBEDO = mix(deep * 0.7 * (1.0 + dot(tilt, SHADE)), vec3(0.80), white);
