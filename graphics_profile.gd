@@ -41,7 +41,7 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     if id == &"mobile":
         # No baked van shade on a phone: on a hot Galaxy M12 it cost 0.8-2.35 ms (views C, E, G, G_hall).
         return {"id":id,"ssao":false,"glow":false,"beams":false,"van_shade":false,"ground_detail":false,"water_detail":false,
-            "haze":HAZE_FOG,"shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}.merged(_forest(false)).merged(_grass(id,web))
+            "haze":HAZE_FOG,"shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}.merged(_forest(false)).merged(_grass(id,web)).merged(_puffs(false))
     # "glow" is the halo of the lamps (lamp_halos.gd), not the engine's glow, which stays off.
     # SSAO is off everywhere: on snow it drew a grey fringe round fence posts and rails, and on the van
     # the baked shade does the visible work. --gfx-disable=ao and the constants wait for another try.
@@ -51,7 +51,7 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     # Its two 1024 maps are not in the Android and web packages (exclude_filter of Android, Web, Web Offline).
     # A browser has the trees, the water and the haze of a phone, for the same reasons.
     return {"id":id,"ssao":false,"glow":not web,"beams":not web,"van_shade":true,"ground_detail":not web,"water_detail":not web,
-        "haze":HAZE_FOG if web else HAZE_LAYERS,"shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}.merged(_forest(not web)).merged(_grass(id,web))
+        "haze":HAZE_FOG if web else HAZE_LAYERS,"shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}.merged(_forest(not web)).merged(_grass(id,web)).merged(_puffs(not web))
 
 ## "forest_detail" is the trees of cards near the camera. Their meshes and atlas are not in the Android and
 ## web packages either: without it only the two opaque levels are there, handed over at "lod_near_m".
@@ -67,6 +67,10 @@ static func _grass(id: StringName, web: bool) -> Dictionary:
     if id == &"balanced":
         return {"grass_ratio":GRASS_RATIO_BALANCED,"grass_to_m":GRASS_TO_BALANCED_M}
     return {"grass_ratio":1.0,"grass_to_m":GRASS_TO_ULTRA_M}
+
+## Puffs of the dust and of the exhaust that live at once (vehicle_fx.gd), for the whole van with all its wheels.
+static func _puffs(full: bool) -> Dictionary:
+    return {"dust_cap":96,"exhaust_cap":24} if full else {"dust_cap":48,"exhaust_cap":12}
 
 ## A group of new effects switched off by --gfx-disable=ao,glow. Read from the command line only.
 static func disabled(group: String) -> bool:
