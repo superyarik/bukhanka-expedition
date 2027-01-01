@@ -470,8 +470,8 @@ func door_opening_closed(body: Dictionary, door: Dictionary) -> void:
 
 ## Across the walls, row by row: nowhere goes a look much further in than those 3 cm to the left and to the right
 ## of it that meet the wall, or the dark lining of an arch. What is that narrow is a seam with nothing behind it.
-## In front some looks go past the van, between it and its mirrors.
-func seams_closed(body: Dictionary, door: Dictionary) -> void:
+## In front some looks go past the van, between it and its mirrors. A lighter model may let a `few` of them through.
+func seams_closed(body: Dictionary, door: Dictionary, few := 0) -> void:
     for wall: Array in [
         ["left",Vector3(-1.5,0.36,-1.80),Vector3(0,0,0.005),740,Vector3(0,0.04,0),29,Vector3(1,0,0)],
         ["right",Vector3(1.5,0.36,-1.80),Vector3(0,0,0.005),740,Vector3(0,0.04,0),29,Vector3(-1,0,0)],
@@ -496,7 +496,7 @@ func seams_closed(body: Dictionary, door: Dictionary) -> void:
                     if minf(far[i-6],far[i+6]) > 0.5*way.length() and far[i] > maxf(far[i-6],far[i+6])+0.06: # less far is a mirror
                         open += 1
                         last = wall[1]+wall[4]*j+wall[2]*i
-        check(open == 0,"seams_closed: %s: %d of %d looks go through a seam, the last from %.3v" % [wall[0],open,wall[3]*wall[5]*3,last])
+        check(open <= few,"seams_closed: %s: %d of %d looks go through a seam, the last from %.3v" % [wall[0],open,wall[3]*wall[5]*3,last])
 
 ## On the screen of a phone a pixel is 11 mm wide 7 m away, and a finer line falls apart into dashes. Aslant a seam
 ## looks a third narrower. The seams round the doors are dark and wide enough to hold as lines.

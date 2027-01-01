@@ -32,7 +32,7 @@ parked  The van that stands in a garage, out of the same pieces: body, shut door
         fog lamps and the ball of the hitch that the code hangs on the driven van, in one mesh of four surfaces. No lamp
         burns in it, so all but the paint (`olive`), the glass and the rims is in the colours of `cabin`. What one does
         not see from outside at 2 m is left out, the rest has fewer triangles (lighter_mesh.py, LIMITS). Its paint is laid
-        out by height for the van of two colours (_height_uv() of van_variants.gd). Takes two minutes or three.
+        out by height for the van of two colours (_height_uv() of van_variants.gd). Takes three minutes or four.
 
 Points for the game code, in metres (every run of `body` prints those with a range):
     headlamps                +-0.504..0.688, 0.584..0.768, the lens in front at z -2.068; middle +-0.596, 0.676
@@ -412,7 +412,12 @@ def spot(out, radius, degrees):
     return np.array([out, radius * np.cos(angle), radius * np.sin(angle)])
 
 
+FEWER = {}  # sides of a round thing: how many it has on the parked van instead
+TALL = [-1.0, -0.4, 0.4, 1.0]  # the points along a flute of a headlamp
+
+
 def even(sides, turn=0.0):
+    sides = FEWER.get(sides, sides)
     return turn + np.arange(sides) * 360.0 / sides
 
 
@@ -1003,7 +1008,7 @@ def headlamp(body, side):
     edges = np.linspace(-radius, radius, 2 * count + 1)
     for i in range(2 * count):
         lean = 0.45 if i % 2 else -0.45
-        for low, high in ((-1.0, -0.4), (-0.4, 0.4), (0.4, 1.0)):
+        for low, high in zip(TALL, TALL[1:]):
             spots, normals = [], []
             for k, share in ((i, low), (i + 1, low), (i + 1, high), (i, high)):
                 across = edges[k]
@@ -1397,6 +1402,9 @@ def windscreen(parts):
 
 
 def van(args):
+    if args.part == "parked":
+        FEWER.update({24: 14, 16: 12, 12: 8})
+        TALL[:] = [-1.0, 0.0, 1.0]
     paint = picture(args.paint)
     fine, coarse = parts_of(Source(args.lod1), paint=paint), parts_of(Source(args.lod2))
     former = parts_of(Source(args.former), moved=False)
@@ -1404,7 +1412,8 @@ def van(args):
     door = {name: Mesh([0.0, 0.0, 0.0] if name in ONE_SIDED else None) for name in DOOR}
     walls, fine_roof = outside(body, door, fine, coarse)
     roof(body["olive"], fine_roof, walls)
-    seams(body["olive"], body["cabin"], walls)
+    welds = Mesh() if args.part == "parked" else body["olive"]
+    seams(welds, body["cabin"], walls)
     frames(body, door, walls)
     lamps(body)
     plates(body["cabin"])
@@ -1416,7 +1425,7 @@ def van(args):
     cabin(body, door, former, coarse, walls, fine_roof)
     glass = windscreen(coarse)
     if args.part == "parked":
-        return parked(args, body, door, wipers(coarse, glass), wheel(Source(args.lod1), 10))
+        return parked(args, {**body, "weld": welds}, door, wipers(coarse, glass), wheel(Source(args.lod1), 10))
     glb(args.out, {"VanBody": body})
     glb(args.door, {"VanDoor": door})
     glb(args.wipers, wipers(coarse, glass))
@@ -1432,30 +1441,40 @@ def van(args):
 
 # What the vertices of `cabin` say for a part that has a material of its own on the driven van: linear, as bright as it looks there.
 TONES = {"bumper": [0.066, 0.068, 0.064], "underside": [0.033, 0.036, 0.031], "steel": [0.20, 0.23, 0.25], "rubber": [0.016, 0.017, 0.016],
-         "axle": [0.023, 0.027, 0.025], "head": [0.50, 0.52, 0.48], "reverse": [0.50, 0.52, 0.48], "tail": [0.47, 0.030, 0.017],
-         "stop": [0.47, 0.030, 0.017], "corner": [0.88, 0.305, 0.034], "blinker": [0.88, 0.305, 0.034],
-         "black": [0.010, 0.012, 0.013], "bright": [0.50, 0.53, 0.54], "yellow": [0.262, 0.189, 0.043], "red": [0.262, 0.002, 0.001]}
+         "lug": [0.016, 0.017, 0.016], "inner": [0.100, 0.110, 0.115], "axle": [0.023, 0.027, 0.025], "head": [0.50, 0.52, 0.48],
+         "reverse": [0.50, 0.52, 0.48], "tail": [0.47, 0.030, 0.017], "stop": [0.47, 0.030, 0.017], "corner": [0.88, 0.305, 0.034],
+         "blinker": [0.88, 0.305, 0.034], "black": [0.010, 0.012, 0.013], "bright": [0.50, 0.53, 0.54], "yellow": [0.262, 0.189, 0.043],
+         "red": [0.262, 0.002, 0.001]}
 # How near the lighter surface stays to the driven one: places, open edges (metres) and normals (radians), see thinned().
-LIMITS = {"olive": (0.005, 0.001, 0.20), "roof": (0.008, 0.004, 0.20), "Clear glazing": (0.004, 0.003, 0.20), "bumper": (0.008, 0.006, 1.0),
-          "steel": (0.003, 0.003, 1.0), "vanlamp": (0.003, 0.003, 0.60), "rim": (0.005, 0.004, 0.80), "rubber": (0.007, 0.006, 1.0),
-          "underside": (0.008, 0.008, 1.3), "axle": (0.012, 0.012, 1.3)}
-ROUGH = {"seal": (0.006, 0.006, 1.5), "seam": (0.001, 0.001, 1.0), "handle": (0.006, 0.006, 1.0), "backs": (0.006, 0.006, 0.9),
-         "case": (0.003, 0.003, 1.0), "grille": (0.006, 0.002, 1.2), "exhaust": (0.015, 0.012, 1.3)}
-INDOORS = (0.010, 0.008, 1.0)  # seats, dashboard and all else that one sees through the glass
-WHOLE = ("head", "lug", "black", "bright", "yellow", "red")  # stay as they are
+# What is not here stays as it is; for the colours of `cabin` without limits of their own (seats, dashboard) there is "cabin".
+LIMITS = {"olive": (0.005, 0.0012, 0.25), "roof": (0.005, 0.005, 0.5), "weld": (0.002, 0.002, 0.40), "Clear glazing": (0.004, 0.003, 0.20),
+          "bumper": (0.012, 0.012, 1.3), "steel": (0.004, 0.004, 1.2), "corner": (0.003, 0.003, 0.6), "blinker": (0.003, 0.003, 0.6),
+          "rim": (0.012, 0.012, 1.5), "rubber": (0.008, 0.008, 1.3), "underside": (0.012, 0.003, 1.3), "axle": (0.012, 0.012, 1.3),
+          "cabin": (0.014, 0.012, 1.4), "cabin seal": (0.010, 0.004, 1.6), "cabin seam": (0.0015, 0.002, 1.0),
+          "cabin handle": (0.008, 0.004, 1.3), "cabin backs": (0.003, 0.003, 1.3), "cabin case": (0.004, 0.004, 1.2),
+          "cabin grille": (0.006, 0.002, 1.2), "cabin exhaust": (0.020, 0.020, 1.5), "cabin plate": None, "cabin reflector": None}
+# How far these go out of their wall: with fewer triangles the paint is no longer exactly where the strips behind its seams and over
+# its welds count on it.
+MOVED = {"weld": 0.003, "cabin seam": -0.003}
 SHEETS = ("bumper", "underside")  # have parts that one sees from both sides: each side is a surface of its own in `cabin`
-LEAST = 1.0  # pixels that a triangle must have in the mean of all looks
+THROUGH_GLASS = 0.5  # the weight of what one sees only through the windows: its limits are twice as wide
+HIDDEN, LEAST = 4.0, 30.0  # pixels that the nearest eye must see of a triangle, before the rest gets fewer triangles and after,
+SHARE = 0.3  # or this part of it, as if it were flat to the eye at 2 m
+WHOLE = {"lug": 0.0, "rubber": 1.0, "lamp": 1.0, "cabin backs": 1.0}  # or these: the tyres down to where they touch the floor, the rings that
+# hold the glass of the lamps, the mirrors before the sky
 STANCE = -0.125  # the height of the wheel centres when the van stands still; the floor is RADIUS below them
 TRACK = 0.74
 
 
 def axles():
-    """The dark of the two axles behind the wheels: the beam, the housing and the shaft to the transfer case, see axle_art.gd."""
+    """The dark of the two axles behind the wheels: the beam, the housing, the drums and the shaft to the transfer case, see axle_art.gd."""
     mesh = Mesh()
     for end, case in ((-AXLE_Z, -0.22), (AXLE_Z, 0.12)):
         one = Mesh()
         one.lathe([(-0.60, 0.048), (0.60, 0.048)], [even(6)] * 2)
-        one.lathe([(0.02, 0.048), (0.12, 0.155), (0.26, 0.155), (0.36, 0.048)], [even(8)] * 4)
+        one.lathe([(0.07, 0.048), (0.135, 0.148), (0.245, 0.148), (0.31, 0.048)], [even(8)] * 4)
+        one.lathe([(-0.600, 0.088), (-0.575, 0.154), (-0.545, 0.154)], [even(8)] * 3)
+        one.lathe([(0.545, 0.154), (0.575, 0.154), (0.600, 0.088)], [even(8)] * 3)
         one.points = [p + [0.0, STANCE, end] for p in one.points]
         rod(one, [0.19, STANCE, end], [0.19, 0.02, case], 0.035)
         mesh.add(one)
@@ -1469,9 +1488,9 @@ def coded():
     for side in (-1.0, 1.0):
         at = np.array([side * 0.505, 0.425, -2.17])
         pot, ring, glass = Mesh(), Mesh(), Mesh()
-        pot.lathe([(-0.072, 0.052), (-0.002, 0.078)], [even(10)] * 2)
-        ring.lathe([(-0.006, 0.082), (0.006, 0.076), (-0.001, 0.066)], [even(14)] * 3)
-        glass.disc(0.0, 0.068, even(14), 1.0)
+        pot.lathe([(-0.072, 0.052), (-0.002, 0.078)], [even(8)] * 2)
+        ring.lathe([(-0.006, 0.082), (0.006, 0.076), (-0.001, 0.066)], [even(11)] * 3)
+        glass.disc(0.0, 0.068, even(11), 1.0)
         for name, mesh in (("black", pot), ("bright", ring), ("yellow", glass)):
             found[name].add(aimed(mesh, [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], at))
         box(found["black"], at + [-0.0175, -0.140, 0.035], at + [0.0175, -0.050, 0.055], "yY")
@@ -1482,21 +1501,22 @@ def coded():
     at = np.array([0.0, -0.015, 2.37])
     box(found["black"], at + [-0.10, -0.11, -0.32], at + [0.10, 0.01, 0.04], "z")
     ball = Mesh()
-    ball.lathe([(0.047 * np.sin(a), 0.047 * np.cos(a)) for a in np.radians([-20.0, 20.0, 55.0, 90.0])], [even(8)] * 4)
+    ball.lathe([(0.047 * np.sin(a), 0.047 * np.cos(a)) for a in np.radians([-20.0, 25.0, 65.0, 90.0])], [even(7)] * 4)
     found["bright"].add(aimed(ball, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], at))
     return found
 
 
 def outer_half(wheel, side):
-    """Of a wheel what one sees from outside: no rim on the inner side but a dark plate, of lugs and nuts only the tops."""
+    """Of a wheel what one sees from outside: no rim on the inner side but a plate, of nuts and outer lugs only the tops.
+    The tread is as high as the inner lugs, which are not there, and between the outer ones, without their flanks, not as deep."""
     rim, rubber = wheel["rim"], wheel["rubber"]
 
-    def some(mesh, kept):
+    def some(mesh, points, kept):
         """Triangles of a mesh: `kept` gets their middles, normals and numbers."""
         index = np.array(mesh.index).reshape(-1, 3)
         part = Mesh()
-        part.points, part.normals, part.tints = mesh.points, mesh.normals, mesh.tints
-        part.index = index[kept(np.array(mesh.points)[index].mean(1), np.array(mesh.normals)[index].mean(1), np.arange(len(index)))].ravel().tolist()
+        part.points, part.normals, part.tints = list(points), list(mesh.normals), list(mesh.tints)
+        part.index = index[kept(points[index].mean(1), np.array(mesh.normals)[index].mean(1), np.arange(len(index)))].ravel().tolist()
         return part
 
     def faces(middle, way, number):
@@ -1504,15 +1524,21 @@ def outer_half(wheel, side):
         nut = (np.abs(out - NUT_CIRCLE) < NUT_RADIUS) & (middle[:, 0] * side > NUT_FROM) & (np.abs(way[:, 0]) < 0.1)
         return (middle[:, 0] * side > 0.0) & ~nut
 
-    def tops(middle, way, number):
-        """tyre() lays the carcass first and then ten triangles for each lug: two on top, two on the shoulder, the flanks."""
-        return (number >= 10 * SIDES) & (number < 10 * SIDES + 20 * LUGS) & ((number % 10 < 2) | (number % 10 < 4) & (middle[:, 0] * side > 0.0))
-
-    dark = some(rubber, lambda middle, way, number: (number < 10 * SIDES) | (number >= 10 * SIDES + 20 * LUGS) & (middle[:, 0] * side > 0.1))
-    for out, radius, way in ((0.0, PLATE, side), (-side * 0.02, 0.215, -side)):
-        dark.points, dark.normals, dark.tints = list(dark.points), list(dark.normals), list(dark.tints)
-        dark.disc(out, radius, even(12), way)
-    return {"rim": some(rim, faces), "rubber": dark, "lug": some(rubber, tops)}
+    # tyre() lays the carcass first and then ten triangles for each lug: two on top, two on the shoulder, the flanks.
+    first, last = 10 * SIDES, 10 * SIDES + 20 * LUGS
+    points = np.array(rubber.points)
+    carcass = np.unique(np.array(rubber.index)[:3 * first])
+    out, far = points[carcass, 0] * side, np.hypot(points[carcass, 1], points[carcass, 2])
+    tread = np.abs(far - RADIUS + GROOVE) < 0.001
+    grown = points.copy()
+    grown[carcass[tread], 1:] *= np.where(out[tread] < 0.0, RADIUS - 0.002, RADIUS - GROOVE + 0.005)[:, None] / (RADIUS - GROOVE)
+    dark = some(rubber, grown, lambda middle, way, number: (number < first) | (number >= last) & (middle[:, 0] * side > 0.1))
+    dark.disc(0.0, PLATE, even(16), side)
+    inner = Mesh()
+    bead = np.argmin(np.where(out < 0.0, far, 1.0))
+    inner.disc(out[bead] * side, far[bead], even(16), -side)
+    return {"rim": some(rim, np.array(rim.points), faces), "rubber": dark, "inner": inner,
+            "lug": some(rubber, points, lambda middle, way, number: (number >= first) & (number < last) & (number % 10 < 4) & (middle[:, 0] * side > 0.0))}
 
 
 def turned(mesh, pivot, rotation):
@@ -1538,63 +1564,83 @@ def fluted(points):
     return found
 
 
+def round_lamps(names, points):
+    """The front lamps have fewer sides than on the driven van: so far out that they still close their holes in the front.
+    Their cases and rings must stay as they are, or the parts of a lamp no longer fit together."""
+    for (x, y), reach, sides in ((HEAD, 0.110, FEWER[24]), (CORNER, 0.068, FEWER[16])):
+        middle = points.mean(1)
+        own = np.isin(names, ("steel", "cabin case", "head", "corner")) & (np.hypot(np.abs(middle[:, 0]) - x, middle[:, 1] - y) < reach) & (middle[:, 2] < -1.98)
+        centre = np.stack([np.where(middle[own, 0] > 0.0, x, -x), np.full(own.sum(), y)], 1)[:, None]
+        points[own, :, :2] = centre + (points[own, :, :2] - centre) / np.cos(np.pi / sides)
+        names[own & np.isin(names, ("steel", "cabin case"))] = "lamp"
+
+
 def parked(args, body, door, blades, wheels):
     """The van as it stands in a garage, out of the pieces of the driven one: without what one does not see from outside
     at 2 m, with fewer triangles, all in one mesh: the paint, the glass, the rims, and the rest in the colours of `cabin`."""
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from lighter_mesh import around, thinned as lighter, watched
+    from lighter_mesh import PIXEL, around, thinned as lighter, watched
+
+    def shows(names, points, seen, least):
+        """Which triangles are worth their place: of which one sees enough, or what there is of a small one."""
+        least = np.array([WHOLE.get(name, least) for name in names])
+        size = np.linalg.norm(np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0]), axis=1) / 2.0
+        return (seen >= least) | (seen > SHARE * size / (2.0 * PIXEL) ** 2)
+
     here = [0.0, 0.0, 0.0]
     pieces = [(name, mesh, here) for model in (body, door) for name, mesh in model.items()]
     pieces += [("rubber", turned(held["rubber"], at, turn), here) for held, _, at, turn in blades.values()]
     pieces += [(name, mesh, [side * TRACK, STANCE, end]) for side in (-1.0, 1.0) for end in (-AXLE_Z, AXLE_Z) for name, mesh in outer_half(wheels, side).items()]
     pieces += [("axle", axles(), here)] + [(name, mesh, here) for name, mesh in coded().items()]
+    words = {tuple(tint): word for word, tint in reversed(TINTS.items())}
     rows = []
     for name, mesh, at in pieces:
         name = name.split("_")[1] if name.startswith("vanlamp_") else name
         index = np.array(mesh.index).reshape(-1, 3)
         points = np.array(mesh.points)[index] + at
-        tints = [mesh.tints[i] for i in index[:, 0]] if name == "cabin" else [TONES.get("rubber" if name == "lug" else name, here)] * len(index)
-        tints = fluted(points) if name == "head" else np.repeat(np.array(tints, float)[:, None], 3, 1)
-        rows.append((np.full(len(index), name), points, np.array(mesh.normals)[index], tints))
-    names, points, normals, tints = (np.concatenate(part) for part in zip(*rows))
-    low, high = (points[names == "olive"].reshape(-1, 3).min(0), points[names == "olive"].reshape(-1, 3).max(0))
-    seen = watched(points, names == "Clear glazing", names == "cabin", around(low, high, STANCE - RADIUS, 2.0))
-    van = {name: Mesh([0.0, 0.0, 0.0] if name in ONE_SIDED else None) for name in ("olive", "Clear glazing", "cabin", "rim")}
-    van["olive"].by_height = True
-    words = {tuple(tint): word for word, tint in reversed(TINTS.items())}
-
-    def put_lighter(surface, whole, own, limits):
-        a, b = points[own], normals[own]
-        if limits:
-            a, b = lighter(points[whole], normals[whole], own[whole], *limits)
-        mesh, first = van[surface], len(van[surface].points)
-        mesh.points += list(a.reshape(-1, 3))
-        mesh.normals += list(b.reshape(-1, 3))
-        mesh.tints += list(tints[own].reshape(-1, 3)) if not limits else [tints[own][0, 0]] * (3 * len(a))
-        mesh.index += range(first, first + 3 * len(a))
-        return len(a)
-
+        own = [mesh.tints[i] for i in index[:, 0]] if name == "cabin" else [TONES.get(name, here)] * len(index)
+        tints = fluted(points) if name == "head" else np.repeat(np.array(own, float)[:, None], 3, 1)
+        names = ["cabin " + words[tuple(tint)] for tint in own] if name == "cabin" else [name] * len(index)
+        rows.append((np.array(names, "U16"), np.full(len(index), name in ("olive", "weld", "Clear glazing", "rim")), points, np.array(mesh.normals)[index], tints))
+    names, twofold, points, normals, tints = (np.concatenate(part) for part in zip(*rows))
+    for name, out in MOVED.items():
+        own = names == name
+        way = np.abs(normals[own].sum(1))
+        points[own] += out * np.where(way == way.max(1, keepdims=True), np.sign(points[own].mean(1)), 0.0)[:, None]
+    round_lamps(names, points)
+    eyes = around(points[names == "olive"].min((0, 1)), points[names == "olive"].max((0, 1)), STANCE - RADIUS, 2.0)
+    seen, indoors = watched(points, names == "Clear glazing", ~twofold & ~np.isin(names, SHEETS), eyes)
+    weight = np.where(indoors, THROUGH_GLASS, 1.0)
+    rows = []
     for name in dict.fromkeys(names):
         mine = names == name
-        if name in van and name != "cabin":  # these are drawn from both sides
-            over = points[..., 1].min(1) > 1.53 if name == "olive" else np.zeros(len(names), bool)
-            count = sum(put_lighter(name, these, these & (seen.sum(1) >= LEAST), LIMITS[limits])
-                        for these, limits in ((mine & ~over, name), (mine & over, "roof")) if these.any())
-        else:
-            count = 0
+        over = mine & (name == "olive") & (points[..., 1].min(1) > 1.53)
+        for some, limits in ((mine & ~over, LIMITS.get(name, LIMITS.get(name.split()[0]))), (over, LIMITS["roof"])):
             for side in (0, 1) if name in SHEETS else (0,):
-                own = mine & (seen[:, side] >= LEAST)
-                if side:
-                    points[mine], normals[mine], tints[mine] = points[mine][:, ::-1], -normals[mine][:, ::-1], tints[mine][:, ::-1]
-                if name in WHOLE:
-                    count += put_lighter("cabin", own, own, None)
+                own = some & shows(names, points, seen.sum(1) if twofold[mine][0] else seen[:, side], HIDDEN)
+                if not own.any():
                     continue
-                for tint in np.unique(tints[own][:, 0], axis=0):
-                    these = mine & (tints[:, 0] == tint).all(1)
-                    limits = LIMITS.get(name, LIMITS["vanlamp"]) if name != "cabin" else ROUGH.get(words[tuple(tint)], INDOORS)
-                    count += put_lighter("cabin", these, these & own, limits)
-        print("parked: %-18s %5d triangles of the driven van, %5d here" % (name, (names == name).sum(), count))
+                flip = -1 if side else 1
+                a, b, tint = points[:, ::flip], normals[:, ::flip] * flip, tints[own]
+                if limits:
+                    a, b = lighter(a[some], b[some], own[some], weight[some], *limits)
+                    tint = np.repeat(tint[:1], len(a), 0)
+                else:
+                    a, b = a[own], b[own]
+                rows.append((np.full(len(a), name), np.full(len(a), "cabin" if not twofold[mine][0] else "olive" if name == "weld" else name), a, b, tint, np.full(len(a), not limits)))
+    was = {name: (names == name).sum() for name in names}
+    names, surface, points, normals, tints, whole = (np.concatenate(part) for part in zip(*rows))
+    seen, indoors = watched(points, surface == "Clear glazing", surface == "cabin", eyes)
+    stays = whole | shows(names, points, seen.sum(1) * np.where(indoors, THROUGH_GLASS, 1.0), LEAST)
+    for name, count in was.items():
+        print("parked: %-16s %5d triangles of the driven van, %5d here" % (name, count, (stays & (names == name)).sum()))
+    van = {name: Mesh([0.0, 0.0, 0.0] if name in ONE_SIDED else None) for name in ("olive", "Clear glazing", "cabin", "rim")}
+    van["olive"].by_height = True
+    for name, mesh in van.items():
+        own = stays & (surface == name)
+        mesh.points, mesh.normals, mesh.tints = (list(part[own].reshape(-1, 3)) for part in (points, normals, tints))
+        mesh.index = list(range(len(mesh.points)))
     glb(args.out, {"VanParked": van})
 
 

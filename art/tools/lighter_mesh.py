@@ -15,23 +15,25 @@ def around(low, high, floor, away):
     foot += [(x, z, way, 0.0) for z in np.linspace(low[2], high[2], 5) for x, way in ((low[0], -1.0), (high[0], 1.0))]
     for x, z, start in ((high[0], high[2], 0.0), (low[0], high[2], 90.0), (low[0], low[2], 180.0), (high[0], low[2], 270.0)):
         foot += [(x, z, np.cos(np.radians(start + turn)), np.sin(np.radians(start + turn))) for turn in (30.0, 60.0)]
-    eyes = [(x + a * away, floor + up, z + b * away) for x, z, a, b in foot for up in (0.3, 0.9, 1.5, 2.1)]
+    eyes = [(x + a * away, floor + up, z + b * away) for x, z, a, b in foot for up in (0.3, 0.6, 1.0, 1.5, 2.1)]
     for up in np.radians((35.0, 65.0)):
         eyes += [(x + a * away * np.cos(up), high[1] - 0.4 + away * np.sin(up), z + b * away * np.cos(up)) for x, z, a, b in foot]
     return np.array(eyes)
 
 
 def watched(points, clear, one_sided, eyes):
-    """How many pixels of the front and of the back of every triangle one sees, in the mean of all eyes. Looks go
-    through `clear` triangles, and from behind through `one_sided` ones, which are not drawn from there."""
+    """How many pixels of the front and of the back of every triangle one sees, from the eye that sees most of it, and
+    whether all looks at it go through `clear` triangles. They also go from behind through `one_sided` ones, which are
+    not drawn from there."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     across = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
     size = np.linalg.norm(across, axis=1)
     ways = across / np.maximum(size, 1e-12)[:, None]
     solid = np.nonzero(~clear & (size > 1e-12))[0]
-    tree = BVHTree.FromPolygons([tuple(p) for p in points[solid].reshape(-1, 3)],
-                                [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(solid))], all_triangles=True)
+    tree, panes = (BVHTree.FromPolygons([tuple(p) for p in points[some].reshape(-1, 3)],
+                                        [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(some))], all_triangles=True)
+                   for some in (solid, np.nonzero(clear)[0]))
 
     def free(start, way, far):
         """Whether nothing stands between a point and an eye."""
@@ -40,15 +42,15 @@ def watched(points, clear, one_sided, eyes):
             at, _, hit, gone = tree.ray_cast(start, way, far)
             if at is None:
                 return True
-            if not one_sided[solid[hit]] or ways[solid[hit]].dot(way) < 0.0:
+            if not one_sided[solid[hit]] or ways[solid[hit]].dot(way) > 0.0:
                 return False
             start, far = at + way * LIFT, far - gone - LIFT
         return True
 
-    seen = np.zeros((len(points), 2))
+    most, behind = np.zeros((len(points), 2)), np.ones(len(points), bool)
     for k in np.nonzero(size > 1e-12)[0]:
         a, b, c = points[k]
-        steps = int(np.clip(np.ceil(max(np.linalg.norm(b - a), np.linalg.norm(c - b), np.linalg.norm(a - c)) / SPACING), 1, 8))
+        steps = int(np.clip(np.ceil(max(np.linalg.norm(b - a), np.linalg.norm(c - b), np.linalg.norm(a - c)) / SPACING), 2, 8))
         i, j = (grid.ravel() for grid in np.meshgrid(np.arange(steps), np.arange(steps)))
         first, second = i + j < steps, i + j < steps - 1
         u = np.concatenate([i[first] + 1 / 3, i[second] + 2 / 3])[:, None] / steps
@@ -58,12 +60,22 @@ def watched(points, clear, one_sided, eyes):
         far = np.linalg.norm(looks, axis=2)
         looks /= far[..., None]
         slant = looks.dot(ways[k])
-        share = size[k] / 2.0 / len(spots) * np.abs(slant) / far ** 2 / PIXEL ** 2 / len(eyes)
-        for s, e in zip(*np.nonzero(np.abs(slant) > 0.03)):
-            side = int(slant[s, e] < 0.0)
-            if not (side and one_sided[k]) and free(Vector(spots[s]), Vector(looks[s, e]), far[s, e]):
-                seen[k, side] += share[s, e]
-    return seen
+        share = size[k] / 2.0 / len(spots) * np.abs(slant) / far ** 2 / PIXEL ** 2 * (np.abs(slant) > 0.03)
+        for side in (0,) if one_sided[k] else (0, 1):
+            could = np.where((slant < 0.0) == bool(side), share, 0.0)
+            whole = could.sum(0)
+            # The eyes that could see most come first: the others need no look once one has seen more than they could.
+            for e in np.argsort(-whole, kind="stable"):
+                if whole[e] <= most[k, side] and not behind[k] or whole[e] == 0.0:
+                    break
+                seen = 0.0
+                for s in np.nonzero(could[:, e])[0]:
+                    if free(Vector(spots[s]), Vector(looks[s, e]), far[s, e]):
+                        seen += could[s, e]
+                        if behind[k] and panes.ray_cast(Vector(spots[s]), Vector(looks[s, e]), far[s, e])[0] is None:
+                            behind[k] = False
+                most[k, side] = max(most[k, side], seen)
+    return most, behind
 
 
 def nearest(points, faces):
@@ -94,11 +106,12 @@ def beside(points, a, b):
     return np.linalg.norm(points - a - t[:, None] * (b - a), axis=1)
 
 
-def thinned(points, normals, kept, flat, edge, lean):
+def thinned(points, normals, kept, weight, flat, edge, lean):
     """Those triangles of a surface (n, 3, 3) that are `kept`, as fewer ones. One point after the other goes into a
     neighbour, the one that changes least first. What was there stays within limits: every former point and middle of
     a side within `flat` metres of the new surface, which is shaded there as before up to `lean` (radians), and open
-    edges within `edge`. An edge that is open only because what follows is not kept is nobody's outline and may move."""
+    edges within `edge`. An edge that is open only because what follows is not kept is nobody's outline and may move.
+    Where the `weight` of a triangle is under 1.0, its limits are wider."""
     spots, face = np.unique(np.round(points.reshape(-1, 3), 5) + 0.0, axis=0, return_inverse=True)
     face = face.reshape(-1, 3)
     full = (face != np.roll(face, 1, 1)).all(1)
@@ -108,13 +121,14 @@ def thinned(points, normals, kept, flat, edge, lean):
     full &= kept
     face, normals = face[full].tolist(), normals[full] / np.linalg.norm(normals[full], axis=2, keepdims=True)
     at = [set() for _ in spots]  # the triangles round every point
-    former = []  # what each triangle stands for: places, normals, whether on an open edge
+    former = []  # what each triangle stands for: places, normals, whether on an open edge, weights
+    weight = weight[full]
     for i, corners in enumerate(face):
         for p in corners:
             at[p].add(i)
         between = normals[i] + np.roll(normals[i], -1, 0)
         former.append((((spots[corners] + spots[np.roll(corners, -1)]) / 2.0),
-                       between / np.maximum(np.linalg.norm(between, axis=1, keepdims=True), 1e-9), np.zeros(3, bool)))
+                       between / np.maximum(np.linalg.norm(between, axis=1, keepdims=True), 1e-9), np.zeros(3, bool), np.full(3, weight[i])))
 
     def ring(u):
         """The neighbours of a point and how many triangles they share with it."""
@@ -155,14 +169,15 @@ def thinned(points, normals, kept, flat, edge, lean):
         places = np.concatenate([former[i][0] for i in own] + [np.repeat(spots[u][None], len(own), 0)])
         shading = np.concatenate([former[i][1] for i in own] + [[normals[i][face[i].index(u)] for i in own]])
         rim = np.concatenate([former[i][2] for i in own] + [np.full(len(own), bool(ends))])
+        heavy = np.concatenate([former[i][3] for i in own] + [weight[own]])
         far, shares = nearest(places, after)
         new = (shares[..., None] * ways[None]).sum(2)
         new /= np.maximum(np.linalg.norm(new, axis=2, keepdims=True), 1e-9)
-        cost = np.maximum(far / flat, np.linalg.norm(new - shading[:, None], axis=2) / lean)
+        cost = np.maximum(far / flat, np.linalg.norm(new - shading[:, None], axis=2) / lean) * heavy[:, None]
         worst = cost.min(1).max()
         if ends:
-            worst = max(worst, beside(places[rim], spots[v], spots[sum(ends) - v]).max() / edge)
-        return worst, moved, ways, places, shading, rim, cost.argmin(1)
+            worst = max(worst, (beside(places[rim], spots[v], spots[sum(ends) - v]) * heavy[rim]).max() / edge)
+        return worst, moved, ways, places, shading, rim, heavy, cost.argmin(1)
 
     queue, age = [], [0] * len(spots)
 
@@ -181,7 +196,7 @@ def thinned(points, normals, kept, flat, edge, lean):
         _, u, known, v = heapq.heappop(queue)
         if known != age[u]:
             continue
-        _, moved, ways, places, shading, rim, home = trial(u, v, ring(u))
+        _, moved, ways, places, shading, rim, heavy, home = trial(u, v, ring(u))
         touched = set(ring(u)) | set(ring(v))
         for i in at[u] - set(moved):
             for p in face[i]:
@@ -190,7 +205,7 @@ def thinned(points, normals, kept, flat, edge, lean):
             face[i] = None
         for k, i in enumerate(moved):
             face[i] = [v if p == u else p for p in face[i]]
-            normals[i], former[i] = ways[k], (places[home == k], shading[home == k], rim[home == k])
+            normals[i], former[i] = ways[k], (places[home == k], shading[home == k], rim[home == k], heavy[home == k])
             at[v].add(i)
         at[u], age[u] = set(), -1
         for p in sorted(touched - {u}):
