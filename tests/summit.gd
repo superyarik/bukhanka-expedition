@@ -13,6 +13,7 @@ const MOST_FAR := 999          # triangles of the coarse body behind the view di
 
 var course: Terrain
 var space: PhysicsDirectSpaceState3D
+var no_land: Array[RID] = []
 var errors := 0
 var rng := RandomNumberGenerator.new()
 
@@ -31,6 +32,8 @@ func _run() -> void:
     await physics_frame
     await physics_frame
     space = root.world_3d.direct_space_state
+    for body: CollisionObject3D in course.find_children("*","CollisionObject3D",true,false):
+        if not body.has_meta("expedition_terrain_surface"): no_land.append(body.get_rid())
     var fixture: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(LAND))
     if writes():
         fixture.rng = str(course._rng.state)
@@ -41,6 +44,8 @@ func _run() -> void:
     probe_road()
     probe_surface()
     probe_faces()
+    probe_feet()
+    probe_front()
     probe_signs()
     probe_far_body()
     probe_view()
@@ -217,7 +222,7 @@ func probe_faces() -> void:
     for key: Array in edges:
         if edges[key]!=1: continue
         var mid := (Vector3(key[0])+Vector3(key[1]))*0.0025
-        if mid.y<Terrain.land(mid.x,mid.z)+0.06: continue
+        if mid.y<minf(drawn(mid),Terrain.land(mid.x,mid.z)+0.06): continue
         if absf(mid.x-478.24)<0.1 and Vector2((mid.z-341.0)/8.4,maxf(mid.y-Hangar.FLOOR_TOP-1.54,0.0)/6.8).length()<1.0: continue
         open.append("(%.1f, %.1f, %.1f) %.1f m over the land" % [mid.x,mid.y,mid.z,mid.y-Terrain.land(mid.x,mid.z)])
     check(open.is_empty(),"no open seam in the rock: %d %s" % [open.size(),open.slice(0,6)])
@@ -240,9 +245,87 @@ func probe_faces() -> void:
     for shade: MeshInstance3D in course.get_node("Summit").find_children("*","MeshInstance3D",false,false).filter(func(part: MeshInstance3D) -> bool: return part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY):
         cast += shade.mesh.get_faces().size()/3
         widest = maxf(widest,maxf(shade.get_aabb().size.x,shade.get_aabb().size.z))
-    check(cast==(L.ROCK.chunks.reduce(func(sum: int,arrays: Array) -> int: return sum+arrays[Mesh.ARRAY_INDEX].size()/3,0))-L.ROCK.road_corners/3 and widest<48.0 and parts.all(func(part: MeshInstance3D) -> bool: return part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF),
+    check(cast==(L.ROCK.chunks.reduce(func(sum: int,arrays: Array) -> int: return sum+arrays[Mesh.ARRAY_INDEX].size()/3,0))-L.ROCK.road_corners/3 and widest<100.0 and parts.all(func(part: MeshInstance3D) -> bool: return part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF),
         "all of the rock casts a shadow, in pieces of at most %.0f m: %d triangles" % [widest,cast])
     check(drawn<=MOST_FACES and draws<=MOST_DRAWS,"%d triangles in %d draw calls, %d and %d are allowed" % [drawn,draws,MOST_FACES,MOST_DRAWS])
+
+## The height of the ground as it is drawn: its triangles are wide and lie up to half a metre under land(). Only the land,
+## without the rock.
+func drawn(p: Vector3) -> float:
+    var ray := PhysicsRayQueryParameters3D.create(Vector3(p.x,200,p.z),Vector3(p.x,-50,p.z),1,no_land)
+    var found := space.intersect_ray(ray)
+    return found.position.y if found else -INF
+
+## Nothing hangs in the air: neither the stones at the foot and at the edge of the road nor the posts of the signs.
+func probe_feet() -> void:
+    var surface := func(p: Vector3) -> float:
+        return Terrain.sample(p.x,p.z) if L.footprint(Vector2(p.x,p.z)) else drawn(p)
+    # The blocks come last, ten faces with eight corners each. Before them the line that holds a car at the edge.
+    var loose := L.ROCK.loose_faces
+    var air := -INF
+    var at := Vector3.ZERO
+    var blocks := 0
+    var t := loose.size()-30
+    while t>=0:
+        var corners := {}
+        for p in loose.slice(t,t+30): corners[p] = true
+        t -= 30
+        if corners.size()!=8: break
+        if Vector2(corners.keys()[0].x,corners.keys()[0].z).distance_to(L.CAIRN)<3.0: continue # they lie on each other
+        blocks += 1
+        var low := corners.keys()
+        low.sort_custom(func(a: Vector3,b: Vector3) -> bool: return a.y<b.y)
+        for p: Vector3 in low.slice(0,4):
+            if p.y-surface.call(p)>air:
+                air = p.y-surface.call(p)
+                at = p
+    check(blocks>25 and air<0.0,"%d blocks lie on the ground with all their corners: the highest %.2f m over it, at %.1v" % [blocks,air,at])
+    var signs: PackedVector3Array = course.get_node("Summit/SummitSigns").mesh.get_faces()
+    var edges := {} # upright edges: place -> the height of their ends
+    for p in signs:
+        var place := Vector2i((Vector2(p.x,p.z)*100.0).round())
+        var ends: Vector2 = edges.get(place,Vector2(p.y,p.y))
+        edges[place] = Vector2(minf(ends.x,p.y),maxf(ends.y,p.y))
+    air = -INF
+    var posts := 0
+    for place: Vector2i in edges:
+        if edges[place].y-edges[place].x<2.0: continue # a board
+        posts += 1
+        var foot := Vector3(place.x*0.01,edges[place].x,place.y*0.01)
+        if foot.y-surface.call(foot)>air:
+            air = foot.y-surface.call(foot)
+            at = foot
+    check(posts>=37*4 and air<-0.05,"%d edges of the posts of the signs go into the ground: the highest %.2f m over it, at %.1v" % [posts,air,at])
+
+## Before the gate and in the hall only the first chunk is drawn: nothing of the others may be in sight from there.
+func probe_front() -> void:
+    var chunks := L.ROCK.chunks
+    var box := L.BEFORE_GATE
+    var looks := 0
+    var lost: Array[String] = []
+    var seen := 0
+    for i in 1000:
+        var eye := box.position+Vector3(rng.randf(),0,rng.randf())*box.size
+        if i%5==0: eye = Vector3(rng.randf_range(478.5,503.0),0,rng.randf_range(334.5,347.5))
+        eye.y = rng.randf_range(L.FLOOR+0.8,L.FLOOR+4.5) if i%5==0 else lerpf(Terrain.sample(eye.x,eye.z)+1.0,box.end.y-0.1,rng.randf()*rng.randf())
+        if not L.before_gate(eye): continue
+        for k in 250:
+            var c := rng.randi_range(0,chunks.size()-1) if k%5==0 else rng.randi_range(1,chunks.size()-1)
+            var v: PackedVector3Array = chunks[c][Mesh.ARRAY_VERTEX]
+            var index: PackedInt32Array = chunks[c][Mesh.ARRAY_INDEX]
+            var t := rng.randi_range(0,index.size()/3-1)*3
+            var u := rng.randf()
+            var w := rng.randf()*(1.0-u)
+            var n := (v[index[t+2]]-v[index[t]]).cross(v[index[t+1]]-v[index[t]]).normalized()
+            var p := v[index[t]]*(1.0-u-w)+v[index[t+1]]*u+v[index[t+2]]*w+n*0.03
+            if n.dot(eye-p)<=0.0: continue
+            looks += 1
+            if not space.intersect_ray(PhysicsRayQueryParameters3D.create(eye,p,1)).is_empty(): continue
+            if c==0: seen += 1
+            else: lost.append("%.0v from %.0v" % [p,eye])
+    check(looks>20000 and seen>1000 and lost.is_empty(),"from before the gate one sees the first chunk only: %d looks, %d at it, %d at others %s" % [looks,seen,lost.size(),lost.slice(0,5)])
+    var first: int = chunks[0][Mesh.ARRAY_INDEX].size()/3
+    check(first<3200,"and it is a third of the rock: %d faces" % first)
 
 ## What is seen of the rock behind the far plane: one mesh, few faces, no hole in it, the same outline.
 func probe_far_body() -> void:

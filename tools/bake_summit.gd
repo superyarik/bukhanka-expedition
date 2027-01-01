@@ -93,7 +93,9 @@ func _run() -> void:
     _stretch()
     _place_corners()
     _join()
-    _paint_and_store()
+    _paint()
+    await _split_front()
+    _store()
     DirAccess.make_dir_recursive_absolute(to.get_base_dir())
     print("SAVED ",error_string(ResourceSaver.save(out,to,ResourceSaver.FLAG_COMPRESS))," ",to," ",FileAccess.get_file_as_bytes(to).size()," bytes")
     quit()
@@ -779,7 +781,18 @@ func _foot_blocks() -> Array:
         spots.append(p)
         var size := pow(rng.randf(),2.2)*3.2+1.0
         var turn := Basis(Vector3.UP,rng.randf()*TAU)*Basis(Vector3.RIGHT,rng.randf_range(-.3,.3))*Basis(Vector3.BACK,rng.randf_range(-.3,.3))
-        blocks.append(_block(Vector3(p.x,y-size*.32,p.y),turn,Vector3(size*rng.randf_range(.9,1.5),size*rng.randf_range(.8,1.15),size*rng.randf_range(.8,1.2)),.12))
+        var block := _block(Vector3(p.x,y-size*.32,p.y),turn,Vector3(size*rng.randf_range(.9,1.5),size*rng.randf_range(.8,1.15),size*rng.randf_range(.8,1.2)),.12)
+        # All four corners of its foot go into the ground. Beside the rock its triangles are wide and lie up to half a
+        # metre under land(). Where a block would hang over a ledge there is none.
+        var feet := Array(block)
+        feet.sort_custom(func(a: Vector3,b: Vector3) -> bool: return a.y<b.y)
+        var air := 0.0
+        for low: Vector3 in feet.slice(0,12):
+            var at := Vector2(low.x,low.z)
+            air = maxf(air,low.y+0.05-(_height(at) if Geometry2D.is_point_in_polygon(at,foot) else land(at.x,at.y)-0.5))
+        if air>size*.35: continue
+        for i in block.size(): block[i].y -= air
+        blocks.append(block)
     # A cairn on the top, for the flag.
     for k in 6:
         var p := Layout.CAIRN+Vector2.from_angle(k*TAU/5.0)*(0.75 if k<5 else 0.0)
@@ -811,6 +824,7 @@ func _put(faces: PackedVector3Array,paint: Callable,rock: float) -> void:
 
 func _part(mid: Vector3) -> Array:
     var key := Vector2i(clampi(int((mid.x-452.0)/104.0),0,1),clampi(int((mid.z-246.0)/97.0),0,2))
+    if key.y==0: key.x = 0 # the two small ones in the north
     if not parts.has(key): parts[key] = [PackedVector3Array(),PackedVector3Array(),PackedColorArray(),PackedVector2Array()]
     return parts[key]
 
@@ -822,7 +836,7 @@ func _rock_tint(at: Vector3,n: Vector3,tone: float) -> Color:
     var color := DARK.lerp(PALE,clampf(band,0.0,1.0))
     return color.lerp(MOSS,clampf((n.y-0.70)*2.3,0.0,0.62))
 
-func _paint_and_store() -> void:
+func _paint() -> void:
     for t in triangles:
         var low := places[t[0]].min(places[t[1]]).min(places[t[2]])
         var high := places[t[0]].max(places[t[1]]).max(places[t[2]])
@@ -906,6 +920,62 @@ func _paint_and_store() -> void:
         var tone := rng.randf_range(-.1,.2)
         _put(block,func(at: Vector3,n: Vector3,k: int) -> Color: return DARK.lerp(PALE,0.5+tone).lerp(MOSS,clampf((n.y-.7)*1.4,0.0,.4)),1.0)
         out.loose_faces.append_array(block)
+    print("FACES road %d, rock %d (wall %d, thin %d), edge stones %d, blocks %d" % [road_faces.size()/3,rock_faces.size()/3,wall.size()/3,thin,stones.size(),blocks.size()])
+
+const FRONT := Vector2i(-1,-1) # the key of what is seen from before the gate: the first of the chunks
+
+## Before the gate the wall covers most of the rock. What the camera can see from there is a chunk of its own, and the
+## others are not drawn at all (summit.gd): the phone would reckon thousands of corners behind the wall.
+func _split_front() -> void:
+    var hull := CollisionShape3D.new()
+    hull.shape = ConcavePolygonShape3D.new()
+    hull.shape.backface_collision = true
+    hull.shape.set_faces(out.faces)
+    var body := StaticBody3D.new()
+    body.add_child(hull)
+    root.add_child(body)
+    await physics_frame
+    await physics_frame
+    var space := root.world_3d.direct_space_state
+    var eyes := PackedVector3Array()
+    var box := Layout.BEFORE_GATE
+    for i in 21:
+        for j in 12:
+            var p := Vector2(box.position.x+box.size.x*i/20.0,box.position.z+box.size.z*j/11.0)
+            var low := _height(p)+1.0
+            for k in 4: eyes.append(Vector3(p.x,lerpf(low,maxf(low,box.end.y),k/3.0),p.y))
+    for x: float in [480.0,486.0,494.0,503.0]:
+        for z: float in [-7.5,0.0,7.5]:
+            for y: float in [1.2,4.0,6.9]: eyes.append(Vector3(x,Layout.FLOOR+y,341.0+z))
+    var ray := PhysicsRayQueryParameters3D.new()
+    var front := [PackedVector3Array(),PackedVector3Array(),PackedColorArray(),PackedVector2Array()]
+    for key: Vector2i in parts:
+        var back := [PackedVector3Array(),PackedVector3Array(),PackedColorArray(),PackedVector2Array()]
+        var at: PackedVector3Array = parts[key][0]
+        for t in range(0,at.size(),3):
+            var n := (at[t+2]-at[t]).cross(at[t+1]-at[t]).normalized()
+            var spots := PackedVector3Array()
+            var fine := clampi(ceili(maxf(at[t].distance_to(at[t+1]),maxf(at[t].distance_to(at[t+2]),at[t+1].distance_to(at[t+2])))/3.0),2,7)
+            for i in fine:
+                for j in fine-i:
+                    var u := (i+0.2)/(fine-0.4)
+                    var v := (j+0.2)/(fine-0.4)
+                    spots.append(at[t]*(1.0-u-v)+at[t+1]*u+at[t+2]*v+n*0.03)
+            var seen := false
+            for eye in eyes:
+                if n.dot(eye-at[t])<=0.0: continue
+                ray.from = eye
+                for spot in spots:
+                    ray.to = spot
+                    seen = space.intersect_ray(ray).is_empty()
+                    if seen: break
+                if seen: break
+            for list in 4: (front if seen else back)[list].append_array(parts[key][list].slice(t,t+3))
+        parts[key] = back
+    parts[FRONT] = front
+    body.free()
+
+func _store() -> void:
     _far_body()
     out.road = road
     out.half = half
@@ -926,8 +996,8 @@ func _paint_and_store() -> void:
         print("CHUNK %s %d faces, %d corners" % [key,parts[key][0].size()/3,out.chunks[-1][Mesh.ARRAY_VERTEX].size()])
     _shades()
     var tallest := 0.0
-    for p in rock_faces: tallest = maxf(tallest,p.y)
-    print("FACES %d: road %d, rock %d (wall %d, thin %d), edge stones %d, blocks %d; highest %.1f m" % [total,road_faces.size()/3,rock_faces.size()/3,wall.size()/3,thin,stones.size(),blocks.size(),tallest])
+    for p in out.faces: tallest = maxf(tallest,p.y)
+    print("DRAWN %d faces, highest %.1f m" % [total,tallest])
 
 ## The shadow of the sun reaches 35 m on a phone: there a piece of 100 m would be drawn into it whole.
 func _shades() -> void:
@@ -939,6 +1009,7 @@ func _shades() -> void:
             if parts[key][3][t].x!=DRY: continue # the road lies on the rock: its shadow is nowhere
             var mid := (at[t]+at[t+1]+at[t+2])/3.0
             var cell := Vector2i((Vector2(mid.x,mid.z)/SIDE).floor())
+            if cell.x<18 and cell.y>10 and cell.y<14: cell = Vector2i.ZERO # round the gate one piece: a van before it has all of them in reach
             if not cells.has(cell): cells[cell] = [{},PackedVector3Array(),PackedInt32Array()]
             var piece: Array = cells[cell]
             for k in 3:

@@ -326,8 +326,11 @@ func seen() -> void:
     game._teleport(ground(L.TOP,0.7),PI/2.0)
     await ticks(60)
     var top: float = game.chase.far
+    var drawn := func() -> int: return game.course.get_node("SummitRoad").find_children("*","MeshInstance3D",false,false).filter(func(part: MeshInstance3D) -> bool: return part.visible).size()
+    var all: int = drawn.call()
     game._teleport(ground(line[4],0.7),Hangar.YAW)
     await ticks(60)
+    check(all==L.ROCK.chunks.size() and drawn.call()==1,"before the gate one chunk of the rock is drawn, from the top all %d" % all)
     check(is_equal_approx(start,L.VIEW) and is_equal_approx(top,game.flight_far) and is_equal_approx(game.chase.far,L.VIEW),
         "the camera sees %.0f m at the start, %.0f m on the top and %.0f m at the gate; in flight it is %.0f m" % [start,top,game.chase.far,game.flight_far])
     var cut: Array = (game.course.get_node("SummitRoad").find_children("*","MeshInstance3D",false,false)+[game.course.get_node("Summit/FarBody"),game.course.get_node("Summit/SummitSigns")]).filter(func(part: MeshInstance3D) -> bool: return part.visibility_range_end>0.0)

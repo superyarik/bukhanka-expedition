@@ -17,7 +17,9 @@ extends Resource
 @export var listed := PackedInt32Array()
 @export var road_at := PackedInt32Array()      ## for each square the metre of the road next to it, -1 far away
 @export var outline := PackedVector2Array()   ## the foot of the rock
-@export var chunks: Array = []                ## surface arrays of what is drawn
+## Surface arrays of what is drawn. The first is all that the camera can see from before the gate and out of the hall
+## (SummitLayout.before_gate): there the others are left out.
+@export var chunks: Array = []
 @export var shades: Array = []                ## the same without the road in small pieces, places only: what casts the shadow
 ## The same rock in few faces, with the hill under it: what one sees of it behind the view distance (summit_far.gdshader).
 ## Colours with the cover of the haze in a; UV.x 1 for what lies on a face.

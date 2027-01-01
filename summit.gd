@@ -8,6 +8,7 @@ const RED := Color("#a8392c")
 const BLACK := Color("#26282a")
 const POST := Color("#6a6c66")
 const BLUE := Color("#334c55")
+const DEEP := 1.2 # metres of a post under the ground: at the edge of the road it falls away, and on the grass its triangles lie low
 ## «15» of flat pieces, 0.28 m high.
 const FIFTEEN: Array[PackedVector2Array] = [
     [Vector2(-.115,-.14),Vector2(-.065,-.14),Vector2(-.065,.14),Vector2(-.105,.14),Vector2(-.175,.085),Vector2(-.155,.05),Vector2(-.115,.075)],
@@ -19,6 +20,7 @@ const FAR := preload("res://summit_far.gdshader")
 
 var _st: SurfaceTool
 var _far: ShaderMaterial
+var _behind: Array[MeshInstance3D] = [] # the chunks that the wall over the gate covers
 
 func build(course: Node3D) -> void:
     var ground := _body(course,"SummitRoad",L.ROCK.faces.slice(0,L.ROCK.road_corners),["Dirt"])
@@ -32,6 +34,7 @@ func build(course: Node3D) -> void:
         part.mesh = mesh
         part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         ground.add_child(part)
+        if ground.get_child_count()>2: _behind.append(part) # after the collider and the first chunk
     for arrays: Array in L.ROCK.shades:
         var mesh := ArrayMesh.new()
         mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
@@ -41,6 +44,13 @@ func build(course: Node3D) -> void:
         add_child(shade)
     _far_body()
     _signs(course)
+
+## Before the gate and in the hall one sees the first chunk only. This runs after lab.gd has moved the camera.
+func _process(_dt: float) -> void:
+    var camera := get_viewport().get_camera_3d()
+    var whole := camera==null or not L.before_gate(camera.global_position)
+    if _behind[0].visible!=whole:
+        for part in _behind: part.visible = whole
 
 ## What one sees of the rock behind the view distance. It is drawn before all else that is not solid, and wherever the
 ## camera looks: the box of a mesh behind the far plane would never be in the picture. So the start view has it too, and
@@ -138,7 +148,7 @@ func _warning(course: Node3D,i: int,way: int,bend: float) -> void:
     var ahead := L.heading(i)*way
     # On the outer side of the turn: that is where one looks, and there is the edge.
     var at := _beside(course,i,-bend*way,0.12,-ahead)
-    _box(at*Transform3D(Basis.IDENTITY,Vector3(0,1.15,-.05)),Vector3(.09,2.3,.09),POST)
+    _box(at*Transform3D(Basis.IDENTITY,Vector3(0,1.15-DEEP*.5,-.05)),Vector3(.09,2.3+DEEP,.09),POST)
     var middle := at*Transform3D(Basis.IDENTITY,Vector3(0,2.45,0))
     _flat(middle,PackedVector2Array([Vector2(-.62,-.46),Vector2(.62,-.46),Vector2(0,.62)]),RED)
     _flat(middle,PackedVector2Array([Vector2(-.46,-.37),Vector2(.46,-.37),Vector2(0,.43)]),WHITE,.012)
@@ -165,7 +175,7 @@ func _warning(course: Node3D,i: int,way: int,bend: float) -> void:
 func _chevron(course: Node3D,i: int,bend: float) -> void:
     var inward := L.heading(i).orthogonal()*-bend
     var at := _beside(course,i,-bend,0.12,inward)
-    for x: float in [-.8,.8]: _box(at*Transform3D(Basis.IDENTITY,Vector3(x,.72,-.05)),Vector3(.09,1.44,.09),POST)
+    for x: float in [-.8,.8]: _box(at*Transform3D(Basis.IDENTITY,Vector3(x,.72-DEEP*.5,-.05)),Vector3(.09,1.44+DEEP,.09),POST)
     var board := at*Transform3D(Basis.IDENTITY,Vector3(0,1.6,0))*Transform3D(Basis.from_scale(Vector3(1.45,1.45,1)),Vector3.ZERO)
     var rim := PackedVector2Array([Vector2(-.95,-.3),Vector2(.95,-.3),Vector2(.95,.3),Vector2(-.95,.3)])
     _flat(board,rim,RED)
@@ -178,7 +188,7 @@ func _chevron(course: Node3D,i: int,bend: float) -> void:
 ## A board on two posts that faces `facing`. Gives back the middle of its front.
 func _board(course: Node3D,p: Vector2,facing: Vector2,size: Vector2,high: float,words: String,letters: float,aside := 0.0) -> Transform3D:
     var at := Transform3D(Basis(Vector3.UP,atan2(facing.x,facing.y)),Vector3(p.x,course.sample(p.x,p.y),p.y))
-    for x: float in [-.36,.36]: _box(at*Transform3D(Basis.IDENTITY,Vector3(x*size.x,high*.5-.1,-.09)),Vector3(.11,high+.2,.11),POST)
+    for x: float in [-.36,.36]: _box(at*Transform3D(Basis.IDENTITY,Vector3(x*size.x,(high-DEEP)*.5,-.09)),Vector3(.11,high+DEEP,.11),POST)
     _box(at*Transform3D(Basis.IDENTITY,Vector3(0,high,0)),Vector3(size.x,size.y,.08),BLUE)
     var text := Label3D.new()
     text.text = words
@@ -201,7 +211,7 @@ func _top(course: Node3D) -> void:
     _board(course,L.SIGN,L.SIGN_FACES,Vector2(3.6,1.5),2.1,"ВЕРШИНА\n%d м" % roundi(L.TOP_Y),.0095)
     # A flag on the cairn beside it.
     var at := Transform3D(Basis(Vector3.UP,.5),Vector3(L.CAIRN.x,course.sample(L.CAIRN.x,L.CAIRN.y),L.CAIRN.y))
-    _box(at*Transform3D(Basis.IDENTITY,Vector3(0,2.9,0)),Vector3(.1,5.8,.1),POST)
+    _box(at*Transform3D(Basis.IDENTITY,Vector3(0,2.7,0)),Vector3(.1,6.2,.1),POST)
     for side: float in [0.0,PI]:
         var cloth := at*Transform3D(Basis.IDENTITY,Vector3(0,5.1,0))*Transform3D(Basis(Vector3.UP,side),Vector3.ZERO)
         var s := 1.0 if side==0.0 else -1.0
