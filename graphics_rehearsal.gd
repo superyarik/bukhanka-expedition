@@ -9,8 +9,8 @@ const WIDTH := 64       # pixels
 const HANDFUL := 3      # things of one such picture: each may bring several shaders
 const ENOUGH := 20000   # microseconds of a frame, and then the picture that has begun
 
-## `settings` are [object, property, value] of the graphics to come, and `scale` is their 3D scale.
-static func run(camera: Camera3D, settings: Array, scale: float) -> void:
+## `settings` are [object, property, value] of the graphics to come, `scale` and `msaa` what their view has.
+static func run(camera: Camera3D, settings: Array, scale: float, msaa: Viewport.MSAA) -> void:
     if DisplayServer.get_name()=="headless": # nothing is drawn there
         return
     var tree := camera.get_tree()
@@ -26,6 +26,7 @@ static func run(camera: Camera3D, settings: Array, scale: float) -> void:
     view.render_target_update_mode = SubViewport.UPDATE_DISABLED
     view.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
     view.scaling_3d_scale = scale
+    view.msaa_3d = msaa
     var eye := Camera3D.new()
     eye.cull_mask = LAYER
     view.add_child(eye)

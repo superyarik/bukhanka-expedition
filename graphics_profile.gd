@@ -49,7 +49,7 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     if id == &"mobile" or handheld:
         # No baked van shade on a phone: on a hot Galaxy M12 it cost 0.8-2.35 ms (views C, E, G, G_hall).
         var light := {"id":id,"ssao":false,"glow":false,"beams":false,"van_shade":false,"ground_detail":false,"water_detail":false,
-            "haze":HAZE_FOG,"shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D,"in_post":false}.merged(_forest(false)).merged(_grass(id,web)).merged(_puffs(id != &"mobile" and not web))
+            "haze":HAZE_FOG,"shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D,"in_post":false,"msaa":Viewport.MSAA_DISABLED}.merged(_forest(false)).merged(_grass(id,web)).merged(_puffs(id != &"mobile" and not web))
         if id != &"mobile":
             light.merge({"shadow_m":shadow_m,"scale_3d":1.0,"in_post":true},true)
         return light
@@ -60,7 +60,11 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     # of the lamps in the air (light_beams.gd).
     # "ground_detail" is the full ground shader; nobody has measured it in a browser.
     # A browser has the trees, the water and the haze of a phone, for the same reasons.
-    return {"id":id,"ssao":false,"glow":not web,"beams":not web,"van_shade":true,"ground_detail":not web,"water_detail":not web,
+    # "msaa" smooths the edges of the geometry: the van, the rails, the far trees. It does nothing for the leaves and
+    # needles of the cards near the camera: their edges come from the alpha of a picture, and GL Compatibility of 4.8 has
+    # no alpha to coverage, nor FXAA, SMAA or TAA. Twice was too little to see on a PC that has to pay for it with every
+    # frame, so «Сбалансированный» goes without; nobody has measured it in a browser.
+    return {"id":id,"msaa":Viewport.MSAA_4X if id == &"ultra" and not web else Viewport.MSAA_DISABLED,"ssao":false,"glow":not web,"beams":not web,"van_shade":true,"ground_detail":not web,"water_detail":not web,
         "haze":HAZE_FOG if web else HAZE_LAYERS,"shadow_m":shadow_m,"scale_3d":1.0,"in_post":false}.merged(_forest(not web)).merged(_grass(id,web)).merged(_puffs(not web))
 
 ## What «Авто» should be on a PC whose frames take `p95_ms`, when it is `current` now: one step down, never up.

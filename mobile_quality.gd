@@ -84,7 +84,7 @@ static func apply(game: Node3D) -> int:
     return limit_far_props(game,kept_nodes(game))
 
 ## What of all this makes another shader of everything in sight, as [object, property, value]: of «Экономный», or
-## of the graphics that come after it. With it goes the 3D scale.
+## of the graphics that come after it. With it go the 3D scale and the MSAA of the profile.
 static func shader_settings(game: Node3D, economical: bool) -> Array:
     var list := []
     for sun: DirectionalLight3D in game.find_children("*","DirectionalLight3D",true,false):

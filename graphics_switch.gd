@@ -165,14 +165,15 @@ func _pause() -> void:
 
 # ---------------------------------------------------------------------------- the steps
 
-## Between «Экономный» and the others, on a PC. On a phone none of this changes: see fit_device and "in_post".
+## Between «Экономный» and the others, on a PC. On a phone none of this changes: see fit_device and "in_post". Smooth
+## edges alone are no reason: «Сбалансированный» -> «Высокий» has a longest frame of 16 ms without this, of 165 ms with it.
 func _shaders(to: Dictionary, from: Dictionary) -> Error:
     if (to.id == &"mobile") != (from.id == &"mobile") and not MobileQuality.wanted():
-        await Rehearsal.run(get_viewport().get_camera_3d(),MobileQuality.shader_settings(_game,to.id == &"mobile"),to.scale_3d)
+        await Rehearsal.run(get_viewport().get_camera_3d(),MobileQuality.shader_settings(_game,to.id == &"mobile"),to.scale_3d,to.msaa)
     return OK
 
-## Props, lamps and shadows of «Экономный», or all of them back. The 3D scale and "in_post" change in one frame:
-## a picture between them would make all shaders anew.
+## Props, lamps and shadows of «Экономный», or all of them back. The 3D scale, "in_post" and the edges change in one
+## frame: a picture between them would make all shaders anew.
 func _props(to: Dictionary, _from: Dictionary) -> Error:
     if MobileQuality.wanted():
         MobileQuality.fit_picture(_game,to.scale_3d,to.shadow_m) # all else of it stays, see fit_device
@@ -181,7 +182,11 @@ func _props(to: Dictionary, _from: Dictionary) -> Error:
     else:
         MobileQuality.restore()
     GraphicsLighting.new().apply(_env,_sun,to)
+    _edges(to)
     return OK
+
+func _edges(to: Dictionary) -> void:
+    get_viewport().msaa_3d = to.msaa
 
 func _ground(to: Dictionary, _from: Dictionary) -> Error:
     if not GraphicsProfile.disabled("ground"):

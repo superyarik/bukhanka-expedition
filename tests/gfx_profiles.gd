@@ -51,6 +51,8 @@ func resolve_matrix() -> void:
         check(got[&"auto"].id==(&"mobile" if handheld else &"balanced"),"resolve_matrix: Auto on %s is %s" % [device,got[&"auto"].id])
         check([&"mobile",&"balanced",&"ultra"].all(func(id: StringName) -> bool: return got[id].id==id),"resolve_matrix: %s takes each of the three when asked for it" % device)
         check(got[&"mobile"]==GraphicsProfile.resolve(&"mobile",true,false),"resolve_matrix: «mobile» is the same on %s as on a phone" % device)
+        var smooth := Settings.CHOICES.map(func(id: StringName) -> int: return got[id].msaa)
+        check(smooth==([0,0,0,Viewport.MSAA_4X] if device=="a PC" else [0,0,0,0]),"resolve_matrix: smooth edges only for «Высокий» on a PC: %s on %s" % [smooth,device])
         for id: StringName in [&"balanced",&"ultra"]:
             var has: Dictionary = got[id]
             var pc := device=="a PC"
@@ -172,7 +174,7 @@ func looks() -> Dictionary:
         seen[light.get_instance_id()] = [light.shadow_enabled,light.get("spot_range")]
     var sun: DirectionalLight3D = game.day_night.sun
     seen["sun"] = [sun.directional_shadow_mode,sun.directional_shadow_split_1,sun.directional_shadow_max_distance]
-    seen["view"] = [root.scaling_3d_mode,root.scaling_3d_scale,Engine.max_fps,game.flight_far,game.day_night.env.adjustment_enabled]
+    seen["view"] = [root.scaling_3d_mode,root.scaling_3d_scale,Engine.max_fps,game.flight_far,game.day_night.env.adjustment_enabled,root.msaa_3d]
     seen["lamps"] = [game.lamps.running_tail_pool,game.lamps.beam_energy,game.course.ground_material().specular_mode]
     return seen
 
@@ -240,6 +242,7 @@ func wears(want: Dictionary) -> Array:
                 shaded += 1
     say.call(shaded==0,"van shade or paint wrong on %d surfaces" % shaded)
     say.call(is_equal_approx(root.scaling_3d_scale,want.scale_3d) and is_equal_approx(game.day_night.sun.directional_shadow_max_distance,want.shadow_m),"scale or shadow")
+    say.call(root.msaa_3d==(Viewport.MSAA_4X if want.id==&"ultra" and not phone else Viewport.MSAA_DISABLED),"smooth edges")
     # A phone keeps these with every profile: another value is another shader of everything in sight.
     var spare: bool = phone or want.id==&"mobile"
     var beams: Array = game.lamps.beams+game.lamps.fog_beams
@@ -357,14 +360,22 @@ func settle_in(place: String) -> void:
                 if i>10 and not game.bus.locked(): break
     await ticks(150)
 
-## Five places, four switches in each. A picture without trees or grass would be seen by `watch`.
+## What decides together which shaders the whole picture needs.
+func pipeline(of: Dictionary) -> Array:
+    return [of.scale_3d<1.0,phone or of.id==&"mobile",of.msaa]
+
+## Five places, four switches in each. A picture without trees or grass would be seen by `watch`, and so would one that
+## has something of the old graphics and something of the new: nobody has drawn its shaders beforehand.
 func switch_twenty_times() -> void:
     await change(&"auto")
     var bare := [0]
     var torn := [0]
+    var whole := [[],[]] # of the graphics before the switch and after it
     var watch := func() -> void:
         torn[0] += int(phone and is_equal_approx(root.scaling_3d_scale,1.0) and not game.day_night.env.adjustment_enabled)
+        torn[0] += int([root.scaling_3d_scale<1.0,game.day_night.sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,root.msaa_3d] not in whole)
         bare[0] += int(game.course.get_node("Forest").get_child_count()==0 or game.course.get_node("Undergrowth").get_child_count()==0)
+    whole.assign([pipeline(game.graphics.profile)])
     process_frame.connect(watch)
     var auto: Dictionary = GraphicsProfile.resolve(&"auto",phone,false)
     for place: String in ["in winter","at night","in flight","in the ford with cargo","on a lap with sharks"]:
@@ -378,6 +389,7 @@ func switch_twenty_times() -> void:
         var wrong: Array = []
         for turn in 2:
             for choice: StringName in [&"mobile",&"ultra",&"balanced",&"auto"] if turn==0 else [&"ultra",&"auto"]:
+                whole.assign([pipeline(game.graphics.profile),pipeline(GraphicsProfile.resolve(choice,phone,false))])
                 await change(choice)
                 wrong.append_array(wears(GraphicsProfile.resolve(choice,phone,false)))
                 var id := String(game.graphics.profile.id)
@@ -391,7 +403,7 @@ func switch_twenty_times() -> void:
         var now := ride()
         check(was==now,"switch_twenty_times: %s: the ride goes on as it was %s" % [place,"" if was==now else "%s -> %s" % [was,now]])
     process_frame.disconnect(watch)
-    check(torn[0]==0,"switch_twenty_times: no frame in which a phone makes all its shaders anew (%d)" % torn[0])
+    check(torn[0]==0,"switch_twenty_times: no frame with shaders that nobody has drawn beforehand (%d)" % torn[0])
     check(bare[0]==0,"switch_twenty_times: no frame without trees or grass (%d)" % bare[0])
     check(game.graphics._made.size()<=8 and game.graphics._made.all(func(r: Resource) -> bool: return r is Shader),"switch_twenty_times: only shaders are kept, %d" % game.graphics._made.size())
     check(game.graphics.profile==auto and not game.graphics.is_processing() and not game.graphics.is_physics_processing(),"switch_twenty_times: back in Auto, and nothing of it runs in a frame")
