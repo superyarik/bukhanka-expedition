@@ -35,11 +35,13 @@ func build(course: Node3D) -> void:
         part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         ground.add_child(part)
         if ground.get_child_count()>2: _behind.append(part) # after the collider and the first chunk
+    var plain := StandardMaterial3D.new() # a shadow has no colour, but the warm-up asks each mesh what it wears
     for arrays: Array in L.ROCK.shades:
         var mesh := ArrayMesh.new()
         mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
         var shade := MeshInstance3D.new()
         shade.mesh = mesh
+        shade.material_override = plain
         shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
         add_child(shade)
     _far_body()
