@@ -8,8 +8,8 @@ The wheelbase (9.75, with the tender 20.69), the wheels (1.5, 0.9 and 1.05) and 
 series; the rest was measured on photographs of the engine, after their cameras had been found from the wheels. What a
 layman does not miss is left out: pipes, rivets, valves, the inside of the cab.
 
-Nodes: `near`, `far` (the same outline in a tenth of the triangles; seen from afar, and the shadow of both) and `glow`,
-the headlamp, the two small lamps and the windows of the cab a little before the glass of the other two: it is shown
+Nodes: `near`, `far` (the same outline in a seventh of the triangles; seen from afar, and the shadow of both) and `glow`,
+the headlamp, the two small lamps and the side windows of the cab a little before the glass of the other two: it is shown
 at night only. The colours are in the vertices, so each node is one surface. `engine` is the sort of material of the
 dull parts in the cabin of the van, `glow` of its lamps: no new shader.
 
@@ -32,10 +32,10 @@ TYRE = (0.725, 0.855)  # inner and outer face: the rails lie between, 1.52 m apa
 
 # Colours as they are on the screen.
 INK = {
-    "boiler": "#2b2f33", "smokebox": "#212427", "trim": "#33383c", "frame": "#191b1d", "cab": "#272b2e", "tender": "#2a2e31",
-    "roof": "#34393d", "hole": "#101112", "red": "#b32a22", "wheel": "#ab2a23", "deep": "#8a231e", "tyre": "#dedacd",
-    "rod": "#8d8f8b", "steel": "#565b5d", "coal": "#151617", "coal2": "#202224", "glass": "#7f949d", "lens": "#d9dcd2",
-    "white": "#eeeade", "gold": "#c79a3a", "line": "#c02f26",
+    "boiler": "#212529", "smokebox": "#1b1e20", "trim": "#292d31", "frame": "#16181a", "cab": "#1f2326", "tender": "#212528",
+    "roof": "#2a2f33", "hole": "#0d0e0f", "red": "#9f221a", "wheel": "#94231c", "deep": "#771d18", "tyre": "#c6c3b8",
+    "rod": "#6f716d", "steel": "#4a4f51", "coal": "#111213", "coal2": "#1b1d1f", "glass": "#56676f", "lens": "#c3c7be",
+    "white": "#dddad0", "gold": "#b88c34", "line": "#a8251c",
 }
 
 
@@ -398,7 +398,8 @@ def boards(mesh, near):
         a, b = (-0.70, 2.90), (0.80, 0.42)
         if not near:
             mesh.face([(a[0], side * out, 2.95), (a[0] - 0.12, side * out, 2.86), (b[0] - 0.16, side * out, b[1]), (b[0], side * out, b[1])], "red", (0, side, 0))
-            mesh.face([(a[0], side * out, 2.95), (b[0], side * out, b[1]), (b[0], side * 1.10, b[1]), (a[0], side * 1.10, 2.95)], "smokebox", (1, 0, 1))
+            for y0, y1, ink in ((out - 0.07, out, "red"), (1.07, 1.13, "smokebox")):
+                mesh.face([(a[0], side * y0, 2.95), (b[0], side * y0, b[1]), (b[0], side * y1, b[1]), (a[0], side * y1, 2.95)], ink, (1, 0, 1))
             continue
         mesh.bar((a[0], side * (out - 0.02), a[1]), (b[0], side * (out - 0.02), b[1]), 0.06, 0.13, "red", ends=True)
         mesh.bar((a[0], side * 1.10, a[1]), (b[0], side * 1.10, b[1]), 0.05, 0.11, "smokebox", ends=False)
@@ -439,7 +440,8 @@ def front(mesh, near):
             mesh.plate(at, [0.0, 1.0], vs[2:], lambda i, j: "red", way)
             mesh.face([top[1], foot[1], foot[1] - [0.35, 0, 0], top[1] - [0.2, 0, 0]], "deep", (0, side, 0))
         else:
-            mesh.plate(at, [0.0, 1.0], [0.0, 1.0], lambda i, j: "red", way)
+            mesh.plate(at, [0.0, 1.0], [0.0, 1.0], lambda i, j: "deep", way)
+            mesh.face([(0.96, side * 0.72 + u, 1.64 + v) for u, v in ((-0.12, -0.12), (0.12, -0.12), (0.12, 0.12), (-0.12, 0.12))], "lens", (1, 0, 0))
     if near:
         mesh.box((0.84, -0.15, 0.90), (1.18, 0.15, 1.24), "smokebox", skip="r")
         mesh.box((1.18, -0.24, 0.92), (COUPLERS[0], -0.02, 1.22), "steel", skip="r")
@@ -613,7 +615,8 @@ def coal(mesh, near):
 
 
 def glow():
-    """What burns at night, 6 mm before the glass it stands for."""
+    """What burns at night, 6 mm before the glass it stands for. Of the front windows only a strip beside the boiler
+    would show, in the shape of a letter: they stay dark."""
     mesh = Mesh()
     lamp = lambda x, y, z, r, n: mesh.face([(x, y + r * np.cos(2 * np.pi * k / n), z + r * np.sin(2 * np.pi * k / n)) for k in range(n)], "white", (1, 0, 0))
     lamp(0.626, 0.0, 4.21, 0.235, 12)
@@ -621,7 +624,6 @@ def glow():
         lamp(0.966, side * 0.72, 1.64, 0.115, 8)
         mesh.plate(lambda u, v: (u, side * (WALL + 0.006), v), [PANES[0][0], PANES[0][1], PANES[1][0], PANES[1][1]], [SILL, HEAD],
                    lambda i, j: None if i == 1 else "white", (0, side, 0))
-        mesh.plate(lambda u, v: (CAB[1] + 0.006, side * u, v), [1.12, 1.44], [SILL, HEAD], lambda i, j: "white", (1, 0, 0))
     return mesh
 
 

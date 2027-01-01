@@ -386,7 +386,8 @@ func _ready() -> void:
     day_night.repainted.connect(func() -> void:
         var level := GraphicsLighting.daylight(world_env.environment,sun)
         wet_fx.set_daylight(level)
-        vehicle_fx.set_daylight(level))
+        vehicle_fx.set_daylight(level)
+        course.get_node("Destinations/SteamEngine").shine(day_night.blend))
     if AtmosphereFx.wanted(_graphics_profile()):
         atmosphere = AtmosphereFx.new()
         atmosphere.name = "Atmosphere"

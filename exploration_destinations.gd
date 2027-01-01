@@ -1,6 +1,7 @@
 extends Node3D
 const Layout = preload("res://exploration_layout.gd")
 const GarageLayout = preload("res://garage_fleet.gd")
+const SteamEngine = preload("res://steam_engine.gd")
 var terrain: Node3D
 var categories: Dictionary = {}
 var current := ""
@@ -13,6 +14,8 @@ const CREAM := Color("#d9c897")
 const AMBER := Color("#d59a55")
 const RED := Color("#854840")
 const MOSS := Color("#607166")
+const TRACK_Z := 637.0
+const RAIL_Z := .805 # from the axis of the track: 1.52 m between the heads
 
 func count_category(id: String) -> int:
     return int(categories.get(id,0))
@@ -378,33 +381,21 @@ func _quarry() -> void:
 func _station() -> void:
     for i in 55:
         var x := 167.0+float(i)*2.87
-        var p := _pos(x,637)
-        for z: float in [-1.22,1.22]:
+        var p := _pos(x,TRACK_Z)
+        for z: float in [-RAIL_Z,RAIL_Z]:
             _box(p+Vector3(0,.110,z),Vector3(2.93,.105,.087),STEEL)
-        _box(p+Vector3(0,.041,0),Vector3(.26,.11,3.05),WOOD)
+        _box(p+Vector3(0,.041,0),Vector3(.26,.11,2.70),WOOD)
     _box(_pos(247,632,.33),Vector3(54.0,.66,3.75),Color("#9f998d"))
     _block(_pos(247,632,.33),Vector3(54.0,.66,3.75))
     _sign(251,629,"СТАНЦИЯ ТИХАЯ",0.0,Color("#746d86"),3.8)
     _house(231,625,9.2,6.2,0.0,1)
     _house(213,625,7.1,5.5,0.0,3)
     _garage(284,627)
-    for i in 4:
-        var x := 220.0+float(i)*12.8
-        var at := _pos(x,637)
-        var shell := RED if i%2==0 else MOSS
-        _box(at+Vector3.UP*1.62,Vector3(11.9,2.37,2.78),shell)
-        _box(at+Vector3.UP*.51,Vector3(12.1,.29,2.50),DARK)
-        _box(at+Vector3.UP*2.86,Vector3(12.03,.22,2.91),STEEL)
-        _block(at+Vector3.UP*1.45,Vector3(11.85,2.91,2.76))
-        if i==3:
-            _locomotive_chimney(at)
-        for side: float in [-1,1]:
-            for j in 9:
-                var loc := at+Vector3(-5.65+float(j)*1.37,1.62,side*1.408)
-                _box(loc,Vector3(.078,2.24,.050),shell.darkened(.24))
-            for q: float in [-3.6,3.6]:
-                _box(at+Vector3(q,.38,side*1.15),Vector3(1.14,.44,.40),DARK) # on the rails
+    for i in 3:
+        _wagon(_pos(220.0+float(i)*12.8,TRACK_Z),RED if i%2==0 else MOSS)
         _mark()
+    _engine(_pos(252.0-SteamEngine.COUPLERS.y,TRACK_Z,SteamEngine.RAIL_TOP)) # the tender holds the last wagon at 252
+    _mark()
     # Keep the southern stack; move the row beside the taxi bay behind the
     # warehouse end. Visual crates and colliders use the same coordinates.
     for i in 4:
@@ -417,17 +408,39 @@ func _station() -> void:
     for x: float in [216,232,248,264,280]:
         _lamp(x,629)
 
-func _locomotive_chimney(base: Vector3) -> void:
-    # The original consist reused the same boxcar mesh for the engine. Add a
-    # low-profile smokestack at the leading end without changing its collider.
-    var pipe := base+Vector3(3.55,0,0)
-    _cyl(pipe+Vector3.UP*3.00,Vector3(.74,.12,.74),DARK)
-    _cyl(pipe+Vector3.UP*3.37,Vector3(.45,.69,.45),DARK)
-    _cyl(pipe+Vector3.UP*3.74,Vector3(.66,.16,.66),STEEL.darkened(.29))
-    _cyl(pipe+Vector3.UP*3.825,Vector3(.46,.018,.46),Color("#282a2d"))
+func _wagon(at: Vector3, shell: Color) -> void:
+    _box(at+Vector3.UP*2.60,Vector3(11.9,2.50,2.78),shell)
+    _box(at+Vector3.UP*1.22,Vector3(12.1,.29,2.50),DARK)
+    _box(at+Vector3.UP*3.95,Vector3(12.03,.22,2.91),STEEL)
+    _block(at+Vector3.UP*2.03,Vector3(11.85,4.06,2.76))
+    for side: float in [-1,1]:
+        for j in 9:
+            _box(at+Vector3(-5.65+float(j)*1.37,2.60,side*1.408),Vector3(.078,2.37,.050),shell.darkened(.24))
+        # The couplers reach half-way to the next wagon.
+        _box(at+Vector3(side*6.20,1.22,0),Vector3(.44,.24,.28),DARK)
+        for axle: float in [-4.525,-2.675,2.675,4.525]:
+            _wheel(at+Vector3(axle,SteamEngine.RAIL_TOP+.475,side*.79))
+        for bogie: float in [-3.6,3.6]:
+            _box(at+Vector3(bogie,.72,side*.94),Vector3(2.45,.30,.14),DARK)
+    for axle: float in [-4.525,-2.675,2.675,4.525]:
+        _box(at+Vector3(axle,SteamEngine.RAIL_TOP+.475,0),Vector3(.15,.15,1.5),DARK)
+
+## A wheel of ten sides out of five crossed slabs: it joins the batch of the boxes and costs no draw call. Every slab
+## counts here, each shadow pass draws it again.
+func _wheel(at: Vector3) -> void:
+    const D := .95
+    for i in 5:
+        terrain._put("box",at,Vector3(.13,D,D*tan(PI/10.0)),STEEL.darkened(.25),PI/2.0,float(i)*PI/5.0)
+
+func _engine(at: Vector3) -> void:
+    var engine := SteamEngine.new()
+    engine.position = at
+    add_child(engine)
+    for box: AABB in SteamEngine.HULL:
+        _block(at+box.get_center(),box.size)
     var nozzle := Marker3D.new()
     nozzle.name = "RailChimneyNozzle"
-    nozzle.position = pipe+Vector3.UP*3.85
+    nozzle.position = at+SteamEngine.CHIMNEY
     add_child(nozzle)
     _start_rail_smoke(nozzle)
 
