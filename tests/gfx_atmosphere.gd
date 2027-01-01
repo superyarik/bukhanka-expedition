@@ -51,6 +51,7 @@ func _run() -> void:
         far_origin_visible()
         sheets_over_the_ground()
         seen_ground_stays_clear()
+        parted_by_a_van_on_the_ground()
         profile_switch()
         grows_by_rows()
         game.set_physics_process(true)
@@ -346,6 +347,17 @@ func _sheets_between(id: StringName,middle: Vector3,eye: Vector3,p: Vector3,sink
         var lies := thick*share*(1.0-smoothstep(fx.LOW.x,fx.LOW.y,over))*smoothstep(0.0,sink,over)/(above_it/away+0.08)
         clear *= 1.0-minf((1.0-exp(-lies))*smoothstep(0.15,0.8,above_it)*smoothstep(5.0,16.0,away),cap)
     return 1.0-clear
+
+func parted_by_a_van_on_the_ground() -> void:
+    if not detailed():
+        return
+    settled(0.5,0.0,above(&"stone"))
+    var was: Vector3 = game.car.global_position
+    for case: Array in [["in the ford",0.3,1.0],["in flight over it",12.0,0.0]]:
+        game.car.global_position = fx.middle(&"stone")+Vector3.UP*case[1]
+        fx._process(0.0)
+        check(is_equal_approx(fx.mist.get_shader_parameter("parted"),case[2]),"parted_by_a_van_on_the_ground: %s %.2f" % [case[0],fx.mist.get_shader_parameter("parted")])
+    game.car.global_position = was
 
 ## Another profile in the running game, and back.
 func profile_switch() -> void:

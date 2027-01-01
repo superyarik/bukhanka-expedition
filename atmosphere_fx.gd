@@ -39,6 +39,7 @@ const GRID := 4.0              # metres between the points that know the ground 
 const LOW := Vector2(2.0,4.0)  # metres over the ground: where it falls away a sheet ends, or it would hang in the air
 const THICK := 0.12            # of one sheet, looked at from above, at the height of the passage
 const PALER := 0.35            # the lit haze of the day is paler than the fog far away
+const FLOWN := Vector2(2.0,5.0) # metres of the van over the water: a van in flight does not part the haze
 
 var env: Environment
 var terrain: Terrain
@@ -152,6 +153,7 @@ func _process(_dt: float) -> void:
     var at := van.global_position
     mist.set_shader_parameter(&"van",at)
     mist.set_shader_parameter(&"tow",rig.attached.global_position if is_instance_valid(rig) and is_instance_valid(rig.attached) else at)
+    mist.set_shader_parameter(&"parted",1.0-smoothstep(FLOWN.x,FLOWN.y,at.y-_shown.position.y))
 
 ## The patch of one place: a few flat sheets in one mesh. It grows by a row of points on each tick from the
 ## moment the camera comes within reach, where nothing of it is to be seen yet: asking for the ground takes time.

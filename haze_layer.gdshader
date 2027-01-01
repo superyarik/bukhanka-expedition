@@ -8,6 +8,7 @@ uniform vec3 tint : source_color;  // the engine lays its fog over it, as over e
 uniform float thick = 0.0;         // of one sheet, looked at from straight above
 uniform vec3 van = vec3(0.0);      // the haze parts round the van
 uniform vec3 tow = vec3(0.0);      // and round its trailer
+uniform float parted = 1.0;        // less for a van in flight
 
 const float TURN = 6.2831853 / 3600.0; // TIME starts anew after an hour: whole turns until then
 const float SINK = 0.55;           // metres over the ground within which a sheet fades away
@@ -38,5 +39,5 @@ void fragment() {
     vec2 from_van = world.xz - van.xz;
     from_van -= line * clamp(dot(from_van, line) / max(dot(line, line), 0.01), 0.0, 1.0);
     ALBEDO = tint;
-    ALPHA = min(seen, MOST) * smoothstep(2.4, 7.0, length(from_van));
+    ALPHA = min(seen, MOST) * mix(1.0, smoothstep(2.4, 7.0, length(from_van)), parted);
 }
