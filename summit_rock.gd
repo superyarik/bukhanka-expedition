@@ -2,6 +2,7 @@ extends Resource
 ## What tools/bake_summit.gd has worked out of the big rock over the mountain hangar: numbers only, summit_layout.gd
 ## reads them and summit.gd builds from them. World coordinates.
 
+@export var made_from := ""                    ## bake_summit.gd, the numbers of summit_layout.gd and the land, as one hash
 @export var road := PackedVector3Array()      ## the centre line of the road, a point every metre, from the gravel to the top
 @export var half := PackedFloat32Array()      ## half of its width there
 ## The surface of the road and then of the rock, three corners for each triangle: the height of the world and what one

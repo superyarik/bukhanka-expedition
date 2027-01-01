@@ -44,6 +44,7 @@ func _run() -> void:
     probe_road()
     probe_surface()
     probe_faces()
+    probe_bake()
     probe_return()
     probe_feet()
     probe_front()
@@ -249,6 +250,44 @@ func probe_faces() -> void:
     check(cast==(L.ROCK.chunks.reduce(func(sum: int,arrays: Array) -> int: return sum+arrays[Mesh.ARRAY_INDEX].size()/3,0))-L.ROCK.road_corners/3 and widest<100.0 and parts.all(func(part: MeshInstance3D) -> bool: return part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF),
         "all of the rock casts a shadow, in pieces of at most %.0f m: %d triangles" % [widest,cast])
     check(drawn<=MOST_FACES and draws<=MOST_DRAWS,"%d triangles in %d draw calls, %d and %d are allowed" % [drawn,draws,MOST_FACES,MOST_DRAWS])
+
+## What one sees, what one bumps into and what the file was made from are the same.
+func probe_bake() -> void:
+    check(L.ROCK.made_from==load("res://tools/bake_summit.gd").made_from(),"rock.res comes from the present tool, layout and land: if not, run tools/bake_summit.gd")
+    var solid := {}
+    for list: PackedVector3Array in [L.ROCK.faces,L.ROCK.loose_faces]:
+        for t in range(0,list.size(),3): solid[triangle(list[t],list[t+1],list[t+2])] = true
+    var seen := {}
+    var twice := 0
+    var stones: Array[Vector3] = []
+    for arrays: Array in L.ROCK.chunks:
+        var at: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+        var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+        for t in range(0,index.size(),3):
+            var key := triangle(at[index[t]],at[index[t+1]],at[index[t+2]])
+            twice += int(seen.has(key))
+            seen[key] = true
+            if not solid.has(key): stones.append((at[index[t]]+at[index[t+1]]+at[index[t+2]])/3.0)
+    var unseen := 0
+    for t in range(0,L.ROCK.faces.size(),3): unseen += int(not seen.has(triangle(L.ROCK.faces[t],L.ROCK.faces[t+1],L.ROCK.faces[t+2])))
+    # Only the stones of the edge are drawn one by one and held by a wall along all of them.
+    var edge := PackedVector2Array()
+    for p in L.ROCK.loose_faces: edge.append(Vector2(p.x,p.z))
+    var astray := 0
+    for p in stones:
+        var gap := INF
+        for q in edge: gap = minf(gap,q.distance_squared_to(Vector2(p.x,p.z)))
+        astray += int(gap>2.3*2.3)
+    check(unseen==0 and twice==0 and astray==0 and stones.size()>1000,"every solid face of the rock is drawn, once, and all else that is drawn is a stone of the edge: %d not drawn, %d twice, %d of %d faces elsewhere" % [unseen,twice,astray,stones.size()])
+    var built := PackedInt32Array()
+    for title: String in ["SummitRoad","SummitRock"]:
+        built.append((course.get_node(title).find_children("*","CollisionShape3D",false,false)[0].shape as ConcavePolygonShape3D).get_faces().size())
+    check(built[0]==L.ROCK.road_corners and built[0]+built[1]==L.ROCK.faces.size()+L.ROCK.loose_faces.size(),"and the bodies hold all of them: %s corners" % built)
+
+func triangle(a: Vector3,b: Vector3,c: Vector3) -> Array:
+    var three := [Vector3i((a*1000.0).round()),Vector3i((b*1000.0).round()),Vector3i((c*1000.0).round())]
+    three.sort()
+    return three
 
 ## Where R may bring a van back to: see lab.gd, last_safe.
 func probe_return() -> void:

@@ -75,6 +75,21 @@ enum {ROCK, EDGE, ROAD, FOOT, WALL}
 func _initialize() -> void:
     _run.call_deferred()
 
+## Of all that decides the numbers: the code of this file without its comments, the constants of the layout and the land.
+## tests/summit.gd compares it with that of the baked file.
+static func made_from() -> String:
+    var parts := PackedStringArray()
+    for line in FileAccess.get_file_as_string("res://tools/bake_summit.gd").split("\n"):
+        var code := line.strip_edges()
+        if code!="" and not code.begins_with("#"): parts.append(code)
+    var numbers: Dictionary = (Layout as Script).get_script_constant_map()
+    for title: String in numbers:
+        if not numbers[title] is Object: parts.append("%s %s" % [title,numbers[title]])
+    var site := Layout.BOUNDS.grow(8.0)
+    for x in range(int(site.position.x),int(site.end.x),4):
+        for z in range(int(site.position.y),int(site.end.y),4): parts.append("%.2f" % Terrain.land(x,z))
+    return "\n".join(parts).sha256_text()
+
 func _run() -> void:
     var to := OUT
     for arg in OS.get_cmdline_user_args():
@@ -977,6 +992,7 @@ func _split_front() -> void:
 
 func _store() -> void:
     _far_body()
+    out.made_from = made_from()
     out.road = road
     out.half = half
     out.outline = foot
