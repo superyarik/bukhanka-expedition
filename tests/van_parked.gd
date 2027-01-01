@@ -4,6 +4,11 @@ extends "res://tests/van_fit.gd"
 const MobileQuality = preload("res://mobile_quality.gd")
 const MOST_PARKED := 9000 # triangles of a parked van with its wheels
 const NEAR := 0.01 # m
+## The looks of seams_closed that go deep all the same, of 25000 to 64000 at each wall; the rear has none. On the sides
+## most of them go in at the ends of the front door over the arch and three through the wall, along the edge of the recess
+## of the filler; the upright ones pass the corner of a pane. In front they go over the top of the bumper, past the
+## corner of a headlamp and along the lower edge of the windscreen.
+const FEW := {"left":10,"right":7,"left, upright":2,"right, upright":2,"front":2,"front, upright":10}
 const SKINS := {"olive":false,"Clear glazing":false,"cabin":true,"rim":false} # material: drawn from one side only
 ## The boxes of the groups of the kit in the frame of the van, as they were when it was 94 meshes: how far it flies and
 ## drifts, and the two corners. The carrier is without the spare wheel and the ladder that hang on it.
@@ -33,6 +38,7 @@ func _run() -> void:
     for i in 240: # until it stands still
         await physics_frame
     body = game.body_art
+    mint_is_ready()
     parked_budget()
     parked_is_shut()
     parked_is_the_driven_one()
@@ -50,13 +56,35 @@ func parts_of(top: Node3D) -> Array:
 
 func skin_of(part: MeshInstance3D, label: String) -> StandardMaterial3D:
     for i in part.mesh.get_surface_count():
-        if part.mesh.surface_get_material(i).resource_name == label:
+        var own := part.mesh.surface_get_material(i)
+        if own and own.resource_name == label:
             return part.get_active_material(i)
     return null
+
+## The colour that a part of the model has before anyone paints it: that of the olive van.
+func own_colour(part: MeshInstance3D, label: String) -> Color:
+    for i in part.mesh.get_surface_count():
+        var own := part.mesh.surface_get_material(i) as StandardMaterial3D
+        if own and own.resource_name == label:
+            return own.albedo_color
+    return Color.TRANSPARENT
 
 ## The seven places where a van may stand.
 func stands() -> Array:
     return game.garage.slot_vis.map(func(slot: Dictionary) -> Node3D: return slot.art)+[game.mountain_fleet.stock_art]
+
+## The driven van has its mesh for two colours before the first change to Mint, with the detail levels of the import.
+func mint_is_ready() -> void:
+    for art: Node3D in [body,game.taxi.door_art]:
+        var mesh: ArrayMesh = parts_of(art).filter(func(part: MeshInstance3D) -> bool: return skin_of(part,"olive") != null)[0].mesh
+        if not mesh.has_meta("fleet_height_mesh"):
+            check(false,"mint_is_ready: %s has to be laid out in the middle of the game" % art.name)
+            continue
+        var levels := []
+        for one: ArrayMesh in [mesh,mesh.get_meta("fleet_height_mesh")]:
+            levels.append(range(one.get_surface_count()).map(func(i: int) -> Array:
+                return RenderingServer.mesh_get_surface(one.get_rid(),i).get("lods",[]).map(func(level: Dictionary) -> Array: return [level.edge_length,hash(level.index_data)])))
+        check(levels[0] == levels[1] and levels[0].any(func(own: Array) -> bool: return own.size() > 1),"mint_is_ready: %s has %s detail levels in its surfaces, in two colours as in one" % [art.name,levels[1].map(func(own: Array) -> int: return own.size())])
 
 func parked_budget() -> void:
     var all := meshes(PARKED)
@@ -77,8 +105,10 @@ func parked_budget() -> void:
 ## No look at the walls goes in through a seam, and none at the side door.
 func parked_is_shut() -> void:
     var van := surfaces(PARKED)
-    seams_closed(van,{},12) # of 25000 to 64000: single looks past the corner of a pane or along the top of the bumper
+    seams_closed(van,{},FEW)
     seams_hold(van,{})
+    welds_closed("the driven van",surfaces(BODY))
+    welds_closed("the parked van",van)
     var deep := 0
     for i in 101:
         for j in 141:
@@ -86,6 +116,26 @@ func parked_is_shut() -> void:
             var hit := meets([van],from,Vector3.LEFT)
             deep += int(hit.is_empty() or hit.at.x < (0.93 if from.y < 0.95 else 0.80)-0.065)
     check(deep == 0,"parked_is_shut: %d of %d looks at the side door go through it" % [deep,101*141])
+
+## Where two panels of a wall are welded there is a gap of 2 mm with a band of paint before it. Aslant, at 45 to 70
+## degrees, one must not look under the edge of the band through the gap.
+func welds_closed(label: String, van: Dictionary) -> void:
+    var deep := []
+    for weld: Array in [[-1.0,-0.272],[-1.0,0.668],[-1.0,1.621],[1.0,1.621]]: # side, z
+        var open := 0
+        for j in 70:
+            var y := 0.18+j*0.019
+            var wall := INF
+            for aside: float in [-0.03,0.03]:
+                var beside := meets([van],Vector3(weld[0]*1.5,y,weld[1]+aside),Vector3(-weld[0],0,0))
+                wall = minf(wall,absf(beside.at.x) if not beside.is_empty() else 0.0)
+            for i in 16:
+                for slant: float in [-70.0,-60.0,-45.0,45.0,60.0,70.0]:
+                    var way := Vector3(-weld[0]*cos(deg_to_rad(slant)),0,sin(deg_to_rad(slant)))
+                    var hit := meets([van],Vector3(weld[0]*wall,y,weld[1]-0.015+i*0.002)-way*0.6,way)
+                    open += int(hit.is_empty() or weld[0]*hit.at.x < wall-0.03)
+        deep.append(open)
+    check(deep == [0,0,0,0],"welds_closed: %s: %s of 6720 looks aslant at each of the four welds go through the gap" % [label,deep])
 
 ## Seen from every side the parked van ends where the driven one ends: a look that meets one of them and misses the other
 ## has one beside it, a centimetre further, that does not; but for one, past the last lug under a tyre. And where both
@@ -200,6 +250,7 @@ func unlike(van: Node3D, trim: int) -> Array:
     var wrong := []
     var part: MeshInstance3D = parts_of(van)[0]
     var paint := skin_of(part,"olive")
+    var tint: Color = Variants.TINT[trim] if trim > 0 else own_colour(part,"olive")
     if trim == 3:
         var mesh_uv: PackedVector2Array
         for i in part.mesh.get_surface_count():
@@ -210,10 +261,10 @@ func unlike(van: Node3D, trim: int) -> Array:
                     wrong.append("the height of the two colours")
         if paint.albedo_texture != Variants.mint_texture or not paint.albedo_color.is_equal_approx(Color.WHITE):
             wrong.append("the two colours")
-    elif paint.albedo_texture != null or trim > 0 and not paint.albedo_color.is_equal_approx(Variants.TINT[trim]):
+    elif paint.albedo_texture != null or not paint.albedo_color.is_equal_approx(tint):
         wrong.append("the paint of %d" % trim)
     var rim := skin_of(part,"rim")
-    if rim != null and trim > 0 and not rim.albedo_color.is_equal_approx(Variants.RIMS[trim]):
+    if rim != null and not rim.albedo_color.is_equal_approx(Variants.RIMS[trim] if trim > 0 else own_colour(part,"rim")):
         wrong.append("the rims of %d" % trim)
     var gear := van.get_node_or_null("FleetGear") as Node3D
     if (gear != null and gear.visible) != (trim == 2):

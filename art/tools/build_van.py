@@ -913,9 +913,9 @@ def roof(paint, part, walls):
                   [shell.reach([x, 1.538, -3.0], [0.0, 0.0, 1.0]) + [0.0, 0.0, 0.003] for x in across]], [0.0, -1.0, 0.0])
 
 
-def seams(paint, dull, walls):
+def seams(paint, dull, walls, weld):
     """What closes the seams of the shell: dark just behind those round the doors, so that they show from the side
-    too, and painted over those where the panels are welded."""
+    too, and painted over those where the panels are welded, `weld` to each side."""
     skin = Skin(walls)
 
     def along(mesh, side, seam, half, deep, aside):
@@ -940,7 +940,7 @@ def seams(paint, dull, walls):
     for side in (-1.0, 1.0):
         upright(dull, side, -0.8155 - SEAM / 2.0, 0.431, half, 0.0015, 0.02)
         along(dull, side, [(y, z - 0.0015 + SEAM / 2.0) for y, z in PILLAR_SEAM], half, 0.0015, [0.014, -0.014])
-        upright(paint, side, 1.621, 0.147, 0.006, -0.0006, -0.02)
+        upright(paint, side, 1.621, 0.147, weld, -0.0006, -0.02)
         rear([(side * (x + 0.007 - SEAM / 2.0), y, (side * (x + 0.023), max(y, 0.35))) for y, x in REAR_SEAM], [half + 0.003, 0.0, 0.0])
         # Over the seam of side and rear: the rear edge of the last panel of the side, with its normals.
         panel, = (part for part in walls if part.within([min(side * 0.78, side * 0.94), 0.13, 1.62], [max(side * 0.78, side * 0.94), 1.55, 1.96])
@@ -955,8 +955,8 @@ def seams(paint, dull, walls):
         sheet(paint, [[p + out * 0.0012 - aside, p + out * 0.0012 + aside] for p, _ in rows], out, [[n, n] for _, n in rows])
     upright(dull, 1.0, -0.273 + SEAM / 2.0, 0.102, half, 0.0015, -0.02)
     upright(dull, 1.0, 0.6695 - SEAM / 2.0, 0.102, half, 0.0015, 0.02)
-    upright(paint, -1.0, -0.272, 0.102, 0.006, -0.0006, -0.02)
-    upright(paint, -1.0, 0.668, 0.102, 0.006, -0.0006, 0.02)
+    upright(paint, -1.0, -0.272, 0.102, weld, -0.0006, -0.02)
+    upright(paint, -1.0, 0.668, 0.102, weld, -0.0006, 0.02)
     rear([(0.0, y, (0.03, y)) for y in [0.338] + [y for y, _ in REAR_SEAM[1:-1]] + [1.504]], [half + 0.006, 0.0, 0.0])
     for y, aside, end in ((0.335, 0.312, 0.72), (1.509, 1.530, 0.69)):
         rear([(x, y, (x, aside)) for x in (-end, -0.36, 0.0, 0.36, end)], [0.0, 0.014, 0.0])
@@ -1413,7 +1413,7 @@ def van(args):
     walls, fine_roof = outside(body, door, fine, coarse)
     roof(body["olive"], fine_roof, walls)
     welds = Mesh() if args.part == "parked" else body["olive"]
-    seams(welds, body["cabin"], walls)
+    seams(welds, body["cabin"], walls, WELD if args.part == "parked" else 0.006)
     frames(body, door, walls)
     lamps(body)
     plates(body["cabin"])
@@ -1453,9 +1453,10 @@ LIMITS = {"olive": (0.005, 0.0012, 0.25), "roof": (0.005, 0.005, 0.5), "weld": (
           "cabin": (0.014, 0.012, 1.4), "cabin seal": (0.010, 0.004, 1.6), "cabin seam": (0.0015, 0.002, 1.0),
           "cabin handle": (0.008, 0.004, 1.3), "cabin backs": (0.003, 0.003, 1.3), "cabin case": (0.004, 0.004, 1.2),
           "cabin grille": (0.006, 0.002, 1.2), "cabin exhaust": (0.020, 0.020, 1.5), "cabin plate": None, "cabin reflector": None}
-# How far these go out of their wall: with fewer triangles the paint is no longer exactly where the strips behind its seams and over
-# its welds count on it.
-MOVED = {"weld": 0.003, "cabin seam": -0.003}
+# With fewer triangles the paint is no longer exactly where the strips behind its seams and over its welds count on it: up to 3 mm
+# further in. So these go out of their wall by so much, and the bands over the welds are wider, or one looks under them aslant.
+MOVED = {"cabin seam": -0.003}
+WELD = 0.018
 SHEETS = ("bumper", "underside")  # have parts that one sees from both sides: each side is a surface of its own in `cabin`
 THROUGH_GLASS = 0.5  # the weight of what one sees only through the windows: its limits are twice as wide
 HIDDEN, LEAST = 4.0, 30.0  # pixels that the nearest eye must see of a triangle, before the rest gets fewer triangles and after,
