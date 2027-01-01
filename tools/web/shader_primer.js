@@ -27,8 +27,10 @@
             if (!/lose_context|debug/.test(name)) gl.getExtension(name);
 
         const packed = Uint8Array.from(atob(list), (letter) => letter.charCodeAt(0));
-        const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
-        const {lines, texts, programs, pages} = await new Response(stream).json();
+        // Not by way of a Blob: in a page from the disk WebKit does not let a worker read one.
+        const gzip = new DecompressionStream('gzip'), into = gzip.writable.getWriter();
+        for (const step of [into.write(packed), into.close()]) step.catch(() => {}); // a broken list: the next line says so
+        const {lines, texts, programs, pages} = await new Response(gzip.readable).json();
         // The one line that the engine writes by the limits of the graphics card.
         const lights = gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) < 65536 ? 64 : 256;
         const words = lines.map((line) => line.replace(/^#define MAX_LIGHTS \d+$/, `#define MAX_LIGHTS ${lights}`));

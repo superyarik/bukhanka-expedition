@@ -191,7 +191,7 @@ func _run() -> void:
         lit.queue_free()
         for beam: Node in lit._lamps:
             beam.queue_free()
-    # In a browser each shader makes every visit longer: what is at the van is drawn once, and nothing with one headlamp alone.
+    # In a browser each shader makes every visit longer: what is at the van is drawn once, and the lamp with a shadow does not burn alone.
     check(not warmup.brief,"an app draws each sample near and far")
     var short := ShaderWarmup.new()
     game.add_child(short)
@@ -209,15 +209,16 @@ func _run() -> void:
         beam.shadow_enabled = i==0
         short.add_lamp(beam)
     var distances: Array = []
-    var passes := 0
+    var burnt: Array = []
     short.run(game.chase)
     while short.running:
-        passes += 1
-        distances = game.chase.get_children().filter(func(node: Node) -> bool: return node is GeometryInstance3D and node.material_override==material).map(
-            func(node: Node3D) -> bool: return node.global_position.distance_to(lamp.global_position)<lamp.omni_range)
+        burnt.append(game.chase.get_children().filter(func(node: Node) -> bool: return node is SpotLight3D and node.visible).map(func(beam: SpotLight3D) -> bool: return beam.shadow_enabled))
+        if burnt.size()==1:
+            distances = game.chase.get_children().filter(func(node: Node) -> bool: return node is GeometryInstance3D and node.material_override==material).map(
+                func(node: Node3D) -> bool: return node.global_position.distance_to(lamp.global_position)<lamp.omni_range)
         await process_frame
     check(distances==[true,true,false],"a browser draws what is at the van in the light of the cabin lamp only, the rest out of it too: %s" % [distances])
-    check(passes==2,"once by day and once with both lamps: %d" % passes)
+    check(burnt==[[],[true,false],[false]],"by day, with both headlamps and with the one without a shadow: %s" % [burnt])
     short.queue_free()
     far_thing.free()
     for beam: Node in short._lamps:

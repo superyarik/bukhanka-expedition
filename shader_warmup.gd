@@ -16,8 +16,8 @@ var count := 0
 ## Each sample is drawn here and out of reach of it: the kinds of lamps that reach a mesh shape its shader.
 var beside: OmniLight3D
 ## A browser has the shaders ready from the list in its page (tools/web/shader_primer.js), but each one drawn here still
-## makes a visit 10-20 ms longer. There what is at the van is drawn only in the light of `beside`, and no headlamp burns
-## alone: what that leaves out comes into sight later, a few at a time.
+## makes a visit 10-20 ms longer. There what is at the van is drawn only in the light of `beside`, and the headlamp with a
+## shadow does not burn alone: what that leaves out comes into sight later, a few at a time.
 var brief := OS.has_feature("web")
 var running := false # the cover is up and the tree is paused
 var done := false
@@ -150,7 +150,7 @@ func _draw(camera: Camera3D) -> void:
                 far.append(node)
     var nights: Array = [[],lamps]
     # A lamp with a shadow lights in a pass of its own, and some things are in the light of one lamp only.
-    for shadow: bool in [true,false] if not brief else []:
+    for shadow: bool in [true,false] if not brief else [false]:
         var some := lamps.filter(func(lamp: Light3D) -> bool: return lamp.shadow_enabled==shadow)
         if not some.is_empty() and some.size()<lamps.size():
             nights.append(some)
