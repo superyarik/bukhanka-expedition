@@ -73,6 +73,15 @@ func _run() -> void:
         var missing := _missing(warmup,game)
         check(missing.is_empty(),"each kind of material in the world is registered: %s" % [missing])
         check(warmup._shaders.size()<=MOST_SHADERS,"the world keeps to few shaders, a new lit one costs a weak phone 2 s: %d" % warmup._shaders.size())
+    # A browser has the shaders ready from a list in its page (tools/web/), so a few new ones at once do not hold its picture.
+    check(game._warmed_world(false)==game,"an app warms the whole world")
+    var browser := ShaderWarmup.new()
+    browser.add_kinds(game._warmed_world(true))
+    var racks: Array = game.course.get_node("MountainHangar").find_children("Fixtures_*","MultiMeshInstance3D",true,false)
+    check(racks.size()>=5 and racks.all(func(rack: Node) -> bool: return _missing(browser,rack).is_empty()),
+        "a browser warms the racks and lanterns of the hangar, which come into sight together at the first take-off: %d" % racks.size())
+    check(not _missing(browser,game).is_empty(),"and not the whole world: %d samples" % browser.count)
+    browser.free()
     # The van is not registered: the warm-up draws the start view, so its paint is compiled there.
     # Every other van and paint must then ask for the same shaders, on a phone without the baked shade.
     var start := _paint_shaders(game.body_art)

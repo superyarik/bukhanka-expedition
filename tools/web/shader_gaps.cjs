@@ -44,11 +44,13 @@ function hook(seed) {
 function watch({hookText, seed}) {
     const run = `(${hookText})(${JSON.stringify(seed)});`;
     (0, eval)(run);
-    const Plain = Worker;
+    const Plain = Worker, address = URL.createObjectURL.bind(URL);
+    const blobs = {}; // by address: in a page from the disk a worker cannot load a second one
+    URL.createObjectURL = (blob) => { const url = address(blob); blobs[url] = blob; return url; };
     self.__primer = {from: 0, to: 0};
     self.Worker = function (url) { // the primer: same seed, and the time of its work
         self.__primer.from = performance.now();
-        const worker = new Plain(URL.createObjectURL(new Blob([run, `importScripts(${JSON.stringify(url)}); { const end = close; close = () => { postMessage([self.__linked.length, performance.timeOrigin + performance.now()]); end(); }; }`])));
+        const worker = new Plain(address(new Blob([run, '{ const end = close; close = () => { postMessage([self.__linked.length, performance.timeOrigin + performance.now()]); end(); }; }\n', blobs[url]])));
         worker.addEventListener('message', ({data}) => Object.assign(self.__primer, {programs: data[0], to: data[1] - performance.timeOrigin}));
         return worker;
     };
@@ -72,9 +74,10 @@ async function visit(context, url, out, seed) {
     await page.goto(url, {timeout: 120000});
     await page.waitForSelector('#status', {state: 'detached', timeout: 120000});
     const started = await page.evaluate(() => performance.now());
-    // The game may still stand behind a splash of its own: a second without a long frame is the start of the drive.
-    await page.waitForFunction(() => { const now = performance.now(); return self.__frames.filter(([at, ms]) => at + ms > now - 1000).every(([, ms]) => ms < 100) && self.__frames.at(-1)[0] - self.__frames[0][0] > 1000; }, null, {timeout: 120000, polling: 100});
-    const loaded = await page.evaluate(() => performance.now()) - 1000;
+    // The game may still stand behind a splash of its own, its warm-up of the shaders: three seconds without a long frame
+    // and without a new shader are the start of the drive.
+    await page.waitForFunction(() => { const now = performance.now(); return now - self.__frames[0][0] > 3000 && self.__frames.every(([at, ms, , links]) => at + ms < now - 3000 || ms < 100 && !links); }, null, {timeout: 120000, polling: 100});
+    const loaded = await page.evaluate(() => performance.now()) - 3000;
     const mark = async (name) => marks.push([await page.evaluate(() => performance.now()), name]);
     const shot = async (name) => { if (out) { await mark('picture'); await page.screenshot({path: `${out}-${name}.png`}); } };
     const hold = async (name, keys, ms) => {

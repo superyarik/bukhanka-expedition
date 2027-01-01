@@ -37,6 +37,7 @@ func _run() -> void:
                 _put(place,turn*PI/2)
                 await _wait(0.8)
     await _switch("toggle_night",game.day_night)
+    await _all_kinds()
     for variant in 2:
         game._set_eight_variant(variant)
         _expect(game.car.eight_by_eight_variant==variant,"8x8 number %d is driven" % variant)
@@ -47,6 +48,18 @@ func _run() -> void:
         await _switch("toggle_night",game.day_night)
         await _switch("toggle_night",game.day_night)
     print("TOUR done")
+
+## The whole world as the warm-up of an app draws it: what this drive passes by, and each headlamp alone.
+func _all_kinds() -> void:
+    var warmup: Node = game.ShaderWarmup.new()
+    game.add_child(warmup)
+    warmup.add_kinds(game)
+    warmup.beside = game.warmup.beside
+    for beam: SpotLight3D in game.lamps.beams:
+        warmup.add_lamp(beam)
+    await warmup.run(game.chase)
+    _expect(warmup.done and warmup.count>10,"the world is drawn")
+    warmup.queue_free()
 
 func _expect(ok: bool, what: String) -> void:
     if not ok:
