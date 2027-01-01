@@ -412,6 +412,9 @@ func _ride() -> void:
     _weather(false,false)
     lab.camera_mode = CAMERAS.chase
     lab.set_mode(2,false)
+    var cap := int(str(options.get("cap","0"))) # a frame limit for a probe
+    if cap>0:
+        Engine.max_fps = cap
     ride = {"road":road,"at":0.0,"slow":0.0,"back":0}
     _back_on_road()
     for number in ceili((minutes if minutes>0.0 else 15.0)*60.0/span):
