@@ -33,7 +33,7 @@ func run(run_options: Dictionary) -> void:
     options = run_options
     mode = options.get("mode","quick")
     out = options.get("out","")
-    if mode not in ["capture","quick","full","still","cold","ride"]:
+    if mode not in ["capture","quick","full","still","cold","ride","parts"]:
         _fail("unknown mode "+mode)
         return
     if mode=="capture" and out.is_empty():
@@ -71,12 +71,16 @@ func run(run_options: Dictionary) -> void:
         await _ride()
     else:
         await _secs(8.0 if OS.has_feature("mobile") else 3.0)
+        if mode=="parts": # first the heat of a drive: a phone lowers its clocks after a minute or two
+            await _place(views[0])
+            await _secs(maxf(str(options.get("settle","")).to_float(),0.0))
         for view: Dictionary in views:
             await _place(view)
             match mode:
                 "capture": await _capture(view.id)
                 "quick": await _quick(view.id)
                 "still": await _still(view.id)
+                "parts": await _parts(view.id)
                 "full": await _full(view.id,view.id in data.long)
     if mode!="capture" and not out.is_empty():
         var csv := FileAccess.open(out.path_join(mode+".csv"),FileAccess.WRITE)
@@ -398,6 +402,28 @@ func _still(scene: String) -> void:
     DisplayServer.window_set_vsync_mode(vsync)
     Engine.max_fps = limit
     lab.process_mode = Node.PROCESS_MODE_INHERIT
+
+## What a frame is spent on: one part after the other is left out, in one process and at one heat. The first look and
+## the last are the whole picture: what differs between them is the phone.
+func _parts(scene: String) -> void:
+    var view := get_viewport()
+    var scale := view.scaling_3d_scale
+    var layers: Array = lab.find_children("*","CanvasLayer",true,false).filter(func(layer: CanvasLayer) -> bool: return layer.visible)
+    var sun: DirectionalLight3D = lab.find_children("*","DirectionalLight3D",true,false)[0]
+    var limit := Engine.max_fps
+    Engine.max_fps = 0
+    var number := 0
+    for part: String in ["all","scale_0.5","no_hud","no_shadow","no_scripts","nothing_drawn","all"]:
+        number += 1
+        view.scaling_3d_scale = 0.5 if part=="scale_0.5" else scale
+        for layer: CanvasLayer in layers:
+            layer.visible = part!="no_hud"
+        sun.shadow_enabled = part!="no_shadow"
+        lab.process_mode = Node.PROCESS_MODE_DISABLED if part=="no_scripts" else Node.PROCESS_MODE_INHERIT
+        view.disable_3d = part=="nothing_drawn"
+        await _point(scene,1.0,5.0,number,part)
+    view.disable_3d = false
+    Engine.max_fps = limit
 
 ## Drives a bus route round and round with the pedals and the wheel, a row for every `span` seconds (60), `minutes` in
 ## all (15). A van that is stuck or has left the road is put back on it; the rows count that.

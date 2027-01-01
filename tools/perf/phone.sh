@@ -1,5 +1,5 @@
 #!/bin/bash
-# Measures commits on every attached phone at once: phone.sh <quick|full|cold|still|ride> <sha>...
+# Measures commits on every attached phone at once: phone.sh <quick|full|cold|still|ride|parts> <sha>...
 # Each commit is built from `git archive` with the stand of the current tree on top, under the
 # package com.superyarik.bukhankalab.perf, installed, run and removed again. CSV and logs go to
 # ../gfx-runs/ beside the repository. PHONE=<model> picks one phone; PERF_VIEWS=A,F the views;
@@ -17,9 +17,9 @@ WARM_LIMIT=360 # tenths of a degree: a run starts at or below this battery tempe
 WARM_WAIT=${WARM_WAIT:-300} # seconds to wait for it, then the run starts anyway
 
 die() { echo "phone.sh: $*" >&2; exit "${CODE:-1}"; }
-[ $# -ge 2 ] || die "usage: phone.sh <quick|full|cold|still|ride> <sha>..."
+[ $# -ge 2 ] || die "usage: phone.sh <quick|full|cold|still|ride|parts> <sha>..."
 MODE=$1; shift
-case "$MODE" in quick|full|cold|still|ride) ;; *) die "unknown mode $MODE";; esac
+case "$MODE" in quick|full|cold|still|ride|parts) ;; *) die "unknown mode $MODE";; esac
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=$(dirname "$REPO")
 BUILD_HOME="${BUILD_HOME:-$WORK/build-home}"
