@@ -66,12 +66,13 @@ func _run() -> void:
         floor_closed(body)
         door_opening_closed(body,door)
         seams_closed(body,door)
+        seams_hold(body,door)
         even_shading(body,door)
         old_parts(body)
         driver_sees(body,door)
         wipers_on_the_glass(body)
     else:
-        for name: String in ["body_budget","body_materials","body_frame","lamps_by_side","mirror_symmetry","arches_closed","floor_closed","door_opening_closed","seams_closed","even_shading","old_parts","driver_sees","wipers_on_the_glass"]:
+        for name: String in ["body_budget","body_materials","body_frame","lamps_by_side","mirror_symmetry","arches_closed","floor_closed","door_opening_closed","seams_closed","seams_hold","even_shading","old_parts","driver_sees","wipers_on_the_glass"]:
             check(false,name+": there is no van_body.glb, van_door.glb or van_wipers.glb")
     no_brand([WHEEL,BODY,DOOR,WIPERS])
     print("VAN_MODEL failures=",failures)
@@ -190,7 +191,22 @@ func surfaces(path: String) -> Dictionary:
             rays.create_from_faces(corners)
             var coat: StandardMaterial3D = part.mesh.surface_get_material(i)
             found[coat.resource_name] = {"corners":corners,"normals":normals,"rays":rays,"one_sided":coat.cull_mode == BaseMaterial3D.CULL_BACK}
+            if found[coat.resource_name].one_sided:
+                found[coat.resource_name].twins = twins(corners)
     scene.free()
+    return found
+
+## The faces that lie back to back with another one at the same place, as round the windscreen: a ray meets either
+## of the two, and one of them looks at it.
+func twins(corners: PackedVector3Array) -> Dictionary:
+    var at := {}
+    var found := {}
+    for i in range(0,corners.size(),3):
+        var middle := (corners[i]+corners[i+1]+corners[i+2]).snapped(Vector3.ONE*0.0001)
+        if at.has(middle) and (corners[i+1]-corners[i]).cross(corners[i+2]-corners[i]).dot((corners[at[middle]+1]-corners[at[middle]]).cross(corners[at[middle]+2]-corners[at[middle]])) < 0.0:
+            found[i/3] = true
+            found[at[middle]/3] = true
+        at[middle] = i
     return found
 
 ## What one sees along a ray in some models: {"at","name","far"}, or nothing. `skip` holds names to look
@@ -204,7 +220,7 @@ func meets(models: Array, from: Vector3, way: Vector3, skip := []) -> Dictionary
             var hit: Dictionary = model[name].rays.intersect_ray(from,way.normalized())
             while model[name].get("one_sided",false) and not hit.is_empty():
                 var corner: int = hit.face_index*3
-                if Plane(model[name].corners[corner],model[name].corners[corner+1],model[name].corners[corner+2]).normal.dot(way) < 0.0:
+                if Plane(model[name].corners[corner],model[name].corners[corner+1],model[name].corners[corner+2]).normal.dot(way) < 0.0 or model[name].get("twins",{}).has(hit.face_index):
                     break
                 hit = model[name].rays.intersect_ray(hit.position+way.normalized()*0.0002,way.normalized())
             if not hit.is_empty() and (best.is_empty() or from.distance_to(hit.position) < best.far):
@@ -458,6 +474,8 @@ func seams_closed(body: Dictionary, door: Dictionary) -> void:
     for wall: Array in [
         ["left",Vector3(-1.5,0.36,-1.80),Vector3(0,0,0.005),740,Vector3(0,0.04,0),29,Vector3(1,0,0)],
         ["right",Vector3(1.5,0.36,-1.80),Vector3(0,0,0.005),740,Vector3(0,0.04,0),29,Vector3(-1,0,0)],
+        ["left, upright",Vector3(-1.5,0.40,-1.58),Vector3(0,0.005,0),221,Vector3(0,0,0.06),54,Vector3(1,0,0)],
+        ["right, upright",Vector3(1.5,0.40,-1.58),Vector3(0,0.005,0),221,Vector3(0,0,0.06),54,Vector3(-1,0,0)],
         ["front",Vector3(-0.85,0.26,-2.7),Vector3(0.005,0,0),341,Vector3(0,0.04,0),33,Vector3(0,0,1)],
         ["front, upright",Vector3(-0.80,0.22,-2.7),Vector3(0,0.005,0),262,Vector3(0.04,0,0),41,Vector3(0,0,1)],
         ["rear",Vector3(-0.85,0.34,2.7),Vector3(0.005,0,0),341,Vector3(0,0.04,0),30,Vector3(0,0,-1)],
@@ -478,6 +496,25 @@ func seams_closed(body: Dictionary, door: Dictionary) -> void:
                         open += 1
                         last = wall[1]+wall[4]*j+wall[2]*i
         check(open == 0,"seams_closed: %s: %d of %d looks go through a seam, the last from %.3v" % [wall[0],open,wall[3]*wall[5]*3,last])
+
+## On the screen of a phone a pixel is 11 mm wide 7 m away, and a finer line falls apart into dashes. Aslant a seam
+## looks a third narrower. The seams round the doors are dark and wide enough to hold as lines.
+func seams_hold(body: Dictionary, door: Dictionary) -> void:
+    var thin := {}
+    var widths := []
+    for seam: Array in [
+        ["before the left front door",Vector3(-1.5,0.6,-1.798),Vector3.RIGHT],["before the right front door",Vector3(1.5,0.6,-1.798),Vector3.LEFT],
+        ["behind the left front door",Vector3(-1.5,0.7,-0.823),Vector3.RIGHT],["behind the right front door",Vector3(1.5,0.7,-0.823),Vector3.LEFT],
+        ["before the side door",Vector3(1.5,0.7,-0.265),Vector3.LEFT],["behind the side door",Vector3(1.5,0.7,0.661),Vector3.LEFT],
+        ["left of the rear doors",Vector3(-0.712,0.8,2.7),Vector3.FORWARD],["between the rear doors",Vector3(0.0,0.8,2.7),Vector3.FORWARD],["right of the rear doors",Vector3(0.712,0.8,2.7),Vector3.FORWARD]]:
+        var along: Vector3 = Vector3.BACK if seam[2].z == 0.0 else Vector3.RIGHT
+        var dark := 0
+        for i in range(-50,51):
+            dark += int(meets([body,door],seam[1]+along*i*0.0005,seam[2]).get("name","") == "cabin")
+        widths.append(dark*0.5)
+        if dark < 26:
+            thin[seam[0]] = dark*0.5
+    check(thin.is_empty(),"seams_hold: %s mm of dark in the seams round the doors, too fine: %s" % [widths,thin])
 
 ## The shading normal of the paint that one meets on the first metre of a ray, or nothing.
 func shading(paint: Dictionary, from: Vector3, way: Vector3) -> Vector3:

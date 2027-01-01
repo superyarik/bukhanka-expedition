@@ -33,7 +33,7 @@ Points for the game code, in metres (every run of `body` prints those with a ran
     rear lamps               +-0.787..0.891, blinker 0.653..0.722, tail 0.581..0.649, brake 0.508..0.577, z 2.123..2.144
     third brake lamp         -0.116..0.116, 1.514..1.543, z 1.982..1.997
     reversing lamp           -0.486..-0.374, 0.654..0.740, z 2.164..2.188
-    side door                0.789..0.939, 0.169..1.539, z -0.263..0.659; its glass 1.088..1.474, z -0.217..0.613
+    side door                0.789..0.939, 0.176..1.534, z -0.257..0.653; its glass 1.088..1.474, z -0.217..0.613
     its opening              y 0.163..1.545, z -0.273..0.669, the floor of the step well at 0.150
     its hinge line           upright at x 0.950, z -0.268; open at +1.24 rad about +Y
     glass of the windscreen  z = 0.1189 x2 + 0.4920 y - 2.3703
@@ -136,9 +136,13 @@ TINTS = {
 # Coachwork of the finer source that is not taken: the bulkhead and the inside of the front.
 REPLACED = [([-0.846, 0.238, -0.643], [0.846, 0.754, -0.637]), ([-0.772, 0.696, -1.943], [0.772, 0.950, -1.703]),
             ([-0.741, 0.913, -1.872], [0.741, 0.973, -1.761])]
-HATCH = ([-0.223, 0.652, -2.067], [0.223, 0.770, -2.021])  # the flap in the front
-# How much wider the seams of the doors get: a finer line falls apart into dots on a small screen.
-GAPS = {"Door_FL": 0.007, "Door_FR": 0.007, "Door_RL": 0.005, "Door_RR": 0.005}
+HATCH = ((-0.223, 0.652, -2.067), (0.223, 0.770, -2.021))  # the flap in the front
+# The upright seams of the doors are about this wide: a finer line falls apart into dashes on a small screen, seen aslant from 7 m.
+SEAM = 0.016
+# By how much the doors and the flap end earlier for that: at their low and at their high end along the wall, below, above.
+GAPS = {"Door_FL": (SEAM - 0.0025, SEAM - 0.007, 0.011, 0.007), "Door_FR": (SEAM - 0.0025, SEAM - 0.007, 0.011, 0.007),
+        "Door_RL": (SEAM - 0.005, SEAM / 2.0 - 0.002, 0.008, 0.008), "Door_RR": (SEAM / 2.0 - 0.002, SEAM - 0.005, 0.008, 0.008),
+        SIDE_DOOR: (SEAM - 0.010, SEAM - 0.010, 0.007, 0.005), HATCH: (0.008, 0.008, 0.006, 0.006)}
 # What comes from the coarser source: a box, how many parts it holds, the surface (none: laid anew or not taken), the
 # colour, and how many parts the box holds that is its mirror image. What a row has found is gone for the next ones.
 SMALL = [
@@ -604,12 +608,14 @@ def put(mesh, part, tint=None, shift=(0.0, 0.0, 0.0)):
     mesh.index += list(range(first, first + count))
 
 
-def shrunk(part, gap):
-    """A panel that ends `gap` earlier at its edges, so that the seam round it shows."""
-    half = (part.high - part.low) / 2.0
-    flat = half > 0.1  # not across the panel
-    share = np.where(flat, 1.0 - gap / np.where(flat, half, 1.0), 1.0)
-    return Part(part.node, part.low + half + (part.points - part.low - half) * share, part.normals)
+def shrunk(part, gaps):
+    """A panel that ends earlier at its edges, so that the seam round it shows; `gaps` as in GAPS."""
+    along = 0 if part.high[0] - part.low[0] > part.high[2] - part.low[2] else 2
+    low, high = np.zeros(3), np.zeros(3)
+    low[along], high[along], low[1], high[1] = gaps
+    size = part.high - part.low
+    low, high = (np.where(size > 0.1, gap, 0.0) for gap in (low, high))
+    return Part(part.node, part.low + low + (part.points - part.low) * (1.0 - (low + high) / size), part.normals)
 
 
 def hollows(part):
@@ -914,11 +920,12 @@ def seams(paint, dull, walls):
         strip(dull, spots, np.array(half), [0.0, 0.0, 1.0])
 
     dull.tint = TINTS["seam"]
+    half = SEAM / 2.0 + 0.004  # of a strip: it reaches under both edges
     for side in (-1.0, 1.0):
-        upright(dull, side, -0.8240, 0.431, 0.009, 0.0015, 0.02)
-        along(dull, side, [(y, z + 0.003) for y, z in PILLAR_SEAM], 0.010, 0.0015, [0.014, -0.014])
+        upright(dull, side, -0.8155 - SEAM / 2.0, 0.431, half, 0.0015, 0.02)
+        along(dull, side, [(y, z - 0.0015 + SEAM / 2.0) for y, z in PILLAR_SEAM], half, 0.0015, [0.014, -0.014])
         upright(paint, side, 1.621, 0.147, 0.006, -0.0006, -0.02)
-        rear([(side * x, y, (side * (x + 0.023), max(y, 0.35))) for y, x in REAR_SEAM], [0.016, 0.0, 0.0])
+        rear([(side * (x + 0.007 - SEAM / 2.0), y, (side * (x + 0.023), max(y, 0.35))) for y, x in REAR_SEAM], [half + 0.003, 0.0, 0.0])
         # Over the seam of side and rear: the rear edge of the last panel of the side, with its normals.
         panel, = (part for part in walls if part.within([min(side * 0.78, side * 0.94), 0.13, 1.62], [max(side * 0.78, side * 0.94), 1.55, 1.96])
                   and part.high[2] > 1.9)
@@ -930,18 +937,23 @@ def seams(paint, dull, walls):
         rows = [rows[i] for i in thinned(np.array([[*p, *n * 0.02] for p, n in rows]), 0.001, False)]
         out, aside = np.array([side * 0.93, 0.0, 0.37]), np.array([-side * 0.37, 0.0, 0.93]) * 0.009
         sheet(paint, [[p + out * 0.0012 - aside, p + out * 0.0012 + aside] for p, _ in rows], out, [[n, n] for _, n in rows])
-    upright(dull, 1.0, -0.268, 0.102, 0.010, 0.0015, -0.02)
-    upright(dull, 1.0, 0.664, 0.102, 0.010, 0.0015, 0.02)
+    upright(dull, 1.0, -0.273 + SEAM / 2.0, 0.102, half, 0.0015, -0.02)
+    upright(dull, 1.0, 0.6695 - SEAM / 2.0, 0.102, half, 0.0015, 0.02)
     upright(paint, -1.0, -0.272, 0.102, 0.006, -0.0006, -0.02)
     upright(paint, -1.0, 0.668, 0.102, 0.006, -0.0006, 0.02)
-    rear([(0.0, y, (0.03, y)) for y in [0.338] + [y for y, _ in REAR_SEAM[1:-1]] + [1.504]], [0.016, 0.0, 0.0])
-    for y, aside, end in ((0.334, 0.312, 0.72), (1.510, 1.530, 0.69)):
+    rear([(0.0, y, (0.03, y)) for y in [0.338] + [y for y, _ in REAR_SEAM[1:-1]] + [1.504]], [half + 0.006, 0.0, 0.0])
+    for y, aside, end in ((0.335, 0.312, 0.72), (1.509, 1.530, 0.69)):
         rear([(x, y, (x, aside)) for x in (-end, -0.36, 0.0, 0.36, end)], [0.0, 0.014, 0.0])
-    line = [skin.reach([x, 0.711, -3.0], [0.0, 0.0, 1.0]) + [0.0, 0.0, 0.005] for x in (-0.236, -0.12, 0.0, 0.12, 0.236)]
-    sheet(dull, [[p + [0.0, up, 0.16 * up] for p in line] for up in (-0.069, 0.069)], [0.0, 0.0, -1.0])  # the flap
+    # Under the front doors, over the arch: there one could look through the van.
+    for side in (-1.0, 1.0):
+        x = side * (min(abs(skin.reach([side * 1.5, 0.47, z], [-side, 0.0, 0.0])[0]) for z in (-1.45, -1.15, -0.84)) - 0.002)
+        dull.flat([[x, 0.422, -1.47], [x, 0.422, -0.82], [x, 0.455, -0.82], [x, 0.455, -1.47]], [side, 0.0, 0.0])
     # Over the side door and under it.
     for low, high in (((0.806, 1.530), (0.786, 1.556)), ((0.900, 0.150), (0.900, 0.185))):
         dull.flat([low + (-0.275,), low + (0.671,), high + (0.671,), high + (-0.275,)], [1.0, 0.0, 0.0])
+    dull.tint = TINTS["steel"]  # one tone lighter: the finest frame of all
+    line = [skin.reach([x, 0.711, -3.0], [0.0, 0.0, 1.0]) + [0.0, 0.0, 0.005] for x in (-0.236, -0.12, 0.0, 0.12, 0.236)]
+    sheet(dull, [[p + [0.0, up, 0.16 * up] for p in line] for up in (-0.069, 0.069)], [0.0, 0.0, -1.0])  # the flap
 
 
 def frames(body, door, walls):
@@ -1080,8 +1092,8 @@ def louvres(dull, walls):
     """The slits in the right wall behind the front door."""
     skin = Skin(walls)
     dull.tint = TINTS["black"]
-    for y in 0.745 + 0.0215 * np.arange(7):
-        rows = [[skin.reach([1.5, h, z], [-1.0, 0.0, 0.0]) + [0.0012, 0.0, 0.0] for z in (-0.566, -0.474)] for h in (y - 0.0055, y + 0.0055)]
+    for y in 0.7354 + 0.0432 * np.arange(4):  # every second valley between the pressed lips: all seven are a blur from some metres
+        rows = [[skin.reach([1.5, h, z], [-1.0, 0.0, 0.0]) + [0.0012, 0.0, 0.0] for z in (-0.566, -0.474)] for h in (y - 0.0075, y + 0.0075)]
         sheet(dull, rows, [1.0, 0.0, 0.0])
 
 
@@ -1099,7 +1111,8 @@ def outside(body, door, fine, coarse):
         return door if part.node == SIDE_DOOR else body
 
     for part in walls:
-        put(home(part)["olive"], shrunk(hollows(part), GAPS.get(part.node, 0.008 if part.within(*HATCH) else 0.0)))
+        gaps = GAPS.get(HATCH if part.within(*HATCH) else part.node)
+        put(home(part)["olive"], shrunk(hollows(part), gaps) if gaps else hollows(part))
     for part in coarse:
         if part.glass:
             put(home(part)["Clear glazing"], part)
@@ -1201,7 +1214,9 @@ def panel(dull, side, near, far):
     face, top = side * PANEL, PANEL_TOP
     dull.tint = TINTS["panel"]
     dull.flat([[face, FLOOR, near], [face, FLOOR, far], [face, top, far], [face, top, near]], [-side, 0.0, 0.0])
+    dull.tint = TINTS["seal"]  # a dark edge: on a light one the sun through the window draws a bright jagged line
     dull.flat([[face, top, near], [face, top, far], [side * 0.916, top + 0.006, far], [side * 0.916, top + 0.006, near]], [0.0, 1.0, 0.0])
+    dull.tint = TINTS["panel"]
     for z, way in ((near, -1.0), (far, 1.0)):
         dull.flat([[face, FLOOR, z], [side * 0.926, FLOOR, z], [side * 0.916, top + 0.006, z], [face, top, z]], [0.0, 0.0, way])
 

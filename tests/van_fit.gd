@@ -58,6 +58,8 @@ func drawn(top: Node3D) -> Dictionary:
     for label: String in found:
         found[label]["rays"] = TriangleMesh.new()
         found[label].rays.create_from_faces(found[label].corners)
+        if found[label].one_sided:
+            found[label].twins = twins(found[label].corners)
     return found
 
 func corners_of(mesh: Mesh, surface: int) -> PackedVector3Array:
