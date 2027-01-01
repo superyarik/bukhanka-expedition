@@ -270,7 +270,7 @@ func _ford() -> void:
         var width := Layout.flood_width(x)
         verts.append(Vector3(x,Layout.WATER-.006,mid-width))
         verts.append(Vector3(x,Layout.WATER-.006,mid+width))
-        var share := along[i]/along[-1]
+        var share := along[i]/along[-1] if terrain.fords != null else float(i)/36.0 # the old shader counts in sections
         uv.append(Vector2(share,0))
         uv.append(Vector2(share,1))
         if i>0:
