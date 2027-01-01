@@ -412,13 +412,13 @@ func _ride() -> void:
     _weather(false,false)
     lab.camera_mode = CAMERAS.chase
     lab.set_mode(2,false)
-    var cap := int(str(options.get("cap","0"))) # a frame limit for a probe
-    if cap>0:
-        Engine.max_fps = cap
+    var cap := str(options.get("cap","0")).split("@") # a frame limit for a probe, "30@3" from the third minute on
     ride = {"road":road,"at":0.0,"slow":0.0,"back":0}
     _back_on_road()
     for number in ceili((minutes if minutes>0.0 else 15.0)*60.0/span):
         var from := [ride.at,ride.back]
+        if int(cap[0])>0 and number*span>=(cap[1].to_float()*60.0 if cap.size()>1 else 0.0):
+            Engine.max_fps = int(cap[0])
         var sample := await _window("ride",number+1,span)
         _row("ride",number+1,sample,"metres=%.0f;put_back=%d;ram_mb=%.0f" % [fposmod(ride.at-from[0],road.get_baked_length()),ride.back-from[1],OS.get_static_memory_usage()/1048576.0])
         _print_gaps("ride",number+1,sample.gaps)
