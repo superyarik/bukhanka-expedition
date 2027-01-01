@@ -70,6 +70,15 @@ func finger(i: int, at: Vector2, down: bool) -> void:
     Input.parse_input_event(e)
     await ticks(3)
 
+## The system takes the finger away: «back» from the edge, a notice from above.
+func lost(i: int, at: Vector2) -> void:
+    var e := InputEventScreenTouch.new()
+    e.index = i
+    e.position = root.get_final_transform()*at
+    e.canceled = true
+    Input.parse_input_event(e)
+    await ticks(3)
+
 func tap(at: Vector2) -> void:
     await finger(3,at,true)
     await finger(3,at,false)
@@ -94,7 +103,9 @@ func graphics_menu() -> void:
     check(game.graphics_menu==null,"graphics: nothing of the menu exists before its first opening")
     await finger(0,middle("touch_throttle"),true)
     await finger(1,middle("Steer Left"),true)
-    await ticks(20)
+    for i in 600: # until it rolls: a standing van is braked by the menu
+        await physics_frame
+        if i>20 and car.linear_velocity.length()>2.0: break
     check(car.throttle_input>0.5 and car.steering_input>0.1,"graphics: one finger on the gas, one on the wheel (%.2f, %.2f)" % [car.throttle_input,car.steering_input])
     await finger(2,middle("graphics_menu"),true)
     await finger(2,middle("graphics_menu"),false)
@@ -103,7 +114,7 @@ func graphics_menu() -> void:
         return
     var menu: Control = game.graphics_menu
     await ticks(40)
-    check(car.throttle_input==0.0 and absf(car.steering_input)<0.01,"graphics: the pedals and the wheel are let go under the fingers (%.2f, %.2f)" % [car.throttle_input,car.steering_input])
+    check(car.throttle_input==0.0 and absf(car.steering_input)<0.01 and car.brake_input==0.0 and car.linear_velocity.length()>1.0,"graphics: the pedals and the wheel are let go under the fingers, the van rolls on (%.2f, %.2f, %.1f m/s)" % [car.throttle_input,car.steering_input,car.linear_velocity.length()])
     check(not shown("toggle_lights") and not shown("toggle_tilt") and not shown("cycle_assist") and not shown("graphics_menu"),"graphics: the side buttons make room, as for the map")
     await finger(0,middle("touch_throttle"),false)
     await finger(1,middle("Steer Left"),false)
@@ -142,6 +153,24 @@ func graphics_menu() -> void:
     await finger(0,middle("touch_throttle"),false)
     check(menu.picked==&"ultra" and in_menu(),"graphics: a second finger picks while the first rests on the gas")
     var choice: StringName = game.graphics.choice
+    # A finger that the system takes away has chosen nothing.
+    for at: Vector2 in [menu.APPLY.get_center(),menu.row(0).get_center(),menu.CANCEL.get_center(),Vector2(5,300)]:
+        await finger(0,at,true)
+        await lost(0,at)
+        check(in_menu() and not game.graphics.busy and game.graphics.choice==choice and menu.picked==&"ultra" and menu._under==&"","graphics: a finger at %s that the system takes away does nothing" % at)
+    for at: Vector2 in [menu.APPLY.get_center(),Vector2(5,300)]:
+        for down: bool in [true,false]:
+            var e := InputEventMouseButton.new()
+            e.button_index = MOUSE_BUTTON_LEFT
+            e.position = root.get_final_transform()*at
+            e.pressed = down
+            e.canceled = not down
+            Input.parse_input_event(e)
+            await ticks(3)
+        check(in_menu() and not game.graphics.busy and game.graphics.choice==choice and menu._under==&"","graphics: nor does a mouse button at %s" % at)
+    if not in_menu(): # so that the rest can be checked
+        await tap(middle("graphics_menu"))
+        menu._pick(&"ultra")
     await tap(menu.CANCEL.get_center())
     check(not in_menu() and game.graphics.choice==choice and not game.graphics.busy,"graphics: «Отмена» changes nothing")
     check(game.touch_menu_open and shown("graphics_menu"),"graphics: ☰ is as it was")

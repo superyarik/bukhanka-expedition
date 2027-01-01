@@ -137,12 +137,12 @@ func _input(event: InputEvent) -> void:
         if not _key(event):
             return
     elif event is InputEventScreenTouch:
-        if not _pointer(event.index,event.position,event.pressed):
+        if not _pointer(event.index,event.position,event.pressed,event.canceled):
             return
     elif event is InputEventMouseButton:
         # The mouse that the system makes of a finger is taken away too, but the finger has done its work.
         if event.device != InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:
-            _pointer(MOUSE,event.position,event.pressed)
+            _pointer(MOUSE,event.position,event.pressed,event.canceled)
         if not event.pressed:
             return
     else:
@@ -166,8 +166,9 @@ func _key(event: InputEventKey) -> bool:
         return false
     return true
 
-## Something happens when the finger is lifted where it went down.
-func _pointer(finger: int, at: Vector2, down: bool) -> bool:
+## Something happens when the finger is lifted where it went down, but not when the system takes it away, as Android
+## does for its own gestures.
+func _pointer(finger: int, at: Vector2, down: bool, canceled: bool) -> bool:
     if down:
         _finger = finger
         _under = _what(at)
@@ -175,7 +176,7 @@ func _pointer(finger: int, at: Vector2, down: bool) -> bool:
         return true
     if finger != _finger:
         return false
-    var what := _under if _what(at) == _under else &""
+    var what := _under if not canceled and _what(at) == _under else &""
     _finger = NOBODY
     _under = &""
     queue_redraw()
