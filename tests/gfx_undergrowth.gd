@@ -7,6 +7,7 @@ const Terrain = preload("res://expedition_terrain.gd")
 const Summary = preload("res://tests/gfx_forest_summary.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
+const ShaderWarmup = preload("res://shader_warmup.gd")
 const Layout = preload("res://exploration_layout.gd")
 const TempleLayout = preload("res://lost_temple_layout.gd")
 const StartRampLayout = preload("res://start_ramp_layout.gd")
@@ -397,7 +398,12 @@ func in_the_game() -> void:
     MobileQuality.apply(game)
     check(before == ranges.call(),"phone limits: the ranges of the batches are left alone")
     var batch: MultiMeshInstance3D = batches(undergrowth)[0]
-    check(game.warmup._keys.has([batch.material_override.shader.get_instance_id(),(batch.multimesh.mesh as ArrayMesh).surface_get_format(0),true,true,false]),"the warm-up of the trees compiles all that it needs")
+    var warmed := ShaderWarmup.new() # the one of the game has let go of its keys
+    var samples: Node3D = game.course.get_node("Forest").warm_up_samples()
+    warmed.add_tree(samples)
+    check(game.warmup.has(batch.material_override,true) and warmed._keys.has([batch.material_override.shader.get_instance_id(),warmed._format(batch.multimesh.mesh),true,true,false]),"the warm-up of the trees compiles all that it needs")
+    samples.free()
+    warmed.free()
     batch = null
     grass_keeps_out(game)
     wheels_press_it(game)

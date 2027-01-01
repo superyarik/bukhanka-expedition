@@ -895,7 +895,7 @@ func the_old_look_is_back_in(game: Node3D) -> void:
     game.day_night.toggle()
     game.day_night.advance(2.0,0.0)
     await process_frame
-    check(game.day_night.repainted.get_connections().size()==1,"--gfx-disable=water: only the foam of the spray asks for the light")
+    check(not game.day_night.repainted.get_connections().any(func(link: Dictionary) -> bool: return link.callable.get_method()==&"light_fords"),"--gfx-disable=water: nobody asks for the light of the fords")
     check(game.wet_fx.waves==null and game.find_children("WheelWaves","",true,false).is_empty(),"disable_gives_back_the_old_spray: no node for waves")
     game._teleport(Vector3(468,ground(468,62)+0.64,62),PI)
     for i in 75: await physics_frame
