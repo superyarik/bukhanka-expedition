@@ -1,0 +1,202 @@
+extends SceneTree
+## The big rock over the mountain hangar and its road: heights, faces, colliders and budget. The drives are in
+## tests/summit_drive.gd. tests/fixtures/summit_land.json holds the land before there was a rock: sums of the
+## heights of every 4 m in blocks of 40 m, and the state of the random numbers after the trees were planted.
+const Terrain = preload("res://expedition_terrain.gd")
+const L = preload("res://summit_layout.gd")
+const Hangar = preload("res://mountain_hangar_layout.gd")
+const MOST_FACES := 12000
+const MOST_DRAWS := 10
+
+var course: Terrain
+var space: PhysicsDirectSpaceState3D
+var errors := 0
+var rng := RandomNumberGenerator.new()
+
+func _initialize() -> void:
+    _run.call_deferred()
+
+func check(yes: bool,label: String) -> void:
+    print("PASS " if yes else "FAIL ",label)
+    errors += int(not yes)
+
+func _run() -> void:
+    rng.seed = 48
+    probe_land()
+    course = Terrain.new()
+    root.add_child(course)
+    await physics_frame
+    await physics_frame
+    space = root.world_3d.direct_space_state
+    var fixture: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/summit_land.json"))
+    check(str(course._rng.state)==fixture.rng,"the trees are drawn in the old random order: %s" % course._rng.state)
+    var inside := Array(course.scatter_spots).filter(func(p: Vector2) -> bool: return L.footprint(p) and p.x>462.0 or L.road_gap(p).x<2.5)
+    check(inside.is_empty(),"no tree and no stone of the open land stands on the rock or beside its road: %s" % [inside])
+    probe_road()
+    probe_surface()
+    probe_faces()
+    print("SUMMIT failures=",errors)
+    quit(int(errors>0))
+
+## The rock changes the height of the world on its own site only.
+func probe_land() -> void:
+    var fixture: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/summit_land.json"))
+    var columns := int(fixture.columns)
+    var moved := 0
+    var spread := 0
+    var low := 0.0
+    var high := 0.0
+    for block in fixture.sums.size():
+        var corner: Vector2 = Vector2(fixture.from[0],fixture.from[1])+Vector2(block%columns,block/columns)*fixture.block
+        var sum := 0.0
+        for j in 10:
+            for i in 10:
+                var p := corner+Vector2(i,j)*float(fixture.step)
+                var land := Terrain.land(p.x,p.y)
+                sum += land
+                var now := land
+                if L.BOUNDS.grow(8).has_point(p):
+                    now = Terrain.sample(p.x,p.y)
+                    if not L.footprint(p) and absf(now-land)>0.0001: spread += 1
+                    low = minf(low,now-land)
+                    high = maxf(high,now-land)
+                elif block%7==0: spread += int(Terrain.sample(p.x,p.y)!=land)
+        if absf(sum-fixture.sums[block])>0.01: moved += 1
+    check(moved==0,"the land under and round the rock is the old one: %d of %d blocks moved" % [moved,fixture.sums.size()])
+    check(spread==0,"outside of its foot the rock changes no height: %d places" % spread)
+    check(low>=0.0 and high>60.0,"the rock stands on the land, up to %.1f m high, nowhere under it (%.2f)" % [high,low])
+    var bad := 0
+    for i in 400: # the hall, the apron and the lane to it
+        var p := Vector2(rng.randf_range(424,504.5),Hangar.MOUTH.y+rng.randf_range(-8.5,8.5))
+        if L.road_gap(p).x<1.0: continue
+        bad += int(absf(Terrain.sample(p.x,p.y)-Terrain.land(p.x,p.y))>0.0001)
+    check(bad==0,"the hall and the way in keep their heights: %d moved" % bad)
+
+func hit(p: Vector2,from := 200.0) -> Dictionary:
+    return space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(p.x,from,p.y),Vector3(p.x,-50,p.y),1))
+
+func beside(i: int,off: float) -> Vector2:
+    var road := L.ROCK.road
+    var way := Vector2(road[mini(i+1,road.size()-1)].x-road[maxi(i-1,0)].x,road[mini(i+1,road.size()-1)].z-road[maxi(i-1,0)].z).normalized()
+    return Vector2(road[i].x,road[i].z)+Vector2(-way.y,way.x)*off
+
+func probe_road() -> void:
+    var road := L.ROCK.road
+    var half := L.ROCK.half
+    var last := road.size()-1
+    var steepest := 0.0
+    var turn_width := 99.0
+    var leg_width := 99.0
+    var turns := 0
+    var turning := false
+    var tightest := 99.0
+    for i in range(1,road.size()):
+        var flat := Vector2(road[i].x-road[i-1].x,road[i].z-road[i-1].z).length()
+        steepest = maxf(steepest,absf(road[i].y-road[i-1].y)/flat)
+        if i<8 or i>last-8: continue
+        var a := Vector2(road[i].x-road[i-6].x,road[i].z-road[i-6].z)
+        var b := Vector2(road[i+6].x-road[i].x,road[i+6].z-road[i].z)
+        var radius := 6.0/maxf(absf(a.angle_to(b)),0.0001)
+        if i>60 and i<last-60: tightest = minf(tightest,radius)
+        # Free width between the stones of the edge, or between the edge of the gravel and the rock.
+        var free := 2.0*half[i]-1.4
+        if radius<14.0 and i>60 and i<last-60:
+            turn_width = minf(turn_width,free)
+            turns += int(not turning)
+            turning = true
+        else:
+            leg_width = minf(leg_width,free)
+            if radius>40.0: turning = false
+    check(turns==4,"four hairpins: %d" % turns)
+    check(tightest>11.0,"the middle of a hairpin has a radius of %.1f m" % tightest)
+    check(leg_width>=8.0 and turn_width>=10.0,"free width between the edge stones: %.1f m, in the hairpins %.1f m" % [leg_width,turn_width])
+    check(steepest<=0.125,"grade at most %.1f %%" % (steepest*100.0))
+    check(absf(road[0].y-Terrain.land(road[0].x,road[0].z))<0.1 and absf(road[-1].y-L.TOP_Y)<0.02 and Vector2(road[-1].x,road[-1].z).distance_to(L.TOP)<10.0,"from the land to the top: %.2f to %.2f m, %d m long" % [road[0].y,road[-1].y,last])
+    # What the wheels feel: the collider under five lines along the road, a point every metre.
+    var step := 0.0
+    var bend := 0.0
+    var tilt := 0.0
+    var wrong := 0.0
+    var missed: Array[String] = []
+    for part: float in [-0.8,-0.4,0.0,0.4,0.8]:
+        var before := NAN
+        var rise := NAN
+        for i in range(-3,road.size()):
+            var p := beside(maxi(i,0),half[maxi(i,0)]*part)
+            if i<0: p += Vector2(road[0].x-road[1].x,road[0].z-road[1].z).normalized()*-i
+            var found := hit(p,160.0)
+            if found.is_empty() or (i>=0 and found.collider.is_in_group("SceneryCollision")):
+                missed.append("%d/%.1f" % [i,part])
+                continue
+            var y: float = found.position.y
+            if i>=14: wrong = maxf(wrong,absf(y-Terrain.sample(p.x,p.y)))
+            if is_finite(before):
+                step = maxf(step,absf(y-before))
+                if is_finite(rise): bend = maxf(bend,absf(y-before-rise))
+                rise = y-before
+            before = y
+            if i>=14: tilt = maxf(tilt,absf(y-road[i].y)/maxf(absf(part)*half[i],1.0))
+    check(missed.is_empty(),"nothing of the rock lies on the road: %s" % [missed.slice(0,8)])
+    check(step<0.24 and bend<0.16,"no step in the road: at most %.3f m in a metre, %.3f m between two metres" % [step,bend])
+    check(tilt<0.03,"level across: at most %.1f %%" % (tilt*100.0))
+    check(wrong<0.02,"the height of the world is the road that is there: %.3f m off" % wrong)
+
+func probe_surface() -> void:
+    var worst := 0.0
+    var at := Vector2.ZERO
+    var low := 0
+    var seen := 0
+    for i in 6000:
+        var p := L.BOUNDS.position+Vector2(rng.randf(),rng.randf())*L.BOUNDS.size
+        if not Geometry2D.is_point_in_polygon(p,L.ROCK.outline) or L.HALL.grow(1.5).has_point(p): continue
+        var height := Terrain.sample(p.x,p.y)
+        if height-Terrain.land(p.x,p.y)<1.0: continue
+        seen += 1
+        var found := hit(p)
+        if found.is_empty() or found.position.y<height-0.05: low += 1
+        # Blocks and edge stones lie on it; a wall moves much in height over a centimetre.
+        elif found.position.y-height>4.2 or L.road_gap(p).x<-1.5 and found.position.y-height>0.05:
+            if found.position.y-height>worst:
+                worst = found.position.y-height
+                at = p
+    check(seen>2500 and low==0 and worst==0.0,"the collider is the height of the world: %d places, %d fall through, off by %.2f m at %s" % [seen,low,worst,at])
+    var top := INF
+    for i in 120:
+        var p := L.TOP+Vector2.from_angle(rng.randf()*TAU)*sqrt(rng.randf())*(L.TOP_RADIUS-5.0)
+        top = minf(top,hit(p).position.y)
+    check(absf(top-L.TOP_Y)<0.25,"the top is level: lowest %.2f" % (top-L.TOP_Y))
+
+func probe_faces() -> void:
+    var faces := L.ROCK.faces
+    check(L.ROCK.road_corners%3==0 and course.get_node("SummitRoad").is_in_group("Dirt") and course.get_node("SummitRock").is_in_group("SceneryCollision"),"road and rock are bodies of their own")
+    var hidden := 0
+    var thin := 0
+    var edges := {}
+    for t in range(0,faces.size(),3):
+        var a := faces[t]
+        var b := faces[t+1]
+        var c := faces[t+2]
+        var n := (c-a).cross(b-a).normalized()
+        hidden += int(n.y<-0.45 or n.y<0.0 and n.x>0.0) # the wall over the gate hangs over a little here and there
+        if t>=L.ROCK.road_corners: thin += int(minf((b-a).angle_to(c-a),minf((a-b).angle_to(c-b),(a-c).angle_to(b-c)))<deg_to_rad(9.0))
+        for k in 3:
+            var u := Vector3i((faces[t+k]*200.0).round())
+            var v := Vector3i((faces[t+(k+1)%3]*200.0).round())
+            if u==v: continue
+            var key := [u,v] if u<v else [v,u]
+            edges[key] = edges.get(key,0)+1
+    check(hidden==0,"every face looks up or out of the rock: %d do not" % hidden)
+    check(thin<40,"no slivers: %d faces with a corner under 9 degrees" % thin)
+    # An edge that belongs to one face only is the rim of a hole, or it is out of sight: in the ground or behind the concrete.
+    var open: Array[String] = []
+    for key: Array in edges:
+        if edges[key]!=1: continue
+        var mid := (Vector3(key[0])+Vector3(key[1]))*0.0025
+        if mid.y<Terrain.land(mid.x,mid.z)+0.06: continue
+        if absf(mid.x-478.24)<0.1 and Vector2((mid.z-341.0)/8.4,maxf(mid.y-Hangar.FLOOR_TOP-1.54,0.0)/6.8).length()<1.0: continue
+        open.append("(%.1f, %.1f, %.1f) %.1f m over the land" % [mid.x,mid.y,mid.z,mid.y-Terrain.land(mid.x,mid.z)])
+    check(open.is_empty(),"no open seam in the rock: %d %s" % [open.size(),open.slice(0,6)])
+    var drawn := 0
+    var parts := course.get_node("SummitRoad").find_children("*","MeshInstance3D",false,false)
+    for part: MeshInstance3D in parts: drawn += part.mesh.get_faces().size()/3
+    check(drawn<=MOST_FACES and parts.size()<=MOST_DRAWS,"%d triangles in %d parts, %d and %d are allowed" % [drawn,parts.size(),MOST_FACES,MOST_DRAWS])

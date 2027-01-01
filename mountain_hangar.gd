@@ -1,5 +1,5 @@
 extends Node3D
-## A concrete vault nested in a separate rocky ridge above the drivable grade.
+## A concrete vault in the foot of the big rock (summit.gd), above the drivable grade.
 const L = preload("res://mountain_hangar_layout.gd")
 const SEGMENTS := 24
 const START_Y := 1.54
@@ -14,7 +14,6 @@ func build(course: Node3D) -> void:
     transform=L.root_transform()
     _mat["concrete"]=_material(Color("#878477"),true)
     _mat["face"]=_material(Color("#a39b88"),true)
-    _mat["ridge"]=_material(Color.WHITE,true)
     _mat["slab"]=_material(Color("#77766d"),false)
     _mat["joint"]=_material(Color("#474941"),false)
     _mat["metal"]=_material(Color("#4b514c"),false)
@@ -28,7 +27,6 @@ func build(course: Node3D) -> void:
     _vault("Mouth",0.68,-0.36,-0.04,1.48,2)
     for z: float in [-3.15,-7.2,-11.3,-15.4,-19.5,-23.6]:
         _vault("Rib",z-0.21,z+0.21,-0.16,0.16,2)
-    _mountain(course)
     # Top is zero at the lot; parking and respawn transforms share this datum.
     _box_part("Slab",Vector3(0,-0.075,-11.8),Vector3(14.20,0.15,28.0),"slab",true,true)
     _floor_ramp()
@@ -186,70 +184,6 @@ func _floor_ramp() -> void:
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     _quad(st,Vector3(-7.12,-.056,4.0),Vector3(7.12,-.056,4.0),Vector3(7.10,0,2.19),Vector3(-7.10,0,2.19),Vector3.UP,Color.WHITE)
     _solid_mesh("SlabThreshold",st.commit(),"slab",true)
-
-func _mountain(course: Node3D) -> void:
-    # Uneven cross-sections over the OUTSIDE of the vault only. Ends follow the actual terrain.
-    # Sections begin behind the lintel; no faceted rock is drawn across the driving aperture.
-    var depths: Array[float]=[-0.36,-1.80,-3.9,-6.7,-9.5,-12.4,-15.2,-18.0,-20.4,-23.1,-25.6,-28.0,-31.0,-34.0,-38.5,-44.0,-48.0]
-    var heights: Array[float]=[8.0,8.75,10.7,12.5,13.7,14.3,15.2,15.7,15.0,14.4,13.8,12.2,10.2,7.4,4.55,1.3,-.25]
-    var wings: Array[float]=[9.63,11.1,13.0,15.1,17.1,19.1,20.1,19.9,19.3,18.1,17.0,16.3,16.1,15.7,14.7,11.7,8.8]
-    var g: Array[PackedVector3Array]=[]
-    const N:=26
-    for j: int in depths.size():
-        var ring:=PackedVector3Array()
-        for i: int in range(N+1):
-            var t := PI*float(N-i)/N
-            var hump:=sin(t)
-            var uneven := sin(float(i)*2.5+float(j)*.83)*.52+cos(float(i)*.67-float(j)*1.12)*.39
-            var x:=cos(t)*(wings[j]+(0.13 if j==0 else uneven*.91))
-            var p:=L.world_at(Vector3(x,0,depths[j]))
-            var base: float=course.sample(p.x,p.z)-L.FLOOR_TOP-0.14
-            var y:=base+hump*heights[j]+hump*uneven*(.18 if j==0 else .89)
-            if j>=depths.size()-2:
-                # The tail runs out into the ground: no noisy fringe poking up as loose slivers.
-                y=base+hump*heights[j]*.5-(.35 if j==depths.size()-1 else 0.0)
-            if i==0 or i==N:
-                y-=.3 # Bury the foot so a falling terrain never shows a gap under the shell.
-            if j<12 and absf(x)<8.7:
-                # The rock cannot poke through the outer concrete lining.
-                var arch_y:=START_Y+(RISE+1.08)*sqrt(maxf(0.0,1.0-pow(x/(WIDTH+1.08),2.0)))
-                y=maxf(arch_y+.115,y)
-            ring.append(Vector3(x,y,depths[j]))
-        g.append(ring)
-    var st:=SurfaceTool.new()
-    st.begin(Mesh.PRIMITIVE_TRIANGLES)
-    for j: int in range(g.size()-1):
-        for i: int in range(N):
-            var a: Vector3=g[j][i]
-            var b: Vector3=g[j][i+1]
-            var c: Vector3=g[j+1][i+1]
-            var d: Vector3=g[j+1][i]
-            var n: Vector3=(c-a).cross(b-a).normalized()
-            # Face outward from this section's axis. Flipping by "up" alone turns the steep
-            # flanks inside out, and the culled quads open holes through the whole shell.
-            var axis:=Vector3(0.0,(g[j][0].y+g[j][N].y)*.5,(a.z+c.z)*.5)
-            if n.dot((a+b+c+d)*.25-axis)<0.0: n=-n
-            var band:=.36+.14*sin(i*.75+j*.88)+.13*cos(i*2.13-j*1.37)
-            var color:=Color("#59574e").lerp(Color("#9f9982"),band)
-            var dirt:=clampf(n.y*.27+(0.2 if j>8 else -.08)+maxf(absf(a.x)-8.0,0.0)*.023,0.0,.62)
-            color=color.lerp(Color("#676b4b"),dirt)
-            _quad(st,a,b,c,d,n,color)
-    # Infill the cliff face between rock and concrete, strictly above the portal's outer outline.
-    for i: int in range(N):
-        var a: Vector3=g[0][i]
-        var b: Vector3=g[0][i+1]
-        var c:=_portal_edge(b)
-        var d:=_portal_edge(a)
-        _quad(st,a,b,c,d,Vector3.BACK,Color("#787361").darkened(.10+.11*sin(i*1.3)))
-    _solid_mesh("RockOverburden",st.commit(),"ridge")
-
-## Where the infill meets the portal: behind its outline. Beside the gate it goes down as far as the rock does.
-func _portal_edge(rock: Vector3) -> Vector3:
-    if absf(rock.x)<8.25: return Vector3(rock.x,_rim_y(rock.x,1.25),-.355)
-    return Vector3(signf(rock.x)*8.25,minf(rock.y,START_Y),-.355)
-
-func _rim_y(x: float, offset: float) -> float:
-    return START_Y+(RISE+offset)*sqrt(maxf(0.0,1.0-pow(x/(WIDTH+offset),2.0)))
 
 func _bollard(p: Vector3) -> void:
     _box_part("Bollard",p+Vector3.UP*.59,Vector3(.28,1.18,.28),"metal",true)

@@ -4,6 +4,7 @@ const Drift = preload("res://drift_layout.gd")
 const TowYard = preload("res://trailer_layout.gd")
 const Hangar = preload("res://mountain_hangar_layout.gd")
 const Temple = preload("res://lost_temple_layout.gd")
+const Summit = preload("res://summit_layout.gd")
 const TOWN := Vector2(-375,-91)
 const TRACK := Vector2(148,52)
 const FORD := Vector2(468,65)
@@ -56,6 +57,7 @@ static func paths() -> Array[PackedVector2Array]:
     out.append(PackedVector2Array(TowYard.BRANCH))
     out.append(PackedVector2Array(Temple.BRANCH))
     out.append(PackedVector2Array(Temple.LOOP))
+    out.append(Summit.path())
     return out
 
 static func route_distance(p: Vector2, include_tow_yard := true) -> float:

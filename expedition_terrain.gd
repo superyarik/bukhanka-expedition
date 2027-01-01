@@ -6,6 +6,8 @@ const HangarLayout = preload("res://mountain_hangar_layout.gd")
 const HangarSite = preload("res://mountain_hangar.gd")
 const TempleLayout = preload("res://lost_temple_layout.gd")
 const LostTemple = preload("res://lost_temple.gd")
+const SummitLayout = preload("res://summit_layout.gd")
+const Summit = preload("res://summit.gd")
 const DriftPad = preload("res://drift_pad.gd")
 const Layout = preload("res://exploration_layout.gd")
 const Destinations = preload("res://exploration_destinations.gd")
@@ -135,7 +137,12 @@ static func _road_distance(p: Vector2) -> float:
             best=minf(best,p.distance_to(a+v*t))
     return best
 
+## The one height of the world: the land, and on it the big rock over the mountain hangar.
 static func sample(x: float,z: float) -> float:
+    return SummitLayout.height(x,z,land(x,z))
+
+## The height without the rock: of the ground that is drawn under it too.
+static func land(x: float,z: float) -> float:
     var d: float = _outer_distance(x,z)
     var inner: float = _sample_inner(x,z)
     if d<=0.005:
@@ -174,7 +181,7 @@ static func _sample_inner(x: float,z: float) -> float:
 static func grass_coverage(x: float,z: float) -> float:
     # Same shoulder, water edge, road and seam blend as the rendered palette.
     var point := Vector2(x,z)
-    if DriftLayout.PAD.has_point(point) or HangarLayout.footprint(point) or TowYardLayout.on_apron(point) or StartRampLayout.footprint(point) or TempleLayout.footprint(point): return 0.0
+    if DriftLayout.PAD.has_point(point) or HangarLayout.footprint(point) or SummitLayout.footprint(point) or TowYardLayout.on_apron(point) or StartRampLayout.footprint(point) or TempleLayout.footprint(point): return 0.0
     if Layout.feature_mask(point)>0.0 and (point.distance_to(Layout.QUARRY)<95.0 or absf(z-Layout.FORD.y)<19.0 and absf(x-Layout.FORD.x)<80.0):
         return 0.0
     var path_mask := smoothstep(4.0,10.0,Layout.route_distance(point))
@@ -233,7 +240,7 @@ static func _ground_color(x: float,z: float) -> Color:
     var comp: Color = road.lerp(grass,edge)
     # Force seam color continuity at the original track limits, except near exits.
     var wide: float = maxf(smoothstep(0.0,36.0,_outer_distance(x,z)),1.0-smoothstep(4.0,9.0,dist))
-    return DriftLayout.tint(p,WashLayout.tint(p,ClayClimb.tint(p,Layout.terrain_tint(p,tint.lerp(comp,wide)))))
+    return SummitLayout.tint(p,DriftLayout.tint(p,WashLayout.tint(p,ClayClimb.tint(p,Layout.terrain_tint(p,tint.lerp(comp,wide))))))
 
 
 ## Masks for the ground material, stored in UV2 of the ground meshes: x wetness, y rock, both 0..1.
@@ -330,6 +337,10 @@ func _ready() -> void:
     drift_pad.name = "DriftPad"
     add_child(drift_pad)
     drift_pad.build(self)
+    var summit := Summit.new()
+    summit.name = "Summit"
+    add_child(summit)
+    summit.build(self)
     var hangar := HangarSite.new()
     hangar.name = "MountainHangar"
     add_child(hangar)
@@ -795,9 +806,9 @@ func _grid_blocks(lo: int,hi: int,rows: PackedFloat32Array,north := false,east_h
                     var t := col-float(left)
                     var b: float = _grid_x(left+1,z) if t>0.0 else a
                     var x := lerpf(a,b,t)
-                    var h := sample(x,z)
+                    var h := land(x,z)
                     if north and row_i==0 and t>0.0:
-                        h=lerpf(sample(a,z),sample(b,z),t)
+                        h=lerpf(land(a,z),land(b,z),t)
                     if east_hangar and col_i==0 and posmod(roundi(z)+28,5)!=0:
                         # Match the northwest edge row interpolation used by _stitch.
                         var z0 := floorf((z+28.0)/5.0)*5.0-28.0
@@ -805,7 +816,7 @@ func _grid_blocks(lo: int,hi: int,rows: PackedFloat32Array,north := false,east_h
                         var g0 := _grid_x(lo,z0)
                         var g1 := _grid_x(lo,z1)
                         x = lerpf(g0,g1,(z-z0)*0.2)
-                        h = lerpf(sample(g0,z0),sample(g1,z1),(z-z0)*0.2)
+                        h = lerpf(land(g0,z0),land(g1,z1),(z-z0)*0.2)
                     grid.append(Vector3(x,h,z))
                 if row_i>row0:
                     var a: int=(row_i-row0-1)*count
@@ -826,11 +837,11 @@ func _stitch(rows: PackedFloat32Array,side: int) -> void:
             var j: int = grid.size()
             for z: float in [z0,z1]:
                 var x: float=_grid_x(c,z)
-                grid.append(Vector3(x,sample(x,z),z))
+                grid.append(Vector3(x,land(x,z),z))
             for i: int in range(11):
                 var z: float=z0+i*0.5
                 var x: float=center_x(z)+side*87.0
-                grid.append(Vector3(x,sample(x,z),z))
+                grid.append(Vector3(x,land(x,z),z))
             for i: int in range(10):
                 if side<0: tri.append_array(PackedInt32Array([j,j+2+i,j+3+i]))
                 else: tri.append_array(PackedInt32Array([j,j+3+i,j+2+i]))
@@ -845,7 +856,7 @@ func _outer_body(vertices: PackedVector3Array,tri: PackedInt32Array,width := 0) 
     var masks := PackedVector2Array()
     for p: Vector3 in vertices:
         var e: float=0.21 if ClayClimb.footprint(Vector2(p.x,p.z)) else 0.5
-        var normal := Vector3(sample(p.x-e,p.z)-sample(p.x+e,p.z),2.0*e,sample(p.x,p.z-e)-sample(p.x,p.z+e)).normalized()
+        var normal := Vector3(land(p.x-e,p.z)-land(p.x+e,p.z),2.0*e,land(p.x,p.z-e)-land(p.x,p.z+e)).normalized()
         normals.append(normal)
         masks.append(_ground_masks(p.x,p.z,normal.y))
         colors.append(_ground_color(p.x,p.z))
@@ -890,7 +901,7 @@ func _open_scenery() -> void:
         var p:=Vector3(x,sample(x,z),z)
         # Do not reroll trees/rocks elsewhere on the map when adding a site.
         # Suppress placement only, preserving the old random draw sequence.
-        var park := TowYardLayout.footprint(Vector2(x,z)) or TempleLayout.keep_clear(Vector2(x,z))
+        var park := TowYardLayout.footprint(Vector2(x,z)) or TempleLayout.keep_clear(Vector2(x,z)) or SummitLayout.keep_clear(Vector2(x,z))
         var clump: float=sin(x*0.019+z*0.017)+cos(x*0.035-z*0.018)
         if clump>0.14:
             var h: float=_rng.randf_range(3.2,8.6)
@@ -920,7 +931,7 @@ func _open_scenery() -> void:
             if open_area: continue
             var t := Vector3(p.x,sample(p.x,p.y),p.y)
             var h: float=_rng.randf_range(3.3,7.8)
-            var park := TowYardLayout.footprint(p) or TempleLayout.keep_clear(p)
+            var park := TowYardLayout.footprint(p) or TempleLayout.keep_clear(p) or SummitLayout.keep_clear(p)
             if i%5==0: _birch(t,h,park)
             else: _fir(t,h,park)
     for i: int in range(44):
