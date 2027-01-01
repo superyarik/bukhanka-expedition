@@ -16,8 +16,8 @@ var count := 0
 ## Each sample is drawn here and out of reach of it: the kinds of lamps that reach a mesh shape its shader.
 var beside: OmniLight3D
 ## A browser has the shaders ready from the list in its page (tools/web/shader_primer.js), but each one drawn here still
-## makes a visit 10-20 ms longer. There a sample is drawn once, in the light of `beside`, and no headlamp burns alone: what
-## that leaves out comes into sight later, a few at a time.
+## makes a visit 10-20 ms longer. There what is at the van is drawn only in the light of `beside`, and no headlamp burns
+## alone: what that leaves out comes into sight later, a few at a time.
 var brief := OS.has_feature("web")
 var running := false # the cover is up and the tree is paused
 var done := false
@@ -53,7 +53,7 @@ func add_kinds(root: Node) -> void:
         if not kinds.has(kind) or (shadow and not kinds[kind][4]): # a mesh with a shadow has one shader more
             kinds[kind] = [wears,mesh,instanced,custom,shadow])
     for sample: Array in kinds.values():
-        _register.callv(sample)
+        _register.callv(sample+[true])
 
 ## Calls `found` for each material that `root` and the nodes under it draw, and for the labels, which hide theirs.
 func _walk(root: Node, found: Callable) -> void:
@@ -138,8 +138,8 @@ func _draw(camera: Camera3D) -> void:
         lamps.append(lamp)
     var nodes: Array[GeometryInstance3D] = []
     var far: Array[GeometryInstance3D] = []
-    var sides: Array = [false] if not is_instance_valid(beside) else [true] if brief else [true,false]
     for i in _samples.size():
+        var sides: Array = [false] if not is_instance_valid(beside) else [true] if brief and not _samples[i].world else [true,false]
         for near: bool in sides:
             var node := _make_sample(_samples[i],i%PER_FRAME)
             camera.add_child(node)
@@ -223,21 +223,22 @@ func _make_sample(sample: Dictionary, slot: int) -> GeometryInstance3D:
     node.visible = false
     return node
 
-func _register(wears: Object, mesh: Mesh, instanced: bool, custom: bool, shadow: bool) -> void:
+## `world`: a thing that need not be at the van.
+func _register(wears: Object, mesh: Mesh, instanced: bool, custom: bool, shadow: bool, world := false) -> void:
     if wears==null:
         return
     var shader: Variant = _shader_of(wears)
     var ways: Array = _shaders.get_or_add(shader,[])
     if not instanced in ways:
         ways.append(instanced)
-    var key := [shader,_format(mesh),instanced,custom,shadow]
+    var key := [shader,_format(mesh),instanced,custom,shadow,world and brief]
     if _keys.has(key):
         return
     _keys[key] = true
     var used: Mesh = mesh
     if used==null:
         used = QuadMesh.new()
-    _samples.append({"wears":wears,"mesh":used,"instanced":instanced,"custom":custom,"shadow":shadow})
+    _samples.append({"wears":wears,"mesh":used,"instanced":instanced,"custom":custom,"shadow":shadow,"world":world})
     count += 1
 
 ## Materials with one shader compile once. A StandardMaterial3D builds its shader from its flags

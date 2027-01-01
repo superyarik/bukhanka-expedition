@@ -74,12 +74,13 @@ func _run() -> void:
         check(missing.is_empty(),"each kind of material in the world is registered: %s" % [missing])
         check(warmup._shaders.size()<=MOST_SHADERS,"the world keeps to few shaders, a new lit one costs a weak phone 2 s: %d" % warmup._shaders.size())
     # A browser has the shaders ready from a list in its page (tools/web/), so a few new ones at once do not hold its picture.
-    check(game._warmed_world(false)==game,"an app warms the whole world")
+    check(game._warmed_world(false)==[game],"an app warms the whole world")
     var browser := ShaderWarmup.new()
-    browser.add_kinds(game._warmed_world(true))
+    for part: Node in game._warmed_world(true):
+        browser.add_kinds(part)
     var racks: Array = game.course.get_node("MountainHangar").find_children("Fixtures_*","MultiMeshInstance3D",true,false)
-    check(racks.size()>=5 and racks.all(func(rack: Node) -> bool: return _missing(browser,rack).is_empty()),
-        "a browser warms the racks and lanterns of the hangar, which come into sight together at the first take-off: %d" % racks.size())
+    check(racks.size()>=5 and racks.all(func(rack: Node) -> bool: return _missing(browser,rack).is_empty()) and _missing(browser,game.hauls).is_empty(),
+        "a browser warms the racks of the hangar and the marks of the hauls, which come into sight together at the first take-off: %d" % racks.size())
     check(not _missing(browser,game).is_empty(),"and not the whole world: %d samples" % browser.count)
     browser.free()
     # The van is not registered: the warm-up draws the start view, so its paint is compiled there.
@@ -190,7 +191,7 @@ func _run() -> void:
         lit.queue_free()
         for beam: Node in lit._lamps:
             beam.queue_free()
-    # In a browser each shader makes every visit longer: a sample is drawn once, near the lamp, and never with one headlamp alone.
+    # In a browser each shader makes every visit longer: what is at the van is drawn once, and nothing with one headlamp alone.
     check(not warmup.brief,"an app draws each sample near and far")
     var short := ShaderWarmup.new()
     game.add_child(short)
@@ -199,6 +200,10 @@ func _run() -> void:
     short.frame_drawn = process_frame
     short.beside = lamp
     short.add(material,BoxMesh.new())
+    var far_thing := MeshInstance3D.new()
+    far_thing.mesh = CapsuleMesh.new()
+    far_thing.material_override = material
+    short.add_kinds(far_thing)
     for i in 2:
         var beam: SpotLight3D = game.lamps.beams[i].duplicate()
         beam.shadow_enabled = i==0
@@ -211,9 +216,10 @@ func _run() -> void:
         distances = game.chase.get_children().filter(func(node: Node) -> bool: return node is GeometryInstance3D and node.material_override==material).map(
             func(node: Node3D) -> bool: return node.global_position.distance_to(lamp.global_position)<lamp.omni_range)
         await process_frame
-    check(distances==[true],"a browser draws a sample once, in the light of the cabin lamp: %s" % [distances])
+    check(distances==[true,true,false],"a browser draws what is at the van in the light of the cabin lamp only, the rest out of it too: %s" % [distances])
     check(passes==2,"once by day and once with both lamps: %d" % passes)
     short.queue_free()
+    far_thing.free()
     for beam: Node in short._lamps:
         beam.queue_free()
     await process_frame

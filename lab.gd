@@ -507,7 +507,8 @@ func _warm_shaders() -> void:
     for beam in lamps.beams:
         warmup.add_lamp(beam)
     if ShaderWarmup.wanted():
-        warmup.add_kinds(_warmed_world())
+        for part in _warmed_world():
+            warmup.add_kinds(part)
         # From the chase position, not from where the camera still is before the first frame.
         var at := chase.global_transform
         _camera(1.0)
@@ -518,9 +519,12 @@ func _warm_shaders() -> void:
 
 ## What the warm-up draws besides the things at the van: all the rest of the world. A browser has those shaders ready from
 ## the list in its page (tools/web/shader_primer.js), and a few at a first sight do not hold its picture, while each one
-## here makes every visit longer. Only the hangar shows six at once, from the air at the first take-off.
-func _warmed_world(web := OS.has_feature("web")) -> Node:
-    return course.get_node("MountainHangar") if web else self
+## here makes every visit longer. Only the racks of the hangar and the marks of the hauls, which come into sight at once
+## at the first take-off, would hold it.
+func _warmed_world(web := OS.has_feature("web")) -> Array[Node]:
+    if web:
+        return [course.get_node("MountainHangar"),hauls]
+    return [self]
 
 func _setup_actions() -> void:
     var bindings := {
