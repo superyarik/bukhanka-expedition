@@ -24,6 +24,9 @@
     {"id": "E_night", "x": 468.0, "z": 63.0, "yaw": 180, "camera": "orbit", "orbit": [55, 18, 10.0], "trailer": 2, "night": true},
     {"id": "D_wade", "x": -6.2, "z": 238.9, "yaw": 180, "camera": "chase", "sway": [4.0, 4.5]},
     {"id": "E_wade", "x": 468.0, "z": 63.0, "yaw": 180, "camera": "chase", "sway": [4.0, 5.0]},
-    {"id": "E_wade_night", "x": 468.0, "z": 63.0, "yaw": 180, "camera": "chase", "sway": [4.0, 5.0], "variant": 0, "night": true}
+    {"id": "E_wade_night", "x": 468.0, "z": 63.0, "yaw": 180, "camera": "chase", "sway": [4.0, 5.0], "variant": 0, "night": true},
+    {"id": "I_dust", "x": -418.0, "z": 488.0, "yaw": 180, "camera": "chase", "sway": [8.3, 12.0]},
+    {"id": "L_spin", "x": 1.5, "z": 57.0, "yaw": 160, "camera": "chase", "gas": true},
+    {"id": "L_spin8", "x": 1.5, "z": 57.0, "yaw": 160, "camera": "chase", "gas": true, "variant": 0}
   ]
 }

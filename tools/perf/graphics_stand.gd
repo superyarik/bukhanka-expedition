@@ -147,6 +147,7 @@ func _trim(wanted: int) -> void:
 func _place(view: Dictionary) -> void:
     held.clear()
     sway.clear()
+    Input.action_release("Throttle")
     await _ticks(1)
     var variant := int(view.get("variant",-1))
     lab._set_eight_variant(variant)
@@ -190,6 +191,8 @@ func _place(view: Dictionary) -> void:
     if view.has("sway"): # [m/s, metres to each side]
         var at: Vector3 = lab.car.global_position
         sway = {"speed":float(view.sway[0]),"half":float(view.sway[1]),"at":0.0,"way":1.0,"ground":_ground_y(at.x,at.z)}
+    if view.get("gas",false): # the wheels spin, the van stays where it is held
+        Input.action_press("Throttle")
 
 func _device() -> String:
     return OS.get_model_name() if OS.has_feature("mobile") else OS.get_processor_name()
@@ -471,8 +474,8 @@ func _first_smoke() -> void:
 
 ## A picture with the HUD and one without it.
 func _capture(scene: String) -> void:
-    if not sway.is_empty():
-        await _secs(2.0) # foam and waves need a while to grow
+    if not sway.is_empty() or Input.is_action_pressed("Throttle"):
+        await _secs(2.0) # foam, waves and dust need a while to grow
     await _snap(scene)
     lab.set_process(false) # it shows the minimap again every frame
     var layers := lab.find_children("*","CanvasLayer",true,false).filter(func(layer: CanvasLayer) -> bool: return layer.visible)
