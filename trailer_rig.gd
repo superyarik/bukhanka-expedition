@@ -15,7 +15,7 @@ const COUPLE_RADIUS := 1.05
 const REVERSE_STOP_ANGLE := 1.12
 const BALL_YAW_TRAVEL := 1.30
 const SURFACE_MASK := 1
-const STOCK_BALL := Vector3(0,-0.015,2.37)
+const STOCK_BALL := Vector3(0,-0.015,2.37) # the parked vans have a copy of ball and bracket: coded() of art/tools/build_van.py
 const TRAILER_LAYER := 4
 ## Most the trailer is pitched about its rear axle to meet a raised ball (about 23 degrees).
 const MAX_COUPLE_PITCH := 0.4

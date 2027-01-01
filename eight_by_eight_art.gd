@@ -99,7 +99,8 @@ static func _piece(skin: Node3D, label: String, mesh: Mesh, material: StandardMa
 static var _fluting: ImageTexture
 
 ## Glow pattern of a round headlamp: bright centre, darker vertical flutes and rim, so a lit
-## lens still reads as glass and not as a flat white disc.
+## lens still reads as glass and not as a flat white disc. fluted() of art/tools/build_van.py has the same rule for the
+## lenses of the parked vans.
 static func fluting() -> ImageTexture:
     if _fluting==null:
         var size := 96
@@ -159,7 +160,8 @@ static func _ring(inner: float, outer: float) -> TorusMesh:
     return mesh
 
 ## Case and bracket of a front fog lamp: round with a chrome bezel, standing on its bracket, or
-## rectangular, hanging from it. The origin is the glass centre.
+## rectangular, hanging from it. The origin is the glass centre. This one and the rear one are copied by hand for the
+## parked vans, with their places: coded() of art/tools/build_van.py.
 static func fog_front_case(is_round: bool) -> Node3D:
     var root := Node3D.new()
     root.name = "FogCaseRound" if is_round else "FogCaseFlat"

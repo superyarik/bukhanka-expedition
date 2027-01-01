@@ -2,7 +2,8 @@ extends Node3D
 ## Live axles of the stock van: a beam between the two wheel hubs, the differential housing to the
 ## right of the centre, and a propeller shaft to the transfer case in the body model. One mesh and
 ## one draw call per axle. Add it to the body skin: the skin banks in flight and hides on the 8×8.
-## `setup` makes the beams follow the wheels of the driven van; a parked one has the dark of its axles in its mesh.
+## `setup` makes the beams follow the wheels of the driven van; a parked one has the dark of its axles in its mesh,
+## copied by hand in axles() of art/tools/build_van.py: whoever changes the shape here changes it there too.
 const MobileQuality = preload("res://mobile_quality.gd")
 const CyberFlight = preload("res://cyber_flight.gd")
 const HUB := 0.74 # half the track: the hub centres in axle coordinates
