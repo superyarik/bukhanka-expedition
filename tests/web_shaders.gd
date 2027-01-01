@@ -119,18 +119,21 @@ func _made_up() -> void:
     check("cannot be read" in _seen("AAAA",primer),"a broken list is seen")
     for part: String in ["made","pages","under","programs","texts","lines"]:
         check("has no \"%s\"" % part in _seen(_list("game","engine",LEAST,part),primer),"a list without \"%s\" is seen" % part)
+    for under: int in [1,LEAST+1]:
+        check("drawn under the cover" in _seen(_list("game","engine",LEAST,"",under),primer),"a list with %d of %d programs under the cover is seen" % [under,LEAST])
+    check("without a network" in _seen(list,primer,false,false,false,"index.js"),"a worker that does not keep the page is seen")
     check("takes" in _seen(list+"A".repeat(MOST),primer),"a list that is too heavy is seen")
 
-func _list(game: String, engine: String, touch := LEAST, without := "") -> String:
+func _list(game: String, engine: String, touch := LEAST, without := "", under := 2) -> String:
     var list := {"made":{"pck":_sum(game.to_utf8_buffer()),"wasm":_sum(engine.to_utf8_buffer())},"pages":{},"under":{},
         "programs":range(LEAST).map(func(i: int) -> Array: return [i,i]),"texts":[[0]],"lines":["x"]}
     for name in PAGES:
         list.pages[name] = range(touch if name=="touch" else LEAST)
-        list.under[name] = 2
+        list.under[name] = under
     list.erase(without)
     return Marshalls.raw_to_base64(JSON.stringify(list).to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP))
 
-func _seen(list: String, primer: String, single := false, behind := false, heavy := false) -> String:
+func _seen(list: String, primer: String, single := false, behind := false, heavy := false, kept := "index.html") -> String:
     var folder := "user://web-shaders-test"
     DirAccess.make_dir_recursive_absolute(folder)
     var engine := ENGINE
@@ -149,6 +152,6 @@ func _seen(list: String, primer: String, single := false, behind := false, heavy
     for name: String in bytes:
         FileAccess.open(folder.path_join(name),FileAccess.WRITE).store_buffer(bytes[name])
         page += "<img src=\"%s\">" % ("data:image/%s;base64,%s" % [name.get_extension(),Marshalls.raw_to_base64(bytes[name])] if single else name)
-    for file: Array in [["index.html","<body>\n"+page+"\n</body>"],["index.pck","game"],["index.wasm","engine"],["index.service.worker.js","const CACHED_FILES = [\"index.html\",\"index.js\"];"]]:
+    for file: Array in [["index.html","<body>\n"+page+"\n</body>"],["index.pck","game"],["index.wasm","engine"],["index.service.worker.js","const CACHED_FILES = [\"%s\"];" % kept]]:
         FileAccess.open(folder.path_join(file[0]),FileAccess.WRITE).store_string(file[1])
     return "; ".join(faults(folder.path_join("index.html") if single else folder))

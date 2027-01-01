@@ -10,6 +10,7 @@ const ShaderWarmup = preload("res://shader_warmup.gd")
 const Menu = preload("res://graphics_menu.gd")
 const Guard = preload("res://graphics_guard.gd")
 const Rehearsal = preload("res://graphics_rehearsal.gd")
+const WebShaders = preload("res://web_shaders.gd")
 const TEST_FILE := "user://graphics-test.cfg" # of every game that a test starts
 const OTHERS := ["user://settings.cfg","user://logbook.cfg","user://expedition-best-v2.cfg"]
 const BOAT := 2 # a trailer
@@ -560,6 +561,47 @@ func a_request_that_is_not_kept() -> void:
     check(game.graphics.profile.id==&"ultra" and game.graphics.choice==&"auto" and bytes(TEST_FILE)==saved,"a_request_that_is_not_kept: in force %s, chosen %s, the file as it was" % [game.graphics.profile.id,game.graphics.choice])
     await change(&"auto")
     check(game.graphics.profile.id==auto,"a_request_that_is_not_kept: «Авто» asked again is %s" % auto)
+
+## A browser builds the shaders of the next start before the game is there, by what the game has left: the profile that the
+## player's choice will mean then. What is for this run only changes the page that is open, and a phone not even that.
+func the_page_knows_the_next_start() -> void:
+    var said: Array[String] = []
+    var former := WebShaders.page
+    WebShaders.page = func(question: String) -> Variant:
+        said.append(question)
+        return 1
+    var told := func(choice: StringName, keep: bool) -> Array:
+        said.clear()
+        game.graphics.request(choice,keep)
+        await settled()
+        return [said.filter(func(words: String) -> bool: return words.begins_with("choose")),said.filter(func(words: String) -> bool: return words.begins_with("remember"))]
+    var start := String(Switch.resolve(&"auto").id)
+    await change(&"auto")
+    var other := &"balanced" if phone else &"mobile"
+    var got: Array = await told.call(other,false)
+    check(got==[[] if phone else ["choose('mobile')"],[]],"the_page_knows_the_next_start: a step of the guard is for this page only: %s" % [got])
+    game.graphics.slow = true
+    await told.call(&"ultra",true)
+    got = await told.call(&"auto",true)
+    check(got[1]==["remember('%s')" % start] and (phone or got[0]==["choose('mobile')"]),"the_page_knows_the_next_start: «Авто» on a slow computer is %s again at the next start: %s" % [start,got])
+    game.graphics.slow = false
+    got = await told.call(&"ultra",true)
+    check(got==[[] if phone else ["choose('ultra')"],["remember('ultra')"]],"the_page_knows_the_next_start: a choice of the player is for both: %s" % [got])
+    var file: String = game.graphics.settings.path
+    game.graphics.settings.path = "user://no/such/folder/graphics.cfg"
+    got = await told.call(other,true)
+    check(got[1].is_empty(),"the_page_knows_the_next_start: a choice that could not be saved is not there at the next start: %s" % [got])
+    game.graphics.settings.path = file
+    game.graphics._told = false
+    await change(&"balanced")
+    said.clear()
+    var light := MobileQuality.light
+    var fresh := Switch.new()
+    fresh.begin(file)
+    check(said==["remember('%s')" % fresh.profile.id,"choose('%s')" % fresh.profile.id],"the_page_knows_the_next_start: each start says its own: %s" % [said])
+    fresh.free()
+    MobileQuality.light = light
+    WebShaders.page = former
 
 ## The player's own request waits for its turn: nobody who asks for this run only may push it out.
 func the_players_request_is_kept() -> void:
@@ -1231,6 +1273,7 @@ func in_the_game() -> void:
     await the_answer_comes_later()
     await wrong_names_do_nothing()
     await a_request_that_is_not_kept()
+    await the_page_knows_the_next_start()
     await the_players_request_is_kept()
     await error_gives_back()
     await menu()

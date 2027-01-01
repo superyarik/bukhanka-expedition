@@ -161,6 +161,18 @@ func _run() -> void:
     check(gaps.size()==13 and gaps.min()>=floori(0.02*Rehearsal.REST*120),"a costly picture has a rest after it: %s frames" % [gaps])
     await process_frame
 
+    # A slow PC: what is not drawn in time is left to the moment when it comes into sight. Other graphics have no such limit.
+    Rehearsal.longest_calm = 0.05
+    for gentle: bool in [true,false]:
+        pictures.clear()
+        slow = true
+        await rehearse(ended,"late",gentle)
+        slow = false
+        await process_frame
+        var made: int = drawn.call().size()
+        check((made>0 and made<13 if gentle else made==3) and clean(),"%s: %d pictures, and nothing of it is left" % ["the night ends in time" if gentle else "other graphics take the time they need",made])
+    Rehearsal.longest_calm = 30.0
+
     # Other graphics while the hidden night is still at work.
     pictures.clear()
     ended.clear()

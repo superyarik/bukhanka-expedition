@@ -73,7 +73,7 @@ func mill() -> MeshInstance3D:
 func stone() -> MeshInstance3D:
     return course.get_node("Destinations/StoneFord")
 
-## The cross sections in the numbers of 0.47.0, [x, z of one bank, z of the other]: written out here,
+## The cross sections in the numbers of 0.46.0, [x, z of one bank, z of the other]: written out here,
 ## so that the test does not follow a change of the layout. The axes and the heights are those of 0.42.0.
 func mill_sections() -> Array:
     return range(54).map(func(i: int) -> Array:
