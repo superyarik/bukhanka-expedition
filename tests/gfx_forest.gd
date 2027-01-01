@@ -411,7 +411,8 @@ func the_warm_up_knows_the_trees(warmup: Node, forest: Node, count: int) -> void
     # A sample is drawn metres from the camera: a tree of another distance would draw nothing there and compile nothing.
     var samples: Node3D = forest.warm_up_samples()
     own.add_tree(samples)
-    check(shaders.size() == count and own._keys.size() == count and own._keys.has_all(keys.keys()),"every shader of the trees is warmed up once, with the format of its trees: %d" % own._keys.size())
+    var known := own._keys.keys().map(func(key: Array) -> Array: return key.slice(0,5)) # the rest says where a sample stands
+    check(shaders.size() == count and known.size() == count and keys.keys().all(func(key: Array) -> bool: return key in known),"every shader of the trees is warmed up once, with the format of its trees: %d" % own._keys.size())
     own.free()
     var right := 0
     for node: MultiMeshInstance3D in samples.get_children():
