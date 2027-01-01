@@ -4,7 +4,7 @@ extends Node
 ## A step that has not done its work is an error, and an error stops the recording.
 const Temple = preload("res://lost_temple_layout.gd")
 var places := {"start":Vector2(2,60),"mill":Vector2(-372,17),"quarry":Vector2(-418,495),"town":Vector2(-81,-289),
-    "road":Vector2(0,226),"stone ford":Vector2(468,50),"hangar":Vector2(440,341),"garage":Vector2(-369,-95),
+    "road":Vector2(0,226),"stone ford":Vector2(468,50),"hangar":Vector2(440,341),"garage":Vector2(-369,-95),"station":Vector2(262,604),
     "temple":Vector2(Temple.origin().x,Temple.origin().z+Temple.HALF+2.0)}
 
 var game: Node3D
@@ -32,16 +32,20 @@ func _run() -> void:
     await _hold(["Throttle"],4.0)
     await _switch("toggle_night",game.day_night)
     await _switch("toggle_winter",game.winter)
-    for place: Vector2 in places.values():
+    for place: String in places:
         for turn in 4:
-            _put(place,turn*PI/2)
+            _put(places[place],turn*PI/2)
             await _wait(0.5)
+            if place=="station" and turn==2:
+                _expect(_engine_in_sight() and not _engine().glow.visible,"the steam engine is in sight by day")
             await _all_kinds()
     await _switch("toggle_night",game.day_night)
-    for place: Vector2 in places.values():
+    for place: String in places:
         for turn in 4:
-            _put(place,turn*PI/2)
+            _put(places[place],turn*PI/2)
             await _wait(0.8)
+            if place=="station" and turn==2:
+                _expect(_engine_in_sight() and _engine().glow.visible,"the steam engine is in sight with its lamps at night")
     await _switch("toggle_night",game.day_night)
     _put(places.start,0.0)
     await _graphics()
@@ -57,6 +61,18 @@ func _run() -> void:
         await _all_kinds()
     await _graphics()
     print("TOUR done")
+
+func _engine() -> Node3D:
+    return game.course.get_node("Destinations/SteamEngine")
+
+## Its fine model: in the picture, near enough, and nothing solid before its boiler.
+func _engine_in_sight() -> bool:
+    var camera := get_viewport().get_camera_3d()
+    var boiler := _engine().to_global(Vector3(-5.0,3.6,0.0))
+    var line := PhysicsRayQueryParameters3D.create(camera.global_position,boiler)
+    line.exclude = [game.car.get_rid()]
+    var hit := game.get_world_3d().direct_space_state.intersect_ray(line)
+    return camera.is_position_in_frustum(boiler) and camera.global_position.distance_to(boiler)<_engine().CHANGE_M and not hit.is_empty() and hit.position.distance_to(boiler)<1.5
 
 ## The whole world as the warm-up of an app draws it: what this drive passes by. What is in sight here is drawn with it,
 ## by day and with both headlamps and each of them alone.
