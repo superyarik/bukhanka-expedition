@@ -89,6 +89,7 @@ static func keep_clear(p: Vector2) -> bool:
 
 ## Gravel where the road leaves the apron of the hangar.
 static func tint(p: Vector2,c: Color) -> Color:
+    if p.x<BOUNDS.position.x: return c
     var gap := road_gap(p)
     if gap.x>2.0: return c
     return c.lerp(gravel(p),0.92*(1.0-smoothstep(0.2,2.0,gap.x)))

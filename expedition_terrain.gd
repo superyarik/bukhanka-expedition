@@ -140,6 +140,7 @@ static func _road_distance(p: Vector2) -> float:
 
 ## The one height of the world: the land, and on it the big rock over the mountain hangar.
 static func sample(x: float,z: float) -> float:
+    if x<SummitLayout.BOUNDS.position.x: return land(x,z) # so are nearly all of the 260,000 calls at the start
     return SummitLayout.height(x,z,land(x,z))
 
 ## The height without the rock: of the ground that is drawn under it too.
