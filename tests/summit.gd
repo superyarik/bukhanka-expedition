@@ -46,6 +46,7 @@ func _run() -> void:
     probe_faces()
     probe_bake()
     probe_return()
+    probe_buried()
     probe_feet()
     probe_front()
     probe_signs()
@@ -247,7 +248,7 @@ func probe_faces() -> void:
     for shade: MeshInstance3D in course.get_node("Summit").find_children("*","MeshInstance3D",false,false).filter(func(part: MeshInstance3D) -> bool: return part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY):
         cast += shade.mesh.get_faces().size()/3
         widest = maxf(widest,maxf(shade.get_aabb().size.x,shade.get_aabb().size.z))
-    check(cast==(L.ROCK.chunks.reduce(func(sum: int,arrays: Array) -> int: return sum+arrays[Mesh.ARRAY_INDEX].size()/3,0))-L.ROCK.road_corners/3 and widest<100.0 and parts.all(func(part: MeshInstance3D) -> bool: return part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF),
+    check(cast==(L.ROCK.chunks.reduce(func(sum: int,arrays: Array) -> int: return sum+arrays[Mesh.ARRAY_INDEX].size()/3,0))-L.ROCK.road_corners/3 and widest<150.0 and parts.all(func(part: MeshInstance3D) -> bool: return part.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF),
         "all of the rock casts a shadow, in pieces of at most %.0f m: %d triangles" % [widest,cast])
     check(drawn<=MOST_FACES and draws<=MOST_DRAWS,"%d triangles in %d draw calls, %d and %d are allowed" % [drawn,draws,MOST_FACES,MOST_DRAWS])
 
@@ -324,6 +325,26 @@ func probe_return() -> void:
             says.append(L.calm(van))
     van.free()
     check(says==[true,true,false,false,false,true,true,true,true,true],"a van that leans, rolls or falls is not calm near the rock; elsewhere nobody asks: %s" % [says])
+
+## The ground under the rock has no slope and no colour of its own: none of its faces may come out anywhere.
+func probe_buried() -> void:
+    var plain := 0
+    var out := PackedStringArray()
+    for body: Node in course.get_children():
+        if not (body is StaticBody3D and body.has_meta("winter_ground")) or body.name=="SummitRoad": continue
+        for part: MeshInstance3D in body.find_children("*","MeshInstance3D",false,false):
+            if part.get_aabb().end.x<L.BOUNDS.position.x: continue
+            var arrays := part.mesh.surface_get_arrays(0)
+            var at: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+            var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+            for p in at: plain += int(p.x>L.BOUNDS.position.x and L.buries(Vector2(p.x,p.z)))
+            for t in range(0,index.size(),3):
+                var three := [at[index[t]],at[index[t+1]],at[index[t+2]]]
+                if not three.any(func(p: Vector3) -> bool: return p.x>L.BOUNDS.position.x and L.buries(Vector2(p.x,p.z))): continue
+                for w: Vector3 in [Vector3(1,0,0),Vector3(0,1,0),Vector3(0,0,1),Vector3(.5,.5,0),Vector3(0,.5,.5),Vector3(.5,0,.5),Vector3(.33,.33,.34)]:
+                    var p: Vector3 = three[0]*w.x+three[1]*w.y+three[2]*w.z
+                    if L.height(p.x,p.z,-99.0)<p.y+0.3: out.append("(%.0f, %.0f)" % [p.x,p.z])
+    check(out.is_empty() and plain>1500,"%d corners of the ground lie deep under the rock with all their faces: %s come out" % [plain,out.slice(0,6)])
 
 ## The height of the ground as it is drawn: its triangles are wide and lie up to half a metre under land(). Only the land,
 ## without the rock.

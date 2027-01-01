@@ -196,10 +196,9 @@ func _board(course: Node3D,p: Vector2,facing: Vector2,size: Vector2,high: float,
     text.text = words
     text.font_size = 64
     text.pixel_size = letters
-    text.outline_size = 4
+    text.outline_size = 0 # an outline is a draw call of its own
     text.line_spacing = -8.0
     text.modulate = Color("#f5eede")
-    text.double_sided = false
     text.transform = at*Transform3D(Basis.IDENTITY,Vector3(aside,high,.05))
     add_child(text)
     return at*Transform3D(Basis.IDENTITY,Vector3(0,high,0))

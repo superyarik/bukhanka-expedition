@@ -19,6 +19,7 @@ const CELL := 4                            # metres, side of the squares in the 
 ## Under the rock: the hall of the hangar and the stone round it, as it was before there was a road over it.
 const HALL := Rect2(478.2,332.4,27.4,17.2)
 const HALL_HEIGHT := 6.9                   # metres, lower than its vault
+const YARD := Rect2(440.0,305.0,52.0,72.0) # before the gate: the outline goes round it, but there is no rock on it
 ## Where the eye may be while only the first chunk of the rock is drawn, and in the hall. Change it, bake again.
 const BEFORE_GATE := AABB(Vector3(400.0,20.0,318.0),Vector3(78.4,33.0,46.0))
 
@@ -98,6 +99,14 @@ static func may_return(p: Vector3,land: float) -> bool:
 ## The rock, its road and the road on the grass before it: nothing grows here.
 static func footprint(p: Vector2) -> bool:
     return BOUNDS.has_point(p) and (Geometry2D.is_point_in_polygon(p,ROCK.outline) or road_gap(p).x<0.6)
+
+## Whether the rock lies on the ground at `p` and on all of its faces round it: they are up to 11 m long and 5 m deep, and
+## the first 6 m of the rock lie hardly higher than the ground.
+static func buries(p: Vector2) -> bool:
+    if not BOUNDS.has_point(p) or YARD.has_point(p) or HALL.grow(12.0).has_point(p): return false
+    for side: Vector2 in [Vector2(-18,-12),Vector2(18,-12),Vector2(18,12),Vector2(-18,12)]:
+        if not Geometry2D.is_point_in_polygon(p+side,ROCK.outline): return false
+    return true
 
 ## No trees and no stones of the open land: on the rock, at its foot and where the camera looks from the road.
 static func keep_clear(p: Vector2) -> bool:

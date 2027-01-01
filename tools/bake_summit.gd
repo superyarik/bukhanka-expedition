@@ -1025,7 +1025,7 @@ func _shades() -> void:
             if parts[key][3][t].x!=DRY: continue # the road lies on the rock: its shadow is nowhere
             var mid := (at[t]+at[t+1]+at[t+2])/3.0
             var cell := Vector2i((Vector2(mid.x,mid.z)/SIDE).floor())
-            if cell.x<18 and cell.y>10 and cell.y<14: cell = Vector2i.ZERO # round the gate one piece: a van before it has all of them in reach
+            if cell.x<18 and cell.y>9 and cell.y<15: cell = Vector2i.ZERO # round the gate one piece: a van before it has all of them in reach
             if not cells.has(cell): cells[cell] = [{},PackedVector3Array(),PackedInt32Array()]
             var piece: Array = cells[cell]
             for k in 3:

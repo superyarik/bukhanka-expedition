@@ -58,6 +58,7 @@ const OUTSIDE_COLS: int=56
 const CORE_LAST: int=54
 const ALL_COLS: int=166
 const HANGAR_PARTS: int=8
+const UNDER_ROCK := Color("#5f6f4b")
 
 const HALF_WIDTH: float = 2.85
 const Z_KEYS := [-28.0,0.0,26.0,48.0,72.0,100.0,122.0,145.0,166.0,188.0,211.0,234.0,252.0,274.0,292.0,318.0,342.0,362.0,380.0,417.0]
@@ -921,6 +922,12 @@ func _outer_body(vertices: PackedVector3Array,tri: PackedInt32Array,width := 0) 
     var colors := PackedColorArray()
     var masks := PackedVector2Array()
     for p: Vector3 in vertices:
+        if p.x>SummitLayout.BOUNDS.position.x and SummitLayout.buries(Vector2(p.x,p.z)):
+            # Nobody sees it: the slope and the colour of thousands of corners took the start longer than the whole rock.
+            normals.append(Vector3.UP)
+            masks.append(_ground_masks(p.x,p.z))
+            colors.append(UNDER_ROCK)
+            continue
         var e: float=0.21 if ClayClimb.footprint(Vector2(p.x,p.z)) else 0.5
         var normal := Vector3(land(p.x-e,p.z)-land(p.x+e,p.z),2.0*e,land(p.x,p.z-e)-land(p.x,p.z+e)).normalized()
         normals.append(normal)
