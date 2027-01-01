@@ -506,7 +506,8 @@ func _scenery() -> void:
                 _put("box",Vector3(x,y+h,z),Vector3(0.11,0.12,2.0),Color("#78604a"))
     _cabin(Vector3(center_x(1.0)-11.0,0.0,1.0),Vector3(6.0,3.0,5.6), 0.13, true)
     _woodpile(center_x(0.0)-8.0,6.0)
-    _cabin(Vector3(center_x(238.0)+13.0,0.0,235.0),Vector3(6.9,3.6,5.2),-0.22,false)
+    # The mill stands over its stream: a deeper plinth would stand in the water that tools/bake_fords.gd has baked.
+    _cabin(Vector3(center_x(238.0)+13.0,0.0,235.0),Vector3(6.9,3.6,5.2),-0.22,false,0.0)
     _millwheel(center_x(238.0)+10.35,238.4)
     _cabin(Vector3(center_x(255.0)+12.0,0.0,256.0),Vector3(4.0,2.4,3.4),0.12,true)
     _woodpile(center_x(254.0)+8.0,254.0)
@@ -584,14 +585,15 @@ func _sign(x: float,z: float,caption: String) -> void:
 func _building_part(origin: Vector3, yaw: float, label: String, p: Vector3, scale: Vector3, c: Color) -> void:
     _put(label,origin+p.rotated(Vector3.UP,yaw),scale,c,yaw)
 
-func _cabin(p: Vector3, dims: Vector3, yaw: float, warm: bool) -> void:
+## `foot`: how far the plinth and the step go on down; the ground falls away by a metre under some cabins.
+func _cabin(p: Vector3, dims: Vector3, yaw: float, warm: bool, foot := 1.5) -> void:
     p.y=sample(p.x,p.z)-0.25
     var wood: Color = Color("#705448") if warm else Color("#675e50")
     var roof: Color = Color("#684a3d") if warm else Color("#4b5753")
     var lx: float=dims.x
     var ly: float=dims.y
     var lz: float=dims.z
-    _building_part(p,yaw,"box",Vector3(0,0.27,0),Vector3(lx+0.10,0.62,lz+0.1),Color("#69706b"))
+    _building_part(p,yaw,"box",Vector3(0,0.27-foot*0.5,0),Vector3(lx+0.10,0.62+foot,lz+0.1),Color("#69706b"))
     _building_part(p,yaw,"box",Vector3(0,ly*0.52+0.28,0),dims,wood)
     _building_part(p,yaw,"roof",Vector3(0,ly+0.28,0),Vector3(lx+0.76,1.25,lz+0.7),roof)
     _building_part(p,yaw,"box",Vector3(lx*0.25,ly+0.91,lz*-0.21),Vector3(0.53,1.34,0.53),Color("#786659"))
@@ -602,14 +604,15 @@ func _cabin(p: Vector3, dims: Vector3, yaw: float, warm: bool) -> void:
             _building_part(p,yaw,"box",Vector3(side*lx*0.5,y,0),Vector3(0.08,0.060,lz+0.08),wood.lightened(0.10))
     var glaze := Color("#a7a48a")
     var trim := Color("#4a423b")
-    for x: float in [-lx*0.245, lx*0.245]:
+    var aside := maxf(lx*0.245,1.1) # the windows of the smallest cabin keep clear of its door
+    for x: float in [-aside, aside]:
         var hy: float=ly*0.62
         _building_part(p,yaw,"box",Vector3(x,hy,-lz*0.5-0.075),Vector3(0.91,0.79,0.086),trim)
         _building_part(p,yaw,"box",Vector3(x,hy,-lz*0.5-0.124),Vector3(0.73,0.60,0.035),glaze)
         _building_part(p,yaw,"box",Vector3(x,hy,-lz*0.5-0.148),Vector3(0.07,0.60,0.025),trim)
         _building_part(p,yaw,"box",Vector3(x,hy,-lz*0.5-0.149),Vector3(0.73,0.065,0.025),trim)
     _building_part(p,yaw,"box",Vector3(0,1.21,-lz*0.5-0.090),Vector3(0.87,1.76,0.14),trim)
-    _building_part(p,yaw,"box",Vector3(0,0.32,-lz*0.5-0.40),Vector3(1.25,0.26,0.81),Color("#8d826c"))
+    _building_part(p,yaw,"box",Vector3(0,0.32-foot*0.5,-lz*0.5-0.40),Vector3(1.25,0.26+foot,0.81),Color("#8d826c"))
     _block(p+Vector3.UP*(ly*0.52),Vector3(lx,ly+0.44,lz),yaw)
 
 func _millwheel(x: float,z: float) -> void:

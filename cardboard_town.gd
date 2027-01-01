@@ -180,7 +180,7 @@ func _structure(id: String, at: Vector2, dims: Vector3, yaw: float, title: Strin
             for rib in 9:
                 _box(roof,Vector3((float(rib)-4.0)*w*0.055,0.02,edge*(d*0.5+0.293)),Vector3(0.021,0.061,0.009),KRAFT.darkened(0.37))
     if id == "Cinema" or id == "Workshop" or id == "Kiosk":
-        var awning := _panel(site,Vector3(0,h*0.53,d*0.5+0.48),Vector3(w*0.89,0.10,1.05),accent,Vector3(0.16,0,0))
+        var awning := _panel(site,Vector3(0,h*0.63,d*0.5+0.48),Vector3(w*0.89,0.10,1.05),accent,Vector3(0.16,0,0))
         for i in 4:
             _box(awning,Vector3((float(i)-1.5)*w*0.21,0.068,0),Vector3(w*0.10,0.016,1.06),TAPE)
 

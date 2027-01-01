@@ -105,13 +105,16 @@ func _house(x: float,z: float,sx: float,sz: float,yaw: float,idx: int) -> void:
     const SEAT := .17
     terrain.put_solid_gable(p+Vector3.UP*(h+.20-SEAT),Vector3(sx+.72,1.54+SEAT,sz+.78),roof,yaw)
     _block(p+Vector3.UP*(h*.5+.08),Vector3(sx,h+.24,sz),yaw)
+    # The door takes the place of one window of the lower row, so both rows stay in line.
+    const DOOR := .18
     for z_side: float in [-1,1]:
-        for u: float in [-.33,-.105,.18,.36]:
+        for u: float in [-.33,-.105,DOOR,.36]:
             for row in (2 if h>4.0 else 1):
+                if z_side<0.0 and row==0 and u==DOOR: continue
                 var local := Vector3(sx*u,1.53+row*1.64,z_side*(sz*.5+.046))
                 _box(p+local.rotated(Vector3.UP,yaw),Vector3(1.05,1.08,.085),DARK,yaw)
                 _box(p+(local+Vector3(0,0,z_side*.053)).rotated(Vector3.UP,yaw),Vector3(.81,.87,.029),Color("#a6bac0") if (idx+row)%3 else CREAM,yaw)
-    var door := Vector3(sx*.24,1.0,-sz*.5-.093).rotated(Vector3.UP,yaw)
+    var door := Vector3(sx*DOOR,1.0,-sz*.5-.093).rotated(Vector3.UP,yaw)
     _box(p+door,Vector3(.95,1.87,.11),WOOD,yaw)
     _box(p+Vector3(sx*.16,h+.89,sz*.25).rotated(Vector3.UP,yaw),Vector3(.51,1.19,.47),RED,yaw)
     _mark()
