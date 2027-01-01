@@ -62,11 +62,12 @@ func _run() -> void:
         arches_closed(body)
         door_opening_closed(body,door)
         seams_closed(body,door)
+        even_shading(body,door)
         old_parts(body)
         driver_sees(body,door)
         wipers_on_the_glass(body)
     else:
-        for name: String in ["body_budget","body_materials","body_frame","lamps_by_side","mirror_symmetry","arches_closed","door_opening_closed","seams_closed","old_parts","driver_sees","wipers_on_the_glass"]:
+        for name: String in ["body_budget","body_materials","body_frame","lamps_by_side","mirror_symmetry","arches_closed","door_opening_closed","seams_closed","even_shading","old_parts","driver_sees","wipers_on_the_glass"]:
             check(false,name+": there is no van_body.glb, van_door.glb or van_wipers.glb")
     no_brand([WHEEL,BODY,DOOR,WIPERS])
     print("VAN_MODEL failures=",failures)
@@ -164,7 +165,7 @@ func wheel_is_everywhere() -> void:
     check(paths.all(func(path: String) -> bool: return path == WHEEL),"every van and the spare have this wheel: %s" % [paths])
     check(not FileAccess.file_exists(OLD_WHEEL),"the former wheel is in no package")
 
-## The surfaces of a model by the names of their materials: the corners of the triangles in the frame of
+## The surfaces of a model by the names of their materials: corners and normals of the triangles in the frame of
 ## the body, and the same for rays.
 func surfaces(path: String) -> Dictionary:
     var found := {}
@@ -177,12 +178,14 @@ func surfaces(path: String) -> Dictionary:
         for i in part.mesh.get_surface_count():
             var arrays := part.mesh.surface_get_arrays(i)
             var corners := PackedVector3Array()
+            var normals := PackedVector3Array()
             for k: int in arrays[Mesh.ARRAY_INDEX]:
                 corners.append(part.global_transform*arrays[Mesh.ARRAY_VERTEX][k])
+                normals.append(part.global_basis*arrays[Mesh.ARRAY_NORMAL][k])
             var rays := TriangleMesh.new()
             rays.create_from_faces(corners)
             var coat: StandardMaterial3D = part.mesh.surface_get_material(i)
-            found[coat.resource_name] = {"corners":corners,"rays":rays,"one_sided":coat.cull_mode == BaseMaterial3D.CULL_BACK}
+            found[coat.resource_name] = {"corners":corners,"normals":normals,"rays":rays,"one_sided":coat.cull_mode == BaseMaterial3D.CULL_BACK}
     scene.free()
     return found
 
@@ -446,6 +449,57 @@ func seams_closed(body: Dictionary, door: Dictionary) -> void:
                         open += 1
                         last = wall[1]+wall[4]*j+wall[2]*i
         check(open == 0,"seams_closed: %s: %d of %d looks go through a seam, the last from %.3v" % [wall[0],open,wall[3]*wall[5]*3,last])
+
+## The shading normal of the paint that one meets on the first metre of a ray, or nothing.
+func shading(paint: Dictionary, from: Vector3, way: Vector3) -> Vector3:
+    var hit: Dictionary = paint.rays.intersect_segment(from,from+way)
+    if hit.is_empty():
+        return Vector3.ZERO
+    var corner: int = hit.face_index*3
+    var share := Geometry3D.get_triangle_barycentric_coords(hit.position,paint.corners[corner],paint.corners[corner+1],paint.corners[corner+2])
+    return (paint.normals[corner]*share.x+paint.normals[corner+1]*share.y+paint.normals[corner+2]*share.z).normalized()
+
+## Along a level line the normals of a pressed wall lean all the same way: where the lean jumps from triangle to
+## triangle, the paint has blotches. On the flat walls the whole line counts, on the round ends 10 cm of it.
+func even_shading(body: Dictionary, door: Dictionary) -> void:
+    var hollow := func(p: Vector3) -> bool: # fillers, louvres, headlamps, corner lamps
+        return (absf(p.x) > 0.8 and ((p.z > -0.62 and p.z < 0.11 and p.y > 0.40 and p.y < 0.62) or (p.z > -0.60 and p.z < -0.44 and p.y > 0.72 and p.y < 0.90))) \
+            or (p.z < -1.8 and (Vector2(absf(p.x)-0.596,p.y-0.676).length() < 0.17 or Vector2(absf(p.x)-0.658,p.y-0.430).length() < 0.07))
+    for wall: Array in [
+        # name, surface, start of the line, its end, lowest and highest line, way of the looks, length that counts, degrees
+        ["left side",body,Vector3(-1.5,0,-0.80),Vector3(-1.5,0,1.60),0.30,1.50,Vector3.RIGHT,9.0,4.0],
+        ["right side before the door",body,Vector3(1.5,0,-0.80),Vector3(1.5,0,-0.30),0.30,1.50,Vector3.LEFT,9.0,4.0],
+        ["right side behind the door",body,Vector3(1.5,0,0.69),Vector3(1.5,0,1.60),0.30,1.50,Vector3.LEFT,9.0,4.0],
+        ["side door",door,Vector3(1.5,0,-0.24),Vector3(1.5,0,0.64),0.30,1.50,Vector3.LEFT,9.0,4.0],
+        ["left rear door",body,Vector3(-0.66,0,2.7),Vector3(-0.03,0,2.7),0.36,1.48,Vector3.FORWARD,9.0,4.0],
+        ["right rear door",body,Vector3(0.03,0,2.7),Vector3(0.66,0,2.7),0.36,1.48,Vector3.FORWARD,9.0,4.0],
+        ["left front door",body,Vector3(-1.5,0,-1.50),Vector3(-1.5,0,-0.85),0.30,1.08,Vector3.RIGHT,9.0,4.0],
+        ["right front door",body,Vector3(1.5,0,-1.50),Vector3(1.5,0,-0.85),0.30,1.08,Vector3.LEFT,9.0,4.0],
+        ["nose",body,Vector3(-0.80,0,-2.7),Vector3(0.80,0,-2.7),0.64,1.00,Vector3.BACK,0.10,5.0],
+        ["nose left of the grille",body,Vector3(-0.85,0,-2.7),Vector3(-0.49,0,-2.7),0.30,0.64,Vector3.BACK,0.10,5.0],
+        ["nose right of the grille",body,Vector3(0.49,0,-2.7),Vector3(0.85,0,-2.7),0.30,0.64,Vector3.BACK,0.10,5.0],
+        ["left rear corner",body,Vector3(-0.90,0,2.7),Vector3(-0.76,0,2.7),0.30,1.48,Vector3.FORWARD,0.10,5.0],
+        ["right rear corner",body,Vector3(0.76,0,2.7),Vector3(0.90,0,2.7),0.30,1.48,Vector3.FORWARD,0.10,5.0]]:
+        var worst := 0.0
+        var where := Vector3.ZERO
+        var start: Vector3 = wall[2]
+        var along: Vector3 = (wall[3]-start).normalized()
+        var count := int(start.distance_to(wall[3])/0.01)+1
+        for j in int((wall[5]-wall[4])/0.01)+1:
+            var leans := []
+            for i in count:
+                var from: Vector3 = start+along*0.01*i+Vector3.UP*(wall[4]+j*0.01)
+                if hollow.call(from+wall[6]*0.6):
+                    continue
+                var normal := shading(wall[1].olive,from,wall[6])
+                if normal.dot(wall[6]) < -0.25: # not a fold at an edge, nor the wall behind a window
+                    leans.append([i*0.01,rad_to_deg(asin(normal.y))])
+            for a: Array in leans:
+                for b: Array in leans:
+                    if b[0] > a[0] and b[0]-a[0] <= wall[7] and absf(a[1]-b[1]) > worst:
+                        worst = absf(a[1]-b[1])
+                        where = start+along*a[0]+Vector3.UP*(wall[4]+j*0.01)
+        check(worst <= wall[8],"even_shading: %s: along a level line the normals lean by %.1f degrees more or less, at most %.1f; the worst line at %.2v" % [wall[0],worst,wall[8],where])
 
 func inside(corners: PackedVector3Array, box: AABB) -> int:
     var count := 0

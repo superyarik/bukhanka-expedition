@@ -14,7 +14,8 @@ wheel   One mesh for all wheels, the axle on X, two surfaces: `rubber` and `rim`
 
 body    The body with the cabin, the side door and the two wipers, all in the frame of the body: nose to -Z,
         +X on the right, the wheel centres at y 0 and z +-1.15. From the finer source come the panels of the
-        shell: it shades cleanly without a normal map. From the coarser one: glass, seals, mirrors, hinges,
+        shell, with normals laid anew: its own follow long uneven triangles, which show as light and dark
+        patches without its normal map. From the coarser one: glass, seals, mirrors, hinges,
         handles, bumpers. Laid again with fewer triangles: the roof with its ribs, the gutter, the lamps, the
         grille, the seams, the arches and the underside, which show what the sources have only in textures.
         From the former body of the game: seats, bench, transfer case, emblem; the dashboard and the panels
@@ -78,7 +79,7 @@ ROOF_COLUMNS = [0.0, 0.22, 0.42, 0.57, 0.68, 0.755, 0.80, 0.823]  # out from the
 ROOF_CAPS = (-1.30, 1.66)  # beyond these the rows follow the round ends
 RIBS, RIB = (-0.747, -0.278, 0.190, 0.658, 1.126, 1.594), 0.024  # where the ribs are and half their width
 GUTTER = ((0.0, 1.532), (0.015, 1.539), (0.015, 1.552), (-0.004, 1.549))  # its section: out from the rim, height
-BELT = (0.25, 0.45, 0.66, 0.86, 0.94, 0.985, 1.012, 1.04, 1.30)  # heights at which the walls bend
+BELT = (0.25, 0.45, 0.66, 0.88, 0.941, 0.981, 1.006, 1.031, 1.30)  # heights at which the walls bend
 
 # Middles of the lamps, on the right: x, y and what else they need.
 HEAD, CORNER = (0.596, 0.676), (0.658, 0.430)
@@ -92,13 +93,18 @@ BAR_STEP, BAR_WIDE = 0.055, 0.0085
 ARCH = [(-0.429, 0.100), (-0.429, 0.1685), (-0.387, 0.338), (-0.335, 0.4135), (-0.2945, 0.4238),
         (0.2945, 0.4238), (0.335, 0.4135), (0.387, 0.338), (0.429, 0.1685), (0.429, 0.100)]  # z from the axle, height
 ARCH_INNER = (0.415, 0.547)  # the inner walls of the front and the rear arches; a wheel at full lock reaches to 0.42
+# How far the normals of the side and rear walls look up, in degrees: height, lean. The last four are the belt.
+LEAN = ((0.24, -7.0), (0.32, -5.5), (0.40, -3.8), (0.48, -2.4), (0.56, -1.1), (0.64, 0.2), (0.72, 1.6), (0.80, 3.6), (0.88, 7.0),
+        (0.941, 11.0), (0.981, 29.0), (1.006, 30.0), (1.031, 7.5))
+FLAT_FROM = (-1.75, -1.60)  # z from where on the walls are flat; before it the nose goes round
+ROUND = (0.72, 1.92)  # |x| and z from where on the rear corners go round
+SPREAD = (0.025, 0.035)  # round a point the normals are averaged over this: on the walls, and on the nose, dented round its lamps
 PILLAR_SEAM = [(0.165, -1.816), (0.391, -1.812), (0.541, -1.806), (0.651, -1.802), (0.731, -1.797), (0.821, -1.786), (0.891, -1.769),
                (0.941, -1.751), (0.970, -1.738), (0.996, -1.722), (1.016, -1.705), (1.031, -1.695), (1.091, -1.664), (1.251, -1.579),
                (1.411, -1.494), (1.525, -1.434)]  # y and z: before the front doors
 REAR_SEAM = [(0.322, 0.712), (0.45, 0.713), (0.66, 0.713), (0.88, 0.713), (0.94, 0.713), (0.98, 0.709), (0.995, 0.705), (1.005, 0.701),
              (1.011, 0.699), (1.018, 0.696), (1.04, 0.693), (1.30, 0.6845), (1.52, 0.677)]  # y and x: beside the rear doors
-CORNER_SEAM = [(0.915, 0.194, 1.929), (0.932, 0.391, 1.947), (0.939, 0.651, 1.950), (0.931, 0.869, 1.938),
-               (0.923, 0.941, 1.929), (0.884, 1.016, 1.945), (0.823, 1.501, 1.884), (0.813, 1.545, 1.881)]  # of side and rear
+
 PAN = 0.232  # the floor from below
 PAN_FRONT = [(0.0, 0.235, -2.016), (0.438, 0.235, -2.006), (0.710, 0.235, -1.985), (0.772, 0.234, -1.967), (0.836, 0.190, -1.920), (0.870, 0.146, -1.867)]
 PAN_REAR = [(0.0, 0.286, 2.072), (0.691, 0.286, 2.070), (0.759, 0.285, 2.069), (0.839, 0.231, 2.035), (0.883, 0.199, 1.970)]  # x, y, z
@@ -225,7 +231,7 @@ class Source:
 
 def labels(corners):
     """A number for every triangle, the same within a part that touches no other."""
-    _, place = np.unique(np.round(corners.reshape(-1, 3), 5), axis=0, return_inverse=True)
+    _, place = np.unique(np.round(corners.reshape(-1, corners.shape[2]), 5) + 0.0, axis=0, return_inverse=True)
     place = place.reshape(-1, 3)
     label = np.arange(place.max() + 1)
     while True:
@@ -530,8 +536,8 @@ class Skin:
         self.points = np.concatenate([part.points for part in parts])
         self.normals = np.concatenate([part.normals for part in parts])
 
-    def reach(self, start, way):
-        """The nearest point that a ray meets."""
+    def reach(self, start, way, normal=False):
+        """The nearest point that a ray meets, with `normal` also how the surface is shaded there."""
         start, way = np.array(start, float), np.array(way, float)
         a, one, two = self.points[:, 0], self.points[:, 1] - self.points[:, 0], self.points[:, 2] - self.points[:, 0]
         across = np.cross(way, two)
@@ -543,7 +549,11 @@ class Skin:
         v, far = turned.dot(way) / size, (two * turned).sum(1) / size
         good &= (u > -1e-6) & (v > -1e-6) & (u + v < 1.0 + 1e-6) & (far > 0.0)
         assert good.any(), "nothing from %s along %s" % (start, way)
-        return start + way * far[good].min()
+        at = start + way * far[good].min()
+        if not normal:
+            return at
+        best = int(np.argmin(np.where(good, far, np.inf)))
+        return at, np.array([1.0 - u[best] - v[best], u[best], v[best]]).dot(self.normals[best])
 
     def above(self, x, z):
         """The point and the normal of a roof at x, z; beside its rim those of the rim."""
@@ -614,6 +624,92 @@ def hollows(part):
     return Part(part.node, part.points, normals)
 
 
+def outer(part):
+    """Which triangles of a panel are its outside: the largest of the groups that share points with one normal."""
+    label = labels(np.concatenate([part.points, np.round(part.normals, 2)], 2))
+    size = np.linalg.norm(np.cross(part.points[:, 1] - part.points[:, 0], part.points[:, 2] - part.points[:, 0]), axis=1)
+    groups = np.unique(label)
+    return label == groups[int(np.argmax([size[label == one].sum() for one in groups]))]
+
+
+def cut(part, y, least):
+    """The panel with a row of points at a height: a triangle that reaches over it by `least` on both sides is divided there."""
+    points, normals = [], []
+    for spots, ways in zip(part.points, part.normals):
+        over = spots[:, 1] - y
+        if over.min() > -least or over.max() < least:
+            points.append(spots)
+            normals.append(ways)
+            continue
+        ring = []
+        for i in range(3):
+            k = (i + 1) % 3
+            ring.append((spots[i], ways[i], over[i]))
+            if min(over[i], over[k]) < -least and max(over[i], over[k]) > least:
+                # From the lower end, so that both triangles at an edge get the same point.
+                low, high = (i, k) if over[i] < over[k] else (k, i)
+                share = -over[low] / (over[high] - over[low])
+                ring.append((spots[low] + (spots[high] - spots[low]) * share, ways[low] + (ways[high] - ways[low]) * share, 0.0))
+        for kept in ([p for p in ring if p[2] < least], [p for p in ring if p[2] > -least]):
+            for i in range(1, len(kept) - 1):
+                points.append([p[0] for p in (kept[0], kept[i], kept[i + 1])])
+                normals.append([p[1] for p in (kept[0], kept[i], kept[i + 1])])
+    return Part(part.node, np.array(points), np.array(normals), part.painted)
+
+
+def evened(parts):
+    """The panels with normals that do not follow the triangles of the source, which are long and lie differently
+    from panel to panel: every point of the outside gets the mean of the surface round it. At the belt, where the
+    wall bends within a few centimetres, and round the rear corners, which are dented in the source, the lean of
+    the normals depends on the height alone."""
+    # Rows at the foot of the wall over the belt and, where a triangle would skip it, in the middle of the belt; not in the front.
+    parts = [cut(cut(part, LEAN[-1][0], 0.004), LEAN[-2][0], 0.0095) if part.low[2] > -1.9 else part for part in parts]
+    outside = [outer(part) for part in parts]
+    middles, sizes = [], []
+    for part, own in zip(parts, outside):
+        for a, b, c in part.points[own]:  # cut into small ones of the same size
+            steps = int(np.ceil(max(np.linalg.norm(b - a), np.linalg.norm(c - b), np.linalg.norm(a - c)) / 0.015))
+            i, j = (grid.ravel() for grid in np.meshgrid(np.arange(steps), np.arange(steps)))
+            first, second = i + j < steps, i + j < steps - 1
+            u = np.concatenate([i[first] + 1 / 3, i[second] + 2 / 3]) / steps
+            v = np.concatenate([j[first] + 1 / 3, j[second] + 2 / 3]) / steps
+            middles.append(a + u[:, None] * (b - a) + v[:, None] * (c - a))
+            sizes.append(np.tile(np.cross(b - a, c - a) / steps ** 2, (len(u), 1)))
+    middles, sizes = np.concatenate(middles), np.concatenate(sizes)
+    heights, leans = np.array(LEAN).T
+    known, found = {}, []
+    for part, own in zip(parts, outside):
+        normals = part.normals.copy()
+        for i, k in zip(*np.nonzero(np.repeat(own[:, None], 3, 1))):
+            at, way = part.points[i, k], part.normals[i, k]
+            key = tuple(at.round(4))
+            if key not in known:
+                spread = SPREAD[int(at[2] < FLAT_FROM[0])]
+                near = np.nonzero((np.abs(middles - at) < 3.0 * spread).all(1))[0]
+                near = near[sizes[near].dot(way) > 0.5 * np.linalg.norm(sizes[near], axis=1)]  # not round a hard edge
+                weight = np.exp(-0.5 * ((middles[near] - at) ** 2).sum(1) / spread ** 2)
+                mean = (sizes[near] * weight[:, None]).sum(0)
+                mean /= np.linalg.norm(mean)
+                corner = abs(at[0]) > ROUND[0] and at[2] > ROUND[1]
+                share = np.clip((at[2] - FLAT_FROM[0]) / (FLAT_FROM[1] - FLAT_FROM[0]), 0.0, 1.0) * ((0.0 if corner else LEAN[-4][0]) < at[1] < 1.06)
+                lean = np.arcsin(mean[1]) * (1.0 - share) + np.radians(np.interp(at[1], heights, leans)) * share
+                level = mean[[0, 2]] / np.linalg.norm(mean[[0, 2]]) * np.cos(lean)
+                known[key] = np.array([level[0], np.sin(lean), level[1]])
+            normals[i, k] = known[key]
+        found.append(Part(part.node, part.points, normals, part.painted))
+    return found
+
+
+def thinned(line, least, closed):
+    """Which points of a line to keep: those that lie further than `least` from the line without them."""
+    kept = [0]
+    for i in range(1, len(line) if closed else len(line) - 1):
+        to, between = line[(i + 1) % len(line)] - line[kept[-1]], line[i] - line[kept[-1]]
+        if np.linalg.norm(between - to * between.dot(to) / to.dot(to)) > least:
+            kept.append(i)
+    return kept if closed else kept + [len(line) - 1]
+
+
 def loops(corners, least):
     """The closed lines of open edges, without the points that lie within `least` of the line."""
     after = {}
@@ -625,13 +721,7 @@ def loops(corners, least):
         while line[-1] in after:
             line.append(after.pop(line[-1]))
         line = np.array(line[:-1])
-        kept = [line[0]]
-        for i in range(1, len(line)):
-            to = line[(i + 1) % len(line)] - kept[-1]
-            between = line[i] - kept[-1]
-            if np.linalg.norm(between - to * between.dot(to) / to.dot(to)) > least:
-                kept.append(line[i])
-        found.append(np.array(kept))
+        found.append(line[thinned(line, least, True)])
     return found
 
 
@@ -651,10 +741,10 @@ def sheet(mesh, rows, way, normals=None):
             mesh.face([grid[s] for s in spots], [normals[s[0]][s[1]] for s in spots])
 
 
-def strip(mesh, line, half, way):
+def strip(mesh, line, half, way, normals=None):
     """A band along a line, `half` to each side of it. Paint is seen from both sides, a dull band gets a back."""
     rows = [[np.array(p) - half, np.array(p) + half] for p in line]
-    sheet(mesh, rows, way)
+    sheet(mesh, rows, way, normals)
     if mesh.tint is not None:
         sheet(mesh, [[p - np.array(way) * 0.001 for p in row] for row in rows], -np.array(way))
 
@@ -794,11 +884,12 @@ def seams(paint, dull, walls):
 
     def along(mesh, side, seam, half, deep, aside):
         """Along a seam of a side wall through (y, z); `aside` are the ways along the van to where the wall is measured."""
-        line = []
+        line, normals = [], []
         for y, z in seam:
-            x = min(abs(skin.reach([side * 1.5, np.clip(y, seam[0][0] + 0.02, 1.52), z + way], [-side, 0.0, 0.0])[0]) for way in aside)
-            line.append([side * (x - deep), y, z])
-        strip(mesh, line, np.array([0.0, 0.0, half]), [side, 0.0, 0.0])
+            hits = [skin.reach([side * 1.5, np.clip(y, seam[0][0] + 0.02, 1.52), z + way], [-side, 0.0, 0.0], True) for way in aside]
+            line.append([side * (min(abs(at[0]) for at, _ in hits) - deep), y, z])
+            normals.append([hits[0][1]] * 2)
+        strip(mesh, line, np.array([0.0, 0.0, half]), [side, 0.0, 0.0], None if mesh is dull else normals)
 
     def upright(mesh, side, z, low, half, deep, aside):
         along(mesh, side, [(y, z) for y in [low] + [y for y in BELT if y > low] + [1.54]], half, deep, [aside])
@@ -814,12 +905,16 @@ def seams(paint, dull, walls):
         along(dull, side, [(y, z + 0.003) for y, z in PILLAR_SEAM], 0.010, 0.0015, [0.014, -0.014])
         upright(paint, side, 1.621, 0.147, 0.006, -0.0006, -0.02)
         rear([(side * x, y, (side * (x + 0.023), max(y, 0.35))) for y, x in REAR_SEAM], [0.016, 0.0, 0.0])
-        # Over the seam of side and rear, with the normals that the shell has there.
-        out, line = np.array([side * 0.93, 0.0, 0.37]), np.array(CORNER_SEAM) * [side, 1.0, 1.0]
-        points, normals = (np.concatenate([getattr(part, what).reshape(-1, 3) for part in walls]) for what in ("points", "normals"))
-        near = [normals[(np.linalg.norm(points - p, axis=1) < 0.006) & (normals.dot(out) > 0.7)].mean(0) for p in line]
-        aside = np.array([-side * 0.37, 0.0, 0.93]) * 0.009
-        sheet(paint, [[p + out * 0.0012 - aside, p + out * 0.0012 + aside] for p in line], out, [[n, n] for n in near])
+        # Over the seam of side and rear: the rear edge of the last panel of the side, with its normals.
+        panel, = (part for part in walls if part.within([min(side * 0.78, side * 0.94), 0.13, 1.62], [max(side * 0.78, side * 0.94), 1.55, 1.96])
+                  and part.high[2] > 1.9)
+        own = outer(panel)
+        edge = {p for pair in open_edges(panel.points[own]) for p in pair if p[2] > 1.875}
+        rows = {tuple(p.round(5)): (p, n) for p, n in zip(panel.points[own].reshape(-1, 3), panel.normals[own].reshape(-1, 3)) if tuple(p.round(5)) in edge}
+        rows = sorted(rows.values(), key=lambda row: row[0][1])
+        rows = [rows[i] for i in thinned(np.array([p for p, _ in rows]), 0.001, False)]
+        out, aside = np.array([side * 0.93, 0.0, 0.37]), np.array([-side * 0.37, 0.0, 0.93]) * 0.009
+        sheet(paint, [[p + out * 0.0012 - aside, p + out * 0.0012 + aside] for p, _ in rows], out, [[n, n] for _, n in rows])
     upright(dull, 1.0, -0.268, 0.102, 0.010, 0.0015, -0.02)
     upright(dull, 1.0, 0.664, 0.102, 0.010, 0.0015, 0.02)
     upright(paint, -1.0, -0.272, 0.102, 0.006, -0.0006, -0.02)
@@ -876,8 +971,9 @@ def headlamp(body, side):
                 across = edges[k]
                 tall = share * np.sqrt(max(radius ** 2 - across ** 2, 0.0))
                 swell = 0.020 * (1.0 - (across ** 2 + tall ** 2) / radius ** 2) + (0.0025 if k % 2 else 0.0)
-                spots.append([2.049 + swell, tall, across])
-                normals.append([1.0, 4.0 * tall, 4.0 * across + lean])
+                if [2.049 + swell, tall, across] not in spots:  # at its two sides the lens ends in a point
+                    spots.append([2.049 + swell, tall, across])
+                    normals.append([1.0, 4.0 * tall, 4.0 * across + lean])
             lens.face(spots, normals)
     body["vanlamp_head"].add(aimed(lens, *seat))
 
@@ -979,6 +1075,8 @@ def outside(body, door, fine, coarse):
     gone = [gutter, top] + [part for part in paint if part.high[2] - part.low[2] < 0.02 and part.high[1] - part.low[1] > 1.0]
     gone += [part for low, high in REPLACED for part in take(paint, low, high, 1)]
     walls = [part for part in paint if not any(part is other for other in gone)]
+
+    walls = evened(walls)
 
     def home(part):
         return door if part.node == SIDE_DOOR else body
