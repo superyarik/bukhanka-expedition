@@ -55,6 +55,10 @@ func _probe() -> void:
         return
     check(game.course.exploration_places().any(func(site:Dictionary)->bool: return String(site.id)=="mountain_hangar"),"mountain hangar appears on map")
     check(fleet.parked.size()==2 and fleet.parked.all(func(n:Node3D)->bool: return n.visible and n is StaticBody3D),"both parked donor models have collision and art")
+    var gate: Vector3 = fleet.Layout.root_transform().basis.z
+    check(fleet.parked.all(func(pad: Node3D) -> bool:
+        var names := pad.find_children("*","Label3D",false,false)
+        return names.size()==1 and names[0].global_basis.z.dot(gate)>0.99 and not names[0].double_sided),"the names over the parked vehicles read from the gate and are not mirrored from behind")
     await press("garage_swap")
     check(van.eight_by_eight_variant==-1 and van.wheel_array.size()==4,"U outside hangar does not change standard stock")
     await park(fleet.select_transform(0),0.63)
