@@ -1,9 +1,9 @@
-"""Bake a soft shade of arches, sills and the underside into the vertex colours of the van's body and side door
-(art/van_body.glb, art/van_door.glb), each file by itself, after build_van.py has written them. Only a PC shows it:
-shade_van() of graphics_lighting.gd switches it off on a phone.
+"""Bake a soft shade of arches, filler pockets and the underside into the vertex colours of the van's body
+(art/van_body.glb), after build_van.py has written it. Only a PC shows it: shade_van() of graphics_lighting.gd
+switches it off on a phone.
 Only `COLOR_0` accessors are appended to the GLB: every other accessor, material, node and surface
 stays byte for byte, which the script checks before it writes. `cabin` has its paint in the vertex colours:
-it gets no shade and keeps them.
+it gets no shade and keeps them. The side door gets none: of its paint only the lower edge would be dark.
 Usage: blender --background --factory-startup --python bake_van_shade.py -- [--rebake] body.glb [out.glb]
 `--rebake` takes a file that is shaded already: the old shade goes first.
 (Blender only for its ray casts; `out.glb` defaults to the input.)"""
@@ -29,12 +29,11 @@ DEPTH = 0.65          # the darkest shade is 1 - DEPTH, a share of the screen va
 OPEN, CLOSED = 0.10, 0.70   # share of blocked rays where the shade begins and where it is full
 INSET = 0.02          # metres from the vertex towards its faces, off the shared edge
 LIFT = 0.012          # metres a ray starts above the surface
-# Two painted panels meet with a gap of 2 mm: dark, its walls would show as dashes on the clean paint.
-CRACK = 0.004
-# Paint that faces back or front at the ends has too few vertices for a shade: one dark corner
-# smears over a whole door and reads as dirt. The arches end before END_Z.
+# Paint takes a shade only in the two filler pockets (x, y, z from and to). On the panels and their edges a few dark
+# corners smear over big triangles and read as dirt; and the importer looks at the colours when it makes the
+# levels of detail: shaded edges would keep a phone on the full mesh for 1-2 m more.
 PAINTED = {'olive'}
-END_Z, END_FACING = 1.7, 0.35
+POCKETS = (((0.80, 0.94), (0.40, 0.62), (-0.62, -0.43)), ((-0.94, -0.80), (0.40, 0.62), (-0.08, 0.11)))
 # Full up to the arches, gone above the sills: on the large upper panels a shade reads as dirt.
 FADE_FROM, FADE_TO = 0.40, 0.75
 SIZE = {5121: 'B', 5123: 'H', 5125: 'I', 5126: 'f'}
@@ -89,10 +88,8 @@ def shade(tree, point, normal):
     return 1.0 - DEPTH * (1.0 - high * high * (3.0 - 2.0 * high)) * t * t * (3.0 - 2.0 * t)
 
 
-def in_a_crack(tree, point, normal):
-    """Does another wall look back at this one from less than CRACK away?"""
-    hit = tree.ray_cast(point + normal * 0.0005, normal, CRACK)
-    return hit[0] is not None and hit[1].dot(normal) < -0.9
+def in_a_pocket(point):
+    return any(all(low < value < high for value, (low, high) in zip(point, box)) for box in POCKETS)
 
 
 def bake(doc, blob):
@@ -110,17 +107,11 @@ def bake(doc, blob):
                 points += own
                 faces += [[base + i for i in t] for t in triangles]
             if name in SHADED:
-                entry = shaded.setdefault(position, {'points': own, 'triangles': [], 'clean': set(),
+                entry = shaded.setdefault(position, {'points': own, 'triangles': [],
                                                      'painted': name in PAINTED,
                                                      'normals': values(doc, blob, part['attributes']['NORMAL'], 3)})
                 assert entry['normals'] and len(entry['points']) == len(own)
                 entry['triangles'] += triangles
-                if name in PAINTED:
-                    for triangle in triangles:
-                        a, b, c = (own[i] for i in triangle)
-                        face = (b - a).cross(c - a)
-                        if abs((a.z + b.z + c.z) / 3.0) > END_Z and abs(face.z) > END_FACING * face.length:
-                            entry['clean'].update(triangle)
     base = len(points)
     points += [Vector((x, GROUND_Y, z)) for x, z in ((-6, -6), (6, -6), (6, 6), (-6, 6))]
     faces.append([base, base + 1, base + 2, base + 3])
@@ -140,7 +131,7 @@ def bake(doc, blob):
             step = inward[i] - normal * inward[i].dot(normal)
             if step.length > INSET:
                 step *= INSET / step.length
-            clean = i in entry['clean'] or entry['painted'] and in_a_crack(tree, point + step, normal)
+            clean = entry['painted'] and not in_a_pocket(point)
             row.append(1.0 if clean else shade(tree, point + step, normal))
         colours[position] = row
     return colours

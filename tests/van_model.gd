@@ -19,7 +19,7 @@ const FORMER_COLOURS := {"dashboard":Color(0.3424,0.3624,0.3542),"seat vinyl":Co
     "Interior warm gray":Color(0.6180,0.6012,0.5371),"Bench charcoal blue":Color(0.3354,0.3915,0.4128),"Cabin rubber floor":Color(0.2151,0.2321,0.2151)}
 const BODY_SURFACES := ["olive","bumper","underside","steel","Clear glazing","cabin","vanlamp_head","vanlamp_reverse","vanlamp_tail","vanlamp_stop","vanlamp_corner_l","vanlamp_corner_r","vanlamp_blinker_l","vanlamp_blinker_r"]
 const DOOR_SURFACES := ["olive","Clear glazing","cabin"]
-const COLOURED := ["cabin","olive","bumper","underside","steel"] # the cabin has its paint in the vertices, the others the shade of bake_van_shade.py
+const SHADED := ["olive","bumper","underside","steel"] # of the body: the shade of bake_van_shade.py is in their vertices
 const MOST_TRIANGLES := 16200 # body, door and wipers
 const MOST_SURFACES := 28 # with the four wheels
 const AXLE_Z := 1.15 # half the wheelbase
@@ -105,14 +105,24 @@ func wheel_budget() -> void:
     for i in mesh.get_surface_count():
         triangles += mesh.surface_get_arrays(i)[Mesh.ARRAY_INDEX].size()/3
     check(triangles <= 1850,"wheel_budget: %d triangles, at most 1850" % triangles)
-    var plain: Variant = ShaderWarmup._shader_of(former_shaders()[0])
+    # The door of the van has plain materials seen from both sides, as the wheel has: one shader for all.
+    var known := {}
+    var door := only_mesh_of(DOOR)
+    for i in door.get_surface_count():
+        known[[ShaderWarmup._shader_of(door.surface_get_material(i)),door.surface_get_format(i)]] = true
     for i in mesh.get_surface_count():
         var material := mesh.surface_get_material(i) as StandardMaterial3D
-        check(ShaderWarmup._shader_of(material) == plain and FORMER_FORMATS.has(mesh.surface_get_format(i)),"wheel_budget: %s needs no shader and no vertex format of its own" % names[i])
+        check(known.has([ShaderWarmup._shader_of(material),mesh.surface_get_format(i)]),"wheel_budget: %s needs no shader and no vertex format of its own" % names[i])
         check(material.albedo_texture == null and material.normal_texture == null,"wheel_budget: %s has no texture" % names[i])
         check(VanGrime.Tires.has(names[i]),"wheel_budget: %s takes the mud" % names[i])
     check(VanGrime.Tires.size() == names.size(),"wheel_budget: the mud asks for no surface that is gone: %s" % [VanGrime.Tires])
     part.queue_free()
+
+func only_mesh_of(path: String) -> Mesh:
+    var scene: Node = load(path).instantiate()
+    var mesh: Mesh = scene.find_children("*","MeshInstance3D",true,false)[0].mesh if not scene is MeshInstance3D else scene.mesh
+    scene.free()
+    return mesh
 
 func wheel_fits() -> void:
     var part := only_mesh(WHEEL)
@@ -285,7 +295,7 @@ func body_materials() -> void:
         for i in mesh.get_surface_count():
             var material := mesh.surface_get_material(i) as StandardMaterial3D
             var coloured := mesh.surface_get_arrays(i)[Mesh.ARRAY_COLOR] != null
-            check(coloured == (names[i] in COLOURED),"body_materials: %s: colours in the vertices only for the cabin and the baked shade" % names[i])
+            check(coloured == (names[i] == "cabin" or path == BODY and names[i] in SHADED),"body_materials: %s %s: colours in the vertices only for the cabin and the shade of the body" % [path.get_file(),names[i]])
             if names[i] == "cabin":
                 check(ShaderWarmup._shader_of(material) == ShaderWarmup._shader_of(batch) and material.albedo_color.is_equal_approx(Color.WHITE),"body_materials: the cabin has the shader of the batches of prop_batch.gd")
                 var tints := {}
