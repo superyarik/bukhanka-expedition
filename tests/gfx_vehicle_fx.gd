@@ -190,6 +190,7 @@ func one_effect_per_contact() -> void:
         [Vector2(-418,430),"one_effect_per_contact: rolling in the quarry",8.0,0.0,0.0,"dust" if dusty else ""],
         [Vector2(-340,545),"one_effect_per_contact: the gravel beside the clay",8.0,0.0,0.0,"dust" if dusty else ""],
         [Vector2(-375,-91),"one_effect_per_contact: asphalt",8.0,8.0,1.0,""],
+        [road(8),"one_effect_per_contact: the first metres of the road, hard for the wheels though brown",8.0,8.0,1.0,""],
         # Green ground where no plants may stand, so that grass_coverage is 0.
         [Vector2(-79,-359),"no_dust_on_green: rolling on the bank of the pond",8.0,0.0,0.0,""],
         [Vector2(-79,-359),"no_dust_on_green: spinning on the bank of the pond",0.0,8.0,1.0,"clods"],
@@ -255,6 +256,8 @@ func the_border_does_not_flicker() -> void:
 func rock(z: float,way: float) -> int:
     fx.reset_emitters()
     var wheel: Wheel = car.wheel_array[2]
+    wheel.local_velocity = Vector3.ZERO
+    wheel.spin = 8.0/wheel.tire_radius # only a wheel with dust to raise asks for the ground
     var turns := 0
     var was := -1
     for i in 120:
