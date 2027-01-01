@@ -69,13 +69,11 @@ func _init() -> void:
     var mesh := ArrayMesh.new()
     var arrays := []
     arrays.resize(Mesh.ARRAY_MAX)
-    # An octagon round the ring: a square would draw a fifth more of nothing.
-    var rim := PackedVector3Array()
-    for i in 8:
-        var at := Vector2.from_angle(TAU*(i+0.5)/8.0)/cos(TAU/16.0)
-        rim.append(Vector3(at.x,0.0,at.y))
-    arrays[Mesh.ARRAY_VERTEX] = rim
-    arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0,1,2,0,2,3,0,3,4,0,4,5,0,5,6,0,6,7])
+    # Half a ring on each side: x the side, y the way round it, z the rim or the inside. The shader lays
+    # both out, so that they cover little more than the wave.
+    arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-1,0,1),Vector3(-1,0,0),Vector3(-1,0.5,1),Vector3(-1,1,0),Vector3(-1,1,1),
+        Vector3(1,0,1),Vector3(1,0,0),Vector3(1,0.5,1),Vector3(1,1,0),Vector3(1,1,1)])
+    arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0,1,2,1,2,3,2,3,4,5,6,7,6,7,8,7,8,9])
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     var material := ShaderMaterial.new()
     material.shader = load(WAVE)

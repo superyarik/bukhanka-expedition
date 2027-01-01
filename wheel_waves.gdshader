@@ -14,11 +14,11 @@ const float SWELL = 0.4;      // more at speed: the waves must come out from und
 const float SPREAD = 1.2;     // metres a second: how fast a ring grows
 const float CARRIED = 0.2;    // of the speed of the stream: with all of it the wake would lie on one side of the van
 const float CREST = 0.84;     // where the crest stands on the way from the middle to the rim
+const float ARC = 0.56;       // how much of a ring its wave takes, as a part of the way ahead
 
-varying vec2 disc;            // the place on the ring, 1 at its rim
+varying vec2 disc;            // the place on the ring, 1 at its rim: x aside, y ahead of the wheel
 varying vec2 banks;           // metres to the two banks
-varying flat vec3 bow;        // xy the way of the wheel, z where on the ring its wave stands highest, -1..1
-varying flat vec2 strength;   // x of the whole ring, y how much of it only towards the bow
+varying flat vec4 wave;       // its strength, where ahead it stands highest, how far it is an arc, how far it has one crest only
 
 void vertex() {
     // The matrix of an instance holds no axes but numbers:
@@ -27,17 +27,22 @@ void vertex() {
     vec2 run = MODEL_MATRIX[1].xy;
     vec3 stream = MODEL_MATRIX[2].xyz;
     float age = (now - born.x) / LIFE;
-    float pace = length(run);
     float still = clamp(1.0 - age, 0.0, 1.0);
-    bow = vec3(run / max(pace, 0.01), min(SPREAD / max(pace, 0.01), 0.8));
-    strength = vec2(smoothstep(0.0, 0.08, age) * smoothstep(0.0, 0.7, still), smoothstep(0.3, 1.2, pace));
-    disc = VERTEX.xz;
-    // The side without a wave is not drawn.
-    disc -= bow.xy * min(dot(disc, bow.xy) - bow.z + 0.8, 0.0) * step(1.2, pace);
-    vec2 out_there = disc * mix(SIZE.y + SWELL * smoothstep(2.0, 6.0, pace), SIZE.x, still * sqrt(still)) / CREST;
-    banks = born.yz + vec2(1.0, -1.0) * dot(out_there, vec2(-stream.y, stream.x));
+    float pace = length(run);
+    vec2 ahead = pace > 0.01 ? run / pace : vec2(0.0, 1.0);
+    // Rings in a row are the wake: only where they meet does a wave stand, as at the bow of a boat.
+    float bow = min(SPREAD / max(pace, 0.01), 0.8);
+    wave = vec4(smoothstep(0.0, 0.08, age) * smoothstep(0.0, 0.7, still), bow, smoothstep(0.2, 0.8, pace), smoothstep(2.0, 5.0, pace));
+    // Each half of the mesh is drawn round its side of the ring, only as far as there is a wave.
+    vec2 arc = wave.z < 1.0 ? vec2(0.0, PI) : acos(vec2(min(bow + ARC, 1.0), bow - ARC));
+    float angle = mix(arc.x, arc.y, VERTEX.y);
+    float inside = wave.z < 1.0 ? 0.0 : mix(0.15, 0.52, wave.w);
+    disc = vec2(VERTEX.x * sin(angle), cos(angle)) * (VERTEX.z > 0.5 ? 1.0 / cos((arc.y - arc.x) * 0.25) : inside);
+    float size = mix(SIZE.y + SWELL * smoothstep(2.0, 6.0, pace), SIZE.x, still * sqrt(still)) / CREST;
+    vec2 off = (ahead * disc.y + vec2(ahead.y, -ahead.x) * disc.x) * size;
+    banks = born.yz + vec2(1.0, -1.0) * dot(off, vec2(-stream.y, stream.x));
     vec3 world = MODEL_MATRIX[3].xyz;
-    world.xz += out_there + stream.xy * stream.z * CARRIED * age * LIFE;
+    world.xz += off + stream.xy * stream.z * CARRIED * age * LIFE;
     // A dead ring is put behind the camera.
     VERTEX = age < 1.0 ? (VIEW_MATRIX * vec4(world, 1.0)).xyz : vec3(0.0, 0.0, 1.0);
 }
@@ -49,13 +54,14 @@ float hump(float x) {
 
 void fragment() {
     float far = length(disc);
-    // Rings in a row are the wake: only where they meet does a wave stand, as behind a boat.
-    float side = mix(1.0, hump((dot(disc, bow.xy) / max(far, 0.01) - bow.z) * 1.25), strength.y);
-    float crest = hump((far - CREST) * 7.0) + 0.5 * hump((far - 0.48) * 7.0);
-    float trough = hump((far - 0.66) * 7.0) + 0.5 * hump((far - 0.30) * 7.0);
-    float shore = smoothstep(0.0, 0.35, min(banks.x, banks.y));
-    vec2 seen = vec2(crest * 0.9, trough * 0.7) * side * strength.x * shore;
-    vec3 light = mix(sky_low, vec3(0.90) * daylight * min(daylight.g + 0.4, 1.0), 0.6); // dimmer at night, as the foam of the water
+    float second = 0.5 - 0.5 * wave.w;
+    float crest = hump((far - CREST) * 7.0) + second * hump((far - 0.48) * 7.0);
+    float trough = hump((far - 0.66) * 7.0) + second * hump((far - 0.30) * 7.0);
+    float here = wave.x * mix(1.0, hump((disc.y / max(far, 0.01) - wave.y) / ARC), wave.z);
+    here *= smoothstep(0.0, 0.35, min(banks.x, banks.y)); // none on the dry bank
+    vec2 seen = vec2(crest * 0.9, trough * 0.7) * here;
+    // Dimmer at night, by the measure of the foam on the water.
+    vec3 light = mix(sky_low, vec3(0.90) * daylight * min(daylight.g + 0.4, 1.0), 0.6);
     vec3 dark = vec3(0.09, 0.16, 0.16) * daylight;
     ALPHA = seen.x + seen.y;
     ALBEDO = mix(dark, light, seen.x / max(ALPHA, 0.001));
