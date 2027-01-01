@@ -94,6 +94,8 @@ var light_button_label: Label
 var fog_button: TouchScreenButton
 var fog_button_label: Label
 var cabin_look := Vector2.ZERO
+var cabin_paint: Array[Material] = [] # of the van and of its side door
+var cabin_first := false
 const ORBIT_DEFAULT_PITCH := PI / 7.0
 const ORBIT_DEFAULT_DISTANCE := 7.9
 var camera_mode := 0
@@ -365,6 +367,7 @@ func _ready() -> void:
     taxi.setup(course,car,body_art,_notify)
     if is_instance_valid(taxi.door_art):
         _apply_cabin_glass(taxi.door_art)
+        _take_cabin_paint(taxi.door_art)
     grime=VanGrime.new()
     grime.name="VanGrime"
     add_child(grime)
@@ -550,6 +553,7 @@ func _make_car() -> void:
         car.add_child(graphic)
         body_art = graphic
         _apply_cabin_glass(graphic)
+        _take_cabin_paint(graphic)
         GraphicsLighting.shade_van(graphic,_graphics_profile().van_shade and not GraphicsProfile.disabled("van_shade"))
         if ResourceLoader.exists(SHARK_PATH):
             var toy_model: PackedScene = load(SHARK_PATH)
@@ -594,6 +598,24 @@ func _apply_cabin_glass(graphic: Node3D) -> void:
             glass.cull_mode = BaseMaterial3D.CULL_DISABLED
             glass.render_priority = 2
             mesh_node.set_surface_override_material(i,glass)
+
+func _take_cabin_paint(graphic: Node3D) -> void:
+    for part: MeshInstance3D in graphic.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count():
+            var material := part.mesh.surface_get_material(i)
+            if material!=null and material.resource_name=="cabin":
+                material.render_priority = 0
+                cabin_paint.append(material)
+
+## Without a depth prepass (phones have none) opaque things are drawn by priority, then distance, then shader. By the
+## shader the shell of the van comes before the cabin that hides half of it from the driver: a quarter of the picture
+## was shaded twice. So inside the cabin comes first. Outside the shell hides the cabin, and the order stays.
+func _draw_cabin_first(first: bool) -> void:
+    if cabin_first==first:
+        return
+    cabin_first = first
+    for material in cabin_paint:
+        material.render_priority = -1 if first else 0
 
 func _temp_body() -> void:
     var olive := Color("#899965")
@@ -1918,6 +1940,7 @@ func _camera(dt: float) -> void:
         target_fov = clampf((69.0 if camera_mode == DRIVER_MODE else 59.0)*zoom_visual,39.0,88.0)
     chase.fov = lerpf(chase.fov,target_fov,1.0-exp(-12.0*dt))
     chase.near = .035 if _inside_camera() else .075
+    _draw_cabin_first(_inside_camera())
     if _inside_camera():
         var rear := camera_mode == REAR_CABIN_MODE
         var seat := Vector3(.09,1.395,-.73) if rear else Vector3(-.48,1.35,-1.235)
