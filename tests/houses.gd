@@ -7,8 +7,6 @@ const AIR := 0.10 # m between two openings, and from an opening to the edge of i
 const HOUSES := 22 # 13 in the settlement, 2 at the station, 7 log cabins
 const MILL := Vector2(6,235) # stands over its stream, not on the ground
 const ROADSIDE := 1.0 # m from a house with its plinth and step to the edge of a road
-## A road line runs through this one in the outer row of the settlement, known and left where it is.
-const ON_A_LINE := [Vector2(-400,-45)]
 
 class CapturedTerrain extends "res://expedition_terrain.gd":
     var parts := {} # kind -> [transform, size]
@@ -51,7 +49,6 @@ func _probe() -> void:
     var boards: Array[Node] = course.find_children("*","Label3D",true,false)
     var roads: Array[PackedVector2Array] = course.map_paths() # the same lines as in _road_distance and route_distance
     var verge := [INF,""] # the least way from a house to the middle of a road
-    var known := PackedStringArray()
     for wall: Array in course.parts.box:
         var size: Vector3 = wall[1]
         var at: Transform3D = wall[0]
@@ -82,8 +79,7 @@ func _probe() -> void:
                 if air>hover[0]: hover = [air,"%.0f %.0f" % [at.origin.x,at.origin.z]]
         var middle := Vector2(at.origin.x,at.origin.z)
         var way := _to_road(roads,middle,at.basis.get_euler().y,foot)
-        if ON_A_LINE.any(func(one: Vector2) -> bool: return one.distance_to(middle)<1.0): known.append("%.0f %.0f: %.1f m" % [middle.x,middle.y,way])
-        elif way<verge[0]: verge = [way,"%.0f %.0f" % [middle.x,middle.y]]
+        if way<verge[0]: verge = [way,"%.0f %.0f" % [middle.x,middle.y]]
         for side: float in [-1.0,1.0]:
             var openings: Array[Rect2] = [] # seen from the front, y upwards from the middle of the wall
             for part: Array in course.parts.box:
@@ -126,7 +122,7 @@ func _probe() -> void:
     check(flush[0]>=0.02,"the doors stand before the plinth, so that they do not flicker: %.3f m at %s" % flush)
     check(boards.size()>50 and buried.is_empty(),"no sign is inside a wall (%d signs; %s)" % [boards.size(),buried])
     var clear: float = course.HALF_WIDTH+ROADSIDE
-    check(verge[0]>=clear,"no house stands on a road, %.2f m from its middle or more: %.2f at %s (known: %s)" % [clear,verge[0],verge[1],known])
+    check(verge[0]>=clear,"no house stands on a road, %.2f m from its middle or more: %.2f at %s" % [clear,verge[0],verge[1]])
     _cardboard(course.get_node("CardboardTown/Buildings"))
     quit(int(failures>0))
 

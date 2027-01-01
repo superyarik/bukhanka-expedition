@@ -159,7 +159,9 @@ func _town() -> void:
         for x: float in [-415,-400,-369,-341]:
             if (z==-108 and x==-369.0) or (z==-74 and (x==-369.0 or x==-341.0)):
                 continue
-            _house(x,z,7.8+float(i%3)*1.12,6.6+float(i%2)*1.2,0.0 if z < -89 else PI,i)
+            # The road from the hutor comes in past this corner: its house stands 5 m aside.
+            var aside := Vector2(-5.0,-2.2) if x==-400.0 and z==-45.0 else Vector2.ZERO
+            _house(x+aside.x,z+aside.y,7.8+float(i%3)*1.12,6.6+float(i%2)*1.2,0.0 if z < -89 else PI,i)
             i+=1
     _garage(-369,-108)
     _sign(-321,-95,"ПОСЁЛОК СЕВЕРНЫЙ",PI*.5,MOSS,4.1)
