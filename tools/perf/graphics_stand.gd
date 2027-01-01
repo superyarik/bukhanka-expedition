@@ -224,11 +224,11 @@ func _sample(span: float, over := Callable()) -> Dictionary:
         var now := Time.get_ticks_usec()
         gaps.append((now-last)/1000.0)
         last = now
-        if mode=="cold":
+        if mode in ["cold","ride"]:
             states.append(_state())
             if states.size()>3:
                 states.pop_front()
-            if gaps[-1]>200.0:
+            if gaps[-1]>(200.0 if mode=="cold" else 60.0):
                 _print_long(gaps.size(),gaps[-1],states)
         calls.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
         prims.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
@@ -242,7 +242,7 @@ func _state() -> Dictionary:
         "smoke":lab.drift_smoke.puffs.filter(func(puff: CPUParticles3D) -> bool: return puff.emitting).size(),
         "snow":int(lab.winter.snow.visible),"night":int(lab.day_night.enabled)}
 
-## A frame of seconds: where the van was and what appeared in the two frames before it.
+## A long frame: where the van was and what appeared in the two frames before it.
 func _print_long(frame: int, gap: float, states: Array[Dictionary]) -> void:
     var at: Vector3 = lab.car.global_position
     print("GFX_LONG,frame=%d,ms=%.0f,at=%.1f %.1f %.1f,before=%s,then=%s,now=%s" % [frame,gap,at.x,at.y,at.z,
