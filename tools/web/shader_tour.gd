@@ -2,8 +2,10 @@ extends Node
 ## The drive that shader_list.cjs records: whatever draws something new, in the order in which a player is likely to
 ## meet it. It gets into an exported game through override.cfg in the memory of the page; no package holds it.
 ## A step that has not done its work is an error, and an error stops the recording.
-const PLACES := {"start":Vector2(2,60),"mill":Vector2(-372,17),"quarry":Vector2(-418,495),"town":Vector2(-81,-289),
-    "road":Vector2(0,226),"stone ford":Vector2(468,50),"hangar":Vector2(440,341)}
+const Temple = preload("res://lost_temple_layout.gd")
+var places := {"start":Vector2(2,60),"mill":Vector2(-372,17),"quarry":Vector2(-418,495),"town":Vector2(-81,-289),
+    "road":Vector2(0,226),"stone ford":Vector2(468,50),"hangar":Vector2(440,341),"garage":Vector2(-369,-95),
+    "temple":Vector2(Temple.origin().x,Temple.origin().z+Temple.HALF+2.0)}
 
 var game: Node3D
 
@@ -13,43 +15,47 @@ func _ready() -> void:
 func _run() -> void:
     await get_tree().process_frame
     game = get_tree().current_scene
-    if game.warmup.running:
-        await game.warmup.finished
+    while not game.warmup.done:
+        await get_tree().process_frame
     await _wait(2.0)
     await _hold(["Throttle"],4.0)
     await _hold(["Throttle","Steer Left"],2.0)
     await _hold(["Brakes"],1.5)
     _expect(game.car.position.z>15.0,"the van has driven off")
+    await _pages()
     await _fly()
     await _switch("toggle_night",game.day_night)
     await _hold(["Throttle"],2.0)
     await _fly()
-    _put(PLACES.start,PI)
+    _put(places.start,PI)
     await _switch("toggle_winter",game.winter)
     await _hold(["Throttle"],4.0)
     await _switch("toggle_night",game.day_night)
     await _switch("toggle_winter",game.winter)
-    for place: Vector2 in PLACES.values():
+    for place: Vector2 in places.values():
         for turn in 4:
             _put(place,turn*PI/2)
             await _wait(0.5)
             await _all_kinds()
     await _switch("toggle_night",game.day_night)
-    for place: Vector2 in PLACES.values():
+    for place: Vector2 in places.values():
         for turn in 4:
             _put(place,turn*PI/2)
             await _wait(0.8)
     await _switch("toggle_night",game.day_night)
+    _put(places.start,0.0)
+    await _graphics()
     for variant in 2:
         game._set_eight_variant(variant)
         _expect(game.car.eight_by_eight_variant==variant,"8x8 number %d is driven" % variant)
-        _put(PLACES.start,0.0)
+        _put(places.start,0.0)
         await _wait(1.0)
         await _hold(["Throttle"],3.0)
         await _fly()
         await _switch("toggle_night",game.day_night)
         await _switch("toggle_night",game.day_night)
         await _all_kinds()
+    await _graphics()
     print("TOUR done")
 
 ## The whole world as the warm-up of an app draws it: what this drive passes by. What is in sight here is drawn with it,
@@ -62,6 +68,34 @@ func _all_kinds() -> void:
     game.warmup.add_kinds(game)
     await game._warm_shaders()
     _expect(game.warmup.done and game.warmup.count>20,"the world is drawn")
+
+## What lies over the picture: the map, its other pages and the menu of the graphics. And each camera.
+func _pages() -> void:
+    await _hold(["full_map"],0.1)
+    _expect(game.full_map,"the map is open")
+    for page in [0,1,2]:
+        game._show_map(true,page)
+        await _wait(0.5)
+    game._show_map(false)
+    game._show_graphics(true)
+    _expect(game.graphics_menu.visible,"the menu of the graphics is open")
+    await _wait(0.5)
+    game._show_graphics(false)
+    var cameras := {}
+    for turn in 5:
+        await _hold(["overview"],0.1)
+        cameras[game.camera_mode] = true
+        await _wait(0.5)
+    _expect(cameras.size()==5 and game.camera_mode==0,"each camera has had its turn")
+
+## To other graphics and back: the change draws what it needs in a way of its own, see graphics_rehearsal.gd.
+func _graphics() -> void:
+    var own: StringName = game.graphics.choice
+    for choice: StringName in [&"balanced" if own==&"mobile" else &"mobile",own]:
+        game.apply_graphics(choice)
+        await game.graphics.settled
+        _expect(game.graphics.choice==choice and game.graphics.profile.id==choice,"the graphics are %s" % choice)
+        await _wait(1.0)
 
 func _expect(ok: bool, what: String) -> void:
     if not ok:

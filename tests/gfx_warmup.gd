@@ -81,6 +81,9 @@ func _run() -> void:
     var racks: Array = game.course.get_node("MountainHangar").find_children("Fixtures_*","MultiMeshInstance3D",true,false)
     check(racks.size()>=5 and racks.all(func(rack: Node) -> bool: return _missing(browser,rack).is_empty()) and _missing(browser,game.hauls).is_empty(),
         "a browser warms the racks of the hangar and the marks of the hauls, which come into sight together at the first take-off: %d" % racks.size())
+    var temple: Node3D = game.course.get_node("LostTemple")
+    check(_missing(browser,temple.get_node("Flame")).is_empty() and _missing(browser,temple.get_node("Glyphs")).is_empty(),
+        "and the fire and the writing of the temple, which hold the picture from the air and at its door")
     check(not _missing(browser,game).is_empty(),"and not the whole world: %d samples" % browser.count)
     browser.free()
     # The van is not registered: the warm-up draws the start view, so its paint is compiled there.
@@ -223,5 +226,52 @@ func _run() -> void:
     far_thing.free()
     for beam: Node in short._lamps:
         beam.queue_free()
+    # Of the things at the van the cabin lamp of a phone leaves out those of the course: in its light they would have a shader that
+    # is never used there, and the one that is would be missing.
+    var ground: MeshInstance3D = game.winter.layers[0]
+    check(warmup.lights(game.body_art.find_children("*","MeshInstance3D",true,false)[0]) and warmup.lights(ground)==not MobileQuality.wanted(),
+        "the cabin lamp lights the van, and the ground only off a phone")
+    var sides := ShaderWarmup.new()
+    game.add_child(sides)
+    sides.brief = true
+    sides.draws = true
+    sides.frame_drawn = process_frame
+    sides.beside = lamp
+    sides.add(material,BoxMesh.new())
+    sides.add(material,BoxMesh.new(),false)
+    var course_label := Label3D.new()
+    course_label.layers = MobileQuality.OUTDOORS
+    sides.add_kinds(course_label)
+    sides.run(game.chase)
+    var near: Array = game.chase.get_children().filter(func(node: Node) -> bool: return node is GeometryInstance3D and node.material_override==material).map(
+        func(node: Node3D) -> bool: return node.global_position.distance_to(lamp.global_position)<lamp.omni_range)
+    check(near==[true,false],"a browser draws a thing at the van where it will be, in the light of that lamp or out of it: %s" % [near])
+    var labels: Array = game.chase.get_children().filter(func(node: Node) -> bool: return node is Label3D)
+    check(labels.size()==2 and labels.all(func(label: Label3D) -> bool: return label.layers&lamp.light_cull_mask!=0),
+        "the sample of a label from the course is one that the lamp reaches, as other labels are: %d" % labels.size())
+    if sides.running:
+        await sides.finished
+    sides.queue_free()
+    course_label.free()
+    # Where the list of a page does not help, each shader would be built under the cover, for seconds: then the warm-up draws nothing.
+    for answer: bool in [true,false]:
+        var asked := ShaderWarmup.new()
+        game.add_child(asked)
+        asked.brief = true
+        asked.draws = true
+        asked.frame_drawn = process_frame
+        asked.beside = lamp
+        asked.add(material,BoxMesh.new())
+        asked.helped = func() -> bool:
+            await process_frame
+            return answer
+        var shown := 0
+        asked.run(game.chase)
+        check(asked.running and paused and asked.get_child_count()==1,"the cover is there while the page is asked")
+        while asked.running:
+            shown = maxi(shown,game.chase.get_children().filter(func(node: Node) -> bool: return node is GeometryInstance3D and node.material_override==material).size())
+            await process_frame
+        check(shown==int(answer) and not paused and asked.done and asked.get_child_count()==0,"the list helps: %s, samples drawn: %d" % [answer,shown])
+        asked.queue_free()
     await process_frame
     quit(int(failures!=0))

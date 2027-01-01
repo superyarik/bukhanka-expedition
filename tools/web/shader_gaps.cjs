@@ -1,18 +1,28 @@
 #!/usr/bin/env node
-// node shader_gaps.cjs <web folder | Bukhanka-Expedition.html> [desktop|touch] [chromium|webkit] [cold|kept] [out]
+// node shader_gaps.cjs <web folder | Bukhanka-Expedition.html> [page] [chromium|webkit|firefox] [mode] [out]
 //
-// Where the game stops in a browser and on what. A drive of a minute with real keys: gas, turn, take-off, landing,
-// night, winter. Every frame longer than 150 ms is printed with the time that the page spent in shader calls in it.
-// cold: every shader gets a text that no cache has seen, as on the first visit of a player. kept: one browser with a
-// folder of its own plays twice, the second visit counts. With [out] the frames go to out.json, pictures to out-*.png.
-// Measures time: start it alone on the computer. Playwright as in shader_list.cjs; WebKit needs PLAYWRIGHT_BROWSERS_PATH
-// if it lies elsewhere.
+// Where the game stops in a browser and on what. A drive of a minute with real keys: gas, turn, map, cameras, take-off,
+// landing, night, winter. Every frame longer than 150 ms is printed with the time that the page spent in shader calls in it.
+// page: desktop, desktop-mobile (a mouse, and «Экономный» chosen before), touch, touch-balanced.
+// mode: cold, every shader gets a text that no cache has seen, as on the first visit of a player. kept, one browser with a
+// folder of its own plays twice. switch, as cold, and then the other graphics are chosen in the menu. Two browsers that the
+// list does not fit, each with two first visits: foreign, the primer builds other texts than the game asks for, so its
+// work is of no use; single, there is no KHR_parallel_shader_compile.
+// With [out] the frames go to out.json, pictures to out-*.png.
+// Measures time: start it alone on the computer. Playwright as in shader_list.cjs; the other browsers need
+// PLAYWRIGHT_BROWSERS_PATH if they lie elsewhere.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), {pathToFileURL} = require('node:url');
-const {serve, launch, screen, unpack} = require('./shader_list.cjs');
+const {serve, launch, screen, unpack, once, PAGES} = require('./shader_list.cjs');
 const LONG = 150; // ms
+// The keys in the menu «Графика», from the choice of each page to one with other shaders.
+const SWITCH = {'desktop': ['s', 'Enter'], 'desktop-mobile': ['s', 'Enter'], 'touch': ['s', 's', 'Enter'], 'touch-balanced': ['w', 'Enter']};
 
 /** In the page and, for the primer, in its worker. */
-function hook(seed) {
+function hook(seed, single) {
+    if (single) {
+        const all = WebGL2RenderingContext.prototype, {getExtension} = all;
+        all.getExtension = function (name) { return /parallel_shader/.test(name) ? null : getExtension.call(this, name); };
+    }
     const gl = WebGL2RenderingContext.prototype, type = new WeakMap(), text = new WeakMap(), parts = new WeakMap();
     const {createShader, shaderSource, attachShader, linkProgram} = gl;
     const spent = self.__spent = {ms: 0, links: 0};
@@ -31,6 +41,7 @@ function hook(seed) {
     };
     gl.attachShader = function (program, shader) { parts.set(program, [...(parts.get(program) || []), shader]); return attachShader.call(this, program, shader); };
     gl.linkProgram = function (program) {
+        if (parts.get(program).some((shader) => text.get(shader).includes('/* shader_primer */'))) return linkProgram.call(this, program); // it measures
         spent.links++;
         self.__linked.push([performance.now(), self.__sum(parts.get(program).sort((a) => type.get(a) === this.VERTEX_SHADER ? -1 : 1).map((shader) => text.get(shader)))]);
         return linkProgram.call(this, program);
@@ -41,17 +52,19 @@ function hook(seed) {
     }
 }
 
-function watch({hookText, seed}) {
-    const run = `(${hookText})(${JSON.stringify(seed)});`;
+function watch({hookText, seed, foreign, single, choice}) {
+    if (choice) localStorage.setItem('bukhanka-graphics', choice);
+    const run = `(${hookText})(${JSON.stringify(seed)}, ${single});`;
     (0, eval)(run);
+    const inWorker = foreign ? run.replace(JSON.stringify(seed), '"1.987654321"') : run;
     const Plain = Worker, address = URL.createObjectURL.bind(URL);
     const blobs = {}; // by address: in a page from the disk a worker cannot load a second one
     URL.createObjectURL = (blob) => { const url = address(blob); blobs[url] = blob; return url; };
     self.__primer = {from: 0, to: 0};
     self.Worker = function (url) { // the primer: same seed, and the time of its work
         self.__primer.from = performance.now();
-        const worker = new Plain(address(new Blob([run, '{ const end = close; close = () => { postMessage([self.__linked.length, performance.timeOrigin + performance.now()]); end(); }; }\n', blobs[url]])));
-        worker.addEventListener('message', ({data}) => Object.assign(self.__primer, {programs: data[0], to: data[1] - performance.timeOrigin}));
+        const worker = new Plain(address(new Blob([inWorker, '{ const end = close; close = () => { postMessage([self.__linked.length, performance.timeOrigin + performance.now()]); end(); }; }\n', blobs[url]])));
+        worker.addEventListener('message', ({data}) => Array.isArray(data) && Object.assign(self.__primer, {programs: data[0], to: data[1] - performance.timeOrigin}));
         return worker;
     };
     self.__frames = [];
@@ -66,11 +79,11 @@ function watch({hookText, seed}) {
     requestAnimationFrame(tick);
 }
 
-async function visit(context, url, out, seed) {
+async function visit(context, url, out, seed, {choice, foreign, single, change}) {
     const page = await context.newPage(), errors = [], marks = [];
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => { if (message.type() === 'error' || /SCRIPT ERROR|SHADER ERROR/.test(message.text())) errors.push(message.text()); });
-    await page.addInitScript(watch, {hookText: hook.toString(), seed});
+    await page.addInitScript(watch, {hookText: hook.toString(), seed, foreign, single, choice});
     await page.goto(url, {timeout: 120000});
     await page.waitForSelector('#status', {state: 'detached', timeout: 120000});
     const started = await page.evaluate(() => performance.now());
@@ -94,6 +107,9 @@ async function visit(context, url, out, seed) {
     await hold('turn', ['w', 'a'], 2000);
     await hold('brake', ['s'], 1500);
     await shot('drive');
+    await press('map', 'k', 1000);
+    await press('map', 'k', 300);
+    for (let i = 0; i < 5; i++) await press('camera', 'c', 700);
     await press('take-off', 'h', 3500);
     await hold('fly', ['w'], 2000);
     await shot('fly');
@@ -104,6 +120,16 @@ async function visit(context, url, out, seed) {
     await press('winter', 'j', 3500);
     await hold('winter gas', ['w'], 2000);
     await shot('winter');
+    if (change) {
+        await press('menu', ',', 1000);
+        for (const key of change) await page.keyboard.press(key, {delay: 80});
+        await mark('switch');
+        await page.waitForTimeout(20000);
+        await hold('then gas', ['w'], 3000);
+        await press('then day', 'l', 3500);
+        await press('then summer', 'j', 3500);
+        await shot('switch');
+    }
     const result = await page.evaluate(() => ({frames: self.__frames, linked: self.__linked, primer: self.__primer}));
     await page.close();
     return {started, loaded, marks, errors, ...result};
@@ -128,25 +154,29 @@ function report(title, {started, loaded, marks, errors, frames, linked, primer},
 }
 
 async function main([what, device = 'desktop', name = 'chromium', mode = 'cold', out = '']) {
-    if (!what) throw new Error('node shader_gaps.cjs <web folder | file.html> [desktop|touch] [chromium|webkit] [cold|kept] [out]');
-    const single = what.endsWith('.html');
-    const server = single ? null : await serve(what);
-    const url = single ? pathToFileURL(path.resolve(what)).href : server.url;
-    const list = unpack(fs.readFileSync(single ? what : path.join(what, 'index.html'), 'utf8'));
+    if (!what || !(device in PAGES) || !['cold', 'kept', 'switch', 'foreign', 'single'].includes(mode)) throw new Error('node shader_gaps.cjs <web folder | file.html> [page] [browser] [cold|kept|switch|foreign|single] [out]');
+    const file = what.endsWith('.html'), [touch, choice] = PAGES[device], own = device.includes('-');
+    if (file && own) throw new Error('a page from the disk starts with «Авто»: desktop or touch');
+    const server = file ? null : await serve(what, (page) => own ? once(page, '"args":[]', `"args":["--","--gfx-profile=${choice}"]`) : page);
+    const url = file ? pathToFileURL(path.resolve(what)).href : server.url;
+    const list = unpack(fs.readFileSync(file ? what : path.join(what, 'index.html'), 'utf8'));
     let known = null;
     if (list) {
         const scope = {}; // the same sum as in the page
         new Function('self', 'WebGL2RenderingContext', `(${hook})('')`)(scope, class {});
         const text = list.texts.map((lines) => lines.map((line) => list.lines[line]).join('\n'));
-        known = new Set(list.pages[device].map((index) => scope.__sum(list.programs[index].map((i) => text[i]))));
+        const pages = mode === 'switch' ? Object.keys(PAGES).filter((page) => page.split('-')[0] === device.split('-')[0]) : [device];
+        known = new Set(pages.flatMap((page) => list.pages[page] || []).map((index) => scope.__sum(list.programs[index].map((i) => text[i]))));
     }
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'shader-gaps-'));
-    const context = await require('playwright')[name].launchPersistentContext(profile, {headless: true, ...launch(name), ...screen(device === 'touch')});
+    const context = await require('playwright')[name].launchPersistentContext(profile, {headless: true, ...launch(name), ...screen(touch)});
     try {
         const title = `${path.basename(what)} ${device} ${name} ${mode}`;
-        for (let lap = mode === 'kept' ? 1 : 2; lap <= 2; lap++) {
-            const result = await visit(context, url, lap === 2 ? out : '', mode === 'cold' ? (1 + Math.random()).toFixed(9) : '');
-            report(mode === 'kept' ? `${title}, visit ${lap}` : title, result, known);
+        const twice = ['kept', 'foreign', 'single'].includes(mode);
+        for (let lap = twice ? 1 : 2; lap <= 2; lap++) {
+            const result = await visit(context, url, lap === 2 ? out : '', mode === 'kept' ? '' : (1 + Math.random()).toFixed(9),
+                {choice: own ? choice : '', foreign: mode === 'foreign', single: mode === 'single', change: mode === 'switch' && SWITCH[device]});
+            report(twice ? `${title}, visit ${lap}` : title, result, known);
             if (out && lap === 2) fs.writeFileSync(out + '.json', JSON.stringify(result));
             if (result.errors.length) process.exitCode = 1;
         }

@@ -9,6 +9,7 @@ const ENGINE := "<script src=\"index.js\"></script>"      # the folder
 const ENGINE_INSIDE := "async function bundledAsset("     # the single file, tools/desktop/offline.py
 const MOST := 1 << 20 # bytes that the list may add to the page
 const LEAST := 100    # programs of one page; the start view alone needs more
+const PAGES: Array[String] = ["desktop","desktop-mobile","touch","touch-balanced"] # of tools/web/shader_list.cjs
 var failures := 0
 
 func _initialize() -> void:
@@ -48,16 +49,22 @@ func faults(build: String) -> PackedStringArray:
     var list: Variant = JSON.parse_string(packed.decompress_dynamic(-1,FileAccess.COMPRESSION_GZIP).get_string_from_utf8()) if packed.size()>2 and packed[0]==0x1f else null
     if list is not Dictionary:
         return found+PackedStringArray(["the list cannot be read"])
+    for part: Array in [["made",TYPE_DICTIONARY],["pages",TYPE_DICTIONARY],["under",TYPE_DICTIONARY],["programs",TYPE_ARRAY],["texts",TYPE_ARRAY],["lines",TYPE_ARRAY]]:
+        if typeof(list.get(part[0]))!=part[1]:
+            return found+PackedStringArray(["the list has no \"%s\"" % part[0]])
     for part: String in ["pck","wasm"]:
         var file := "index."+part
         var bytes := Marshalls.base64_to_raw(_tag(page,file)).decompress_dynamic(-1,FileAccess.COMPRESSION_GZIP) if single else FileAccess.get_file_as_bytes(build.path_join(file))
-        if _sum(bytes)!=list.made[part]:
+        if _sum(bytes)!=list.made.get(part):
             found.append("the list was made with another "+file)
-    for name: String in ["desktop","touch"]:
-        var programs: Array = list.pages.get(name,[])
+    for name in PAGES:
+        var programs: Array = list.pages[name] if list.pages.get(name) is Array else []
+        var under: Variant = list.under.get(name)
+        if under is not float or under<2 or under>programs.size():
+            found.append("nobody knows which programs of the %s page are drawn under the cover" % name)
         if programs.size()<LEAST:
             found.append("only %d programs for the %s page" % [programs.size(),name])
-        elif not programs.all(func(i: float) -> bool: return i<list.programs.size()):
+        elif not programs.all(func(i: Variant) -> bool: return i is float and i<list.programs.size()):
             found.append("the %s page names programs that are not in the list" % name)
     var worker := FileAccess.get_file_as_string(build.path_join("index.service.worker.js")) if not single and FileAccess.file_exists(build.path_join("index.service.worker.js")) else ""
     if worker and not "CACHED_FILES = [\"index.html\"" in worker:
@@ -90,12 +97,18 @@ func _made_up() -> void:
         check("stand between" in _seen(list,primer,single,true),"a primer behind the engine is seen"+where)
     check("only 3 programs for the touch page" in _seen(_list("game","engine",3),primer),"a list without the touch page is seen")
     check("cannot be read" in _seen("AAAA",primer),"a broken list is seen")
+    for part: String in ["made","pages","under","programs","texts","lines"]:
+        check("has no \"%s\"" % part in _seen(_list("game","engine",LEAST,part),primer),"a list without \"%s\" is seen" % part)
     check("takes" in _seen(list+"A".repeat(MOST),primer),"a list that is too heavy is seen")
 
-func _list(game: String, engine: String, touch := LEAST) -> String:
-    var text := JSON.stringify({"made":{"pck":_sum(game.to_utf8_buffer()),"wasm":_sum(engine.to_utf8_buffer())},
-        "pages":{"desktop":range(LEAST),"touch":range(touch)},"programs":range(LEAST).map(func(i: int) -> Array: return [i,i]),"texts":[[0]],"lines":["x"]})
-    return Marshalls.raw_to_base64(text.to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP))
+func _list(game: String, engine: String, touch := LEAST, without := "") -> String:
+    var list := {"made":{"pck":_sum(game.to_utf8_buffer()),"wasm":_sum(engine.to_utf8_buffer())},"pages":{},"under":{},
+        "programs":range(LEAST).map(func(i: int) -> Array: return [i,i]),"texts":[[0]],"lines":["x"]}
+    for name in PAGES:
+        list.pages[name] = range(touch if name=="touch" else LEAST)
+        list.under[name] = 2
+    list.erase(without)
+    return Marshalls.raw_to_base64(JSON.stringify(list).to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP))
 
 func _seen(list: String, primer: String, single := false, behind := false) -> String:
     var folder := "user://web-shaders-test"
