@@ -491,8 +491,6 @@ func _warm_shaders() -> void:
     if course.fords != null:
         warmup.add_tree(course.fords.mesh_of(&"stone")) # the other ford has the same shader
         warmup.add_tree(course.fords.get_node("WheelWaves"))
-    if atmosphere != null:
-        warmup.add(atmosphere.mist) # of a PC; null on a phone
     # The cabin lamp reaches the van and the ground around it, where all of these are drawn.
     warmup.beside = find_child("CabinBounce",true,false)
     for beam in lamps.beams:

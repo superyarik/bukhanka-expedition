@@ -1,6 +1,6 @@
 extends Node3D
 ## The light of the headlamps and the front fog lamps as the air shows it: a soft cone before each lamp that burns,
-## faint on a clear night, strong in a blizzard and in the low haze. A PC only ("beams" of graphics_profile.gd): a
+## faint on a clear night, stronger and longer in a blizzard and in the haze of the mill. A PC only ("beams" of graphics_profile.gd): a
 ## phone and a browser have no such node. A beam lights nothing. The lamps stay the owners of when and where: this
 ## node rides on them, so it turns with the car and with the van that banks in flight. --gfx-disable=beams.
 const GraphicsProfile = preload("res://graphics_profile.gd")
@@ -206,7 +206,8 @@ func _find_ground() -> void:
 static func _middle(pair: Pair) -> Vector3:
     return (pair.sources[0].position+pair.sources[1].position)*0.5
 
-## How thick the air is, 0..1: the snow, or the low haze when the lamps are in it.
+## How thick the air is, 0..1: the snow, or the height fog when the lamps are in it. That fog lies at the mill only: in the
+## patches over the other waters (atmosphere_fx.gd) a beam is as in clear air.
 func _thickness(snow: float) -> float:
     var deep := clampf(env.fog_height+0.5-lamps.global_position.y,0.0,1.0)
     return maxf(snow,deep*clampf(env.fog_height_density*2.0,0.0,1.0))

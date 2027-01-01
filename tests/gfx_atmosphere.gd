@@ -214,7 +214,6 @@ func layers_of_a_pc() -> void:
         check(fx.get_child_count()==0 and not ResourceLoader.has_cached(fx.LAYER),"layers_of_a_pc: nor does one come later, its shader is not even loaded")
         return
     check(fx.layers.size()<=4 and fx.layers.size()==fx.PLACES.size(),"layers_of_a_pc: %d of them" % fx.layers.size())
-    check(game.warmup.has(fx.mist),"layers_of_a_pc: their shader is registered in the warm-up")
     var code: String = fx.mist.shader.code
     check(not "SCREEN_TEXTURE" in code and not "screen_texture" in code and not "depth_texture" in code and not "blend_add" in code,
         "layers_of_a_pc: neither the screen nor its depth is read")
