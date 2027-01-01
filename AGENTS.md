@@ -204,7 +204,7 @@ done
 В GitHub Releases входят автономный HTML, Windows EXE, ZIP проекта для запускателей и подписанный APK для Android. Документация сама по себе новой сборки не требует.
 
 1. **Версия.** Выбери новый `vX.Y.Z`. Обнови `application/config/version` в `project.godot`, `version/name` и строго возрастающий `version/code` в `export_presets.cfg`. Номер 0.43.0 / code 63 занят; до него на GitHub вышла 0.42.0 / code 62. До 0.43.0 для Google Play собирались code 58, 60, 61 и 62. Следующий код — 64, в Play код нельзя использовать повторно, даже если загруженный файл потом удалён.
-2. **ZIP.** `git archive --format=zip -o Bukhanka-Expedition-X.Y.Z-Godot.zip HEAD ':!.github' ':!launchers'`. `project.godot` при этом лежит в корне. Распакуй готовый ZIP в пустую папку, повтори импорт, старт `--quit-after 10` (так проверяет запускатель) и ключевые тесты. Запиши SHA-256.
+2. **ZIP.** `git archive --format=zip -o Bukhanka-Expedition-X.Y.Z-Godot.zip HEAD ':!.github' ':!launchers' ':!art/tools/old_van/*.glb'`. `project.godot` при этом лежит в корне. Модели прежнего кузова остаются только в git. Распакуй готовый ZIP в пустую папку, повтори импорт, старт `--quit-after 10` (так проверяет запускатель) и ключевые тесты. Запиши SHA-256.
 3. **APK.** Экспортируй из того же снимка, в отдельной копии, где в пресете `package/signed=false`. Шаблоны экспорта Godot 4.8 и настройки редактора (`export/android/android_sdk_path`, `export/android/java_sdk_path`) держи в отдельном `HOME`, чтобы не трогать установку пользователя:
    ```bash
    HOME=<build-home> godot --headless --path <копия> --install-android-build-template --export-release "Android" raw.apk
