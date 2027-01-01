@@ -110,6 +110,9 @@ PAN = 0.232  # the floor from below
 PAN_FRONT = [(0.0, 0.238, -2.021), (0.354, 0.238, -2.015), (0.711, 0.238, -1.991), (0.789, 0.229, -1.963), (0.852, 0.181, -1.908), (0.881, 0.138, -1.843)]
 PAN_REAR = [(0.0, 0.289, 2.078), (0.764, 0.287, 2.074), (0.830, 0.244, 2.047), (0.878, 0.205, 1.991), (0.895, 0.197, 1.930)]
 WELL = (0.620, -0.255, 0.645)  # the step well of the side door: its inner wall and its ends
+FLOOR, FRONT_FLOOR, STEP = 0.545, 0.579, 0.150  # heights inside: the floor, under the front seats, in the step well
+PANEL, PANEL_TOP = 0.893, 0.952  # how far out the panels under the windows stand, and how high
+DASH = 0.940, 0.850  # the front of the dashboard: its upper and its lower edge
 
 WHEEL_SHIFT = np.array([0.0, 0.045, -0.070])  # the steering wheel: the seat of the game stands higher and further ahead
 SEAT_DROP = 0.045  # and the seat of the driver gives way a little
@@ -1101,6 +1104,9 @@ def outside(body, door, fine, coarse):
             put(home(part)[surface], part, TINTS.get(tint))
             if tint == "seal" and part.high[2] < -1.5:  # round the windscreen the driver sees its back
                 put(home(part)[surface], Part(part.node, part.points[:, ::-1], -part.normals[:, ::-1]), TINTS[tint])
+    for part in left:  # so that a new version of the source loses nothing unseen
+        print("in no row of SMALL, not taken: %4d triangles, " % len(part.points)
+              + ", ".join("%s %6.3f .. %6.3f" % row for row in zip("xyz", part.low, part.high)))
     return walls, top
 
 
@@ -1167,29 +1173,29 @@ def liner(dull, fine_roof, walls):
 def floors(dull):
     """The floor of the game, cut to the new shell, with the step well of the side door."""
     x, near, far = WELL
-    wide, level, front = 0.915, 0.545, 0.579
+    wide = 0.915
     dull.tint = TINTS["floor"]
     up = [0.0, 1.0, 0.0]
     for corners in ([(-0.80, -1.95), (0.80, -1.95), (0.90, -1.80), (0.90, -1.03), (-0.90, -1.03), (-0.90, -1.80)],):
         for i in range(1, len(corners) - 1):
-            dull.face([[a, front, b] for a, b in (corners[0], corners[i], corners[i + 1])], [up] * 3)
+            dull.face([[a, FRONT_FLOOR, b] for a, b in (corners[0], corners[i], corners[i + 1])], [up] * 3)
     for low, high in (((-wide, -1.03), (wide, near)), ((-wide, near), (x, far)), ((-wide, far), (wide, 1.90)), ((-0.86, 1.90), (0.86, 2.07))):
-        dull.flat([[low[0], level, low[1]], [high[0], level, low[1]], [high[0], level, high[1]], [low[0], level, high[1]]], up)
-    dull.flat([[-0.90, level, -1.03], [0.90, level, -1.03], [0.90, front, -1.03], [-0.90, front, -1.03]], [0.0, 0.0, 1.0])
-    dull.flat([[x, 0.150, near], [x, 0.150, far], [x, level, far], [x, level, near]], [1.0, 0.0, 0.0])
-    dull.flat([[x, 0.150, near], [0.905, 0.150, near], [0.905, 0.150, far], [x, 0.150, far]], up)
+        dull.flat([[low[0], FLOOR, low[1]], [high[0], FLOOR, low[1]], [high[0], FLOOR, high[1]], [low[0], FLOOR, high[1]]], up)
+    dull.flat([[-0.90, FLOOR, -1.03], [0.90, FLOOR, -1.03], [0.90, FRONT_FLOOR, -1.03], [-0.90, FRONT_FLOOR, -1.03]], [0.0, 0.0, 1.0])
+    dull.flat([[x, STEP, near], [x, STEP, far], [x, FLOOR, far], [x, FLOOR, near]], [1.0, 0.0, 0.0])
+    dull.flat([[x, STEP, near], [0.905, STEP, near], [0.905, STEP, far], [x, STEP, far]], up)
     for z, way in ((near, 1.0), (far, -1.0)):
-        dull.flat([[x, 0.150, z], [0.905, 0.150, z], [wide, level, z], [x, level, z]], [0.0, 0.0, way])
+        dull.flat([[x, STEP, z], [0.905, STEP, z], [wide, FLOOR, z], [x, FLOOR, z]], [0.0, 0.0, way])
 
 
-def panel(dull, side, near, far, ledge=True):
+def panel(dull, side, near, far):
     """A panel on a wall under the windows."""
-    face, top = side * 0.893, 0.952
+    face, top = side * PANEL, PANEL_TOP
     dull.tint = TINTS["panel"]
-    dull.flat([[face, 0.545, near], [face, 0.545, far], [face, top, far], [face, top, near]], [-side, 0.0, 0.0])
+    dull.flat([[face, FLOOR, near], [face, FLOOR, far], [face, top, far], [face, top, near]], [-side, 0.0, 0.0])
     dull.flat([[face, top, near], [face, top, far], [side * 0.916, top + 0.006, far], [side * 0.916, top + 0.006, near]], [0.0, 1.0, 0.0])
     for z, way in ((near, -1.0), (far, 1.0)):
-        dull.flat([[face, 0.545, z], [side * 0.926, 0.545, z], [side * 0.916, top + 0.006, z], [face, top, z]], [0.0, 0.0, way])
+        dull.flat([[face, FLOOR, z], [side * 0.926, FLOOR, z], [side * 0.916, top + 0.006, z], [face, top, z]], [0.0, 0.0, way])
 
 
 def dashboard(dull, walls):
@@ -1199,27 +1205,29 @@ def dashboard(dull, walls):
     edge = [shell.reach([x, 0.99, -1.3], [0.0, 0.0, -1.0])[2] + 0.010 for x in columns]
     toe = [shell.reach([x, 0.60, -1.3], [0.0, 0.0, -1.0])[2] for x in (-0.45, 0.0, 0.45)]
     lip = [-1.655 if abs(x) > 0.8 else -1.640 for x in columns]
+    high, low = DASH
     dull.tint = TINTS["dash"]
     sheet(dull, [[[x, 0.990, z] for x, z in zip(columns, edge)], [[x, 0.985, z] for x, z in zip(columns, lip)],
-                 [[x, 0.970, z + 0.018] for x, z in zip(columns, lip)], [[x, 0.940, z + 0.022] for x, z in zip(columns, lip)]], [0.0, 0.8, 0.6])
-    sheet(dull, [[[x, 0.940, z + 0.022] for x, z in zip(columns, lip)], [[x, 0.850, z - 0.005] for x, z in zip(columns, lip)]], [0.0, 0.0, 1.0])
+                 [[x, 0.970, z + 0.018] for x, z in zip(columns, lip)], [[x, high, z + 0.022] for x, z in zip(columns, lip)]], [0.0, 0.8, 0.6])
+    sheet(dull, [[[x, high, z + 0.022] for x, z in zip(columns, lip)], [[x, low, z - 0.005] for x, z in zip(columns, lip)]], [0.0, 0.0, 1.0])
     dull.tint = TINTS["black"]
-    sheet(dull, [[[x, 0.850, z - 0.005] for x, z in zip(columns, lip)], [[x * 0.95, 0.575, max(toe) + 0.12] for x in columns]], [0.0, 0.0, 1.0])
+    sheet(dull, [[[x, low, z - 0.005] for x, z in zip(columns, lip)], [[x * 0.95, 0.575, max(toe) + 0.12] for x in columns]], [0.0, 0.0, 1.0])
     back, up = [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]
     dull.tint = TINTS["hood"]
     stud(dull, [-0.48, 0.955, -1.70], back, up, (0.075, 0.185, 0.100), 0.010)
     for x, radius, ticks, hand in GAUGES:
+        at = np.array([x, 0.958, -1.598])
         for tint, size, out in (("rim", radius, 0.0), ("black", radius * 0.90, 0.0015)):
             disc = Mesh(TINTS[tint])
             disc.disc(out, size, even(12), 1.0)
-            dull.add(aimed(disc, back, up, np.array([x, 0.958, -1.598])))
+            dull.add(aimed(disc, back, up, at))
         marks = Mesh(TINTS["ink"])
         for k in range(ticks):
             angle = -125.0 + 250.0 * k / (ticks - 1)
             marks.face([spot(0.003, radius * r, angle + w) for r, w in ((0.66, -5.0), (0.66, 5.0), (0.86, 4.0), (0.86, -4.0))], [[1.0, 0.0, 0.0]] * 4)
         marks.tint = TINTS["amber"]
         marks.face([spot(0.004, radius * 0.12, hand - 90.0), spot(0.004, radius * 0.12, hand + 90.0), spot(0.004, radius * 0.80, hand)], [[1.0, 0.0, 0.0]] * 3)
-        dull.add(aimed(marks, back, up, np.array([x, 0.958, -1.598])))
+        dull.add(aimed(marks, back, up, at))
     dull.tint = TINTS["black"]
     for x, wide in ((0.025, 0.070), (0.250, 0.069), (0.690, 0.069)):
         stud(dull, [x, 0.930, -1.622], back, up, (0.022, wide, 0.008), 0.002)
@@ -1227,20 +1235,8 @@ def dashboard(dull, walls):
     stud(dull, [0.470, 0.893, -1.638], back, up, (0.038, 0.185, 0.014), 0.004)
 
 
-def cabin(body, door, former, coarse, walls, fine_roof):
-    """Seats, bench and engine cover of the former body; floor, panels and dashboard to the new shell."""
-    dull, paint = body["cabin"], body["olive"]
-    liner(dull, fine_roof, walls)
-    floors(dull)
-    dashboard(dull, walls)
-    for side, near, far in ((-1.0, -1.72, -0.835), (1.0, -1.72, -0.835), (-1.0, -0.80, -0.285), (1.0, -0.80, -0.285), (-1.0, -0.26, 0.655),
-                            (-1.0, 0.68, 1.61), (1.0, 0.68, 1.61), (-1.0, 1.63, 1.92), (1.0, 1.63, 1.92)):
-        panel(dull, side, near, far)
-    panel(door["cabin"], 1.0, -0.245, 0.640)
-    for side, near, far in ((-1.0, -0.075, 0.103), (1.0, -0.613, -0.435)):  # over the hollows of the fillers
-        box(dull, [min(side * 0.830, side * 0.893), 0.545, near], [max(side * 0.830, side * 0.893), 0.612, far], "yX" if side > 0.0 else "yx")
-    for side in (-1.0, 1.0):  # on the rear doors
-        dull.flat([[side * x, y, z] for x, y, z in ((0.03, 0.545, 2.066), (0.69, 0.545, 2.066), (0.69, 0.95, 2.056), (0.03, 0.95, 2.056))], [0.0, 0.0, -1.0])
+def seats(dull, former):
+    """The bench and the two front seats of the former body on new legs."""
     dull.tint = TINTS["bench"]
     for low, high in BENCH:
         cushion(dull, *take(former, low, high, 1), 0.035)
@@ -1249,7 +1245,7 @@ def cabin(body, door, former, coarse, walls, fine_roof):
         for low, high in SEAT:
             cushion(dull, *take(former, low, high, 1), 0.035, (x + 0.48, -drop, 0.0))
         dull.tint = TINTS["steel"]
-        box(dull, [x - 0.17, 0.579, -1.41], [x + 0.17, 0.785 - drop, -1.10], "yY")
+        box(dull, [x - 0.17, FRONT_FLOOR, -1.41], [x + 0.17, 0.785 - drop, -1.10], "yY")
     # The bench: its seams, its legs and the box of the locker behind it.
     dull.tint = TINTS["piping"]
     for x in (-0.28, 0.0, 0.28):
@@ -1257,11 +1253,11 @@ def cabin(body, door, former, coarse, walls, fine_roof):
         dull.flat([[x - 0.004, 0.900, 1.4425], [x + 0.004, 0.900, 1.4425], [x + 0.004, 1.225, 1.4875], [x - 0.004, 1.225, 1.4875]], [0.0, 0.0, -1.0])
     dull.tint = TINTS["steel"]
     for x in (-0.47, 0.47):
-        box(dull, [x - 0.034, 0.545, 1.02], [x + 0.034, 0.75, 1.44], "yY")
-    # The engine cover and the low wall behind the front seats are in the paint, as they were.
-    for low, high in (([-0.23, 0.527, -1.685], [0.23, 0.853, -0.895]), ([-0.855, 0.544, -0.942], [0.855, 0.804, -0.899])):
-        cushion(paint, *take(former, low, high, 1), 0.03)
-    # The levers, the pedals, the armrests on the front doors.
+        box(dull, [x - 0.034, FLOOR, 1.02], [x + 0.034, 0.75, 1.44], "yY")
+
+
+def controls(dull):
+    """The levers, the pedals, the armrests on the front doors."""
     for foot, head, tint in (([0.060, 0.80, -1.030], [0.054, 1.000, -0.918], "hood"), ([0.170, 0.80, -0.960], [0.197, 0.905, -0.881], "hood")):
         dull.tint = TINTS["steel"]
         rod(dull, foot, head, 0.009)
@@ -1273,9 +1269,12 @@ def cabin(body, door, former, coarse, walls, fine_roof):
         stud(dull, [x, 0.680, -1.700], [0.0, 0.5, 0.866], [0.0, 0.866, -0.5], (0.036, 0.034, 0.020), 0.004)
     for side in (-1.0, 1.0):
         dull.tint = TINTS["dash"]
-        box(dull, [min(side * 0.835, side * 0.893), 0.845, -1.33], [max(side * 0.835, side * 0.893), 0.900, -0.96], "X" if side > 0.0 else "x")
-    # The steering wheel of the source, moved ahead of the seat of the game. Its rim is laid anew, and a smaller
-    # hub leaves the gauges in sight. And the mirror.
+        box(dull, [min(side * 0.835, side * PANEL), 0.845, -1.33], [max(side * 0.835, side * PANEL), 0.900, -0.96], "X" if side > 0.0 else "x")
+
+
+def steering(dull, coarse):
+    """The steering wheel of the source, moved ahead of the seat of the game. Its rim is laid anew, and a smaller
+    hub leaves the gauges in sight."""
     *_, column, rim = sorted((part for part in coarse if part.node == "Steering"), key=lambda part: len(part.points))
     put(dull, column, TINTS["steel"], WHEEL_SHIFT)
     ring = np.unique(np.round(rim.points.reshape(-1, 3), 5), axis=0)
@@ -1292,6 +1291,29 @@ def cabin(body, door, former, coarse, walls, fine_roof):
     dull.tint = TINTS["hood"]
     for side in (-1.0, 1.0):
         stud(dull, at + [side * 0.125, 0.0, 0.0] - axle * 0.020, axle, np.cross(axle, [1.0, 0.0, 0.0]), (0.015, 0.083, 0.014), 0.004)
+
+
+def cabin(body, door, former, coarse, walls, fine_roof):
+    """Seats, bench and engine cover of the former body; floor, panels and dashboard to the new shell."""
+    dull, paint = body["cabin"], body["olive"]
+    liner(dull, fine_roof, walls)
+    floors(dull)
+    dashboard(dull, walls)
+    for side, near, far in ((-1.0, -1.72, -0.835), (1.0, -1.72, -0.835), (-1.0, -0.80, -0.285), (1.0, -0.80, -0.285), (-1.0, -0.26, 0.655),
+                            (-1.0, 0.68, 1.61), (1.0, 0.68, 1.61), (-1.0, 1.63, 1.92), (1.0, 1.63, 1.92)):
+        panel(dull, side, near, far)
+    panel(door["cabin"], 1.0, -0.245, 0.640)
+    for side, near, far in ((-1.0, -0.075, 0.103), (1.0, -0.613, -0.435)):  # over the hollows of the fillers
+        box(dull, [min(side * 0.830, side * PANEL), FLOOR, near], [max(side * 0.830, side * PANEL), 0.612, far], "yX" if side > 0.0 else "yx")
+    for side in (-1.0, 1.0):  # on the rear doors
+        dull.flat([[side * x, y, z] for x, y, z in ((0.03, FLOOR, 2.066), (0.69, FLOOR, 2.066), (0.69, 0.95, 2.056), (0.03, 0.95, 2.056))], [0.0, 0.0, -1.0])
+    # The engine cover and the low wall behind the front seats are in the paint, as they were.
+    for low, high in (([-0.23, 0.527, -1.685], [0.23, 0.853, -0.895]), ([-0.855, 0.544, -0.942], [0.855, 0.804, -0.899])):
+        cushion(paint, *take(former, low, high, 1), 0.03)
+    seats(dull, former)
+    controls(dull)
+    steering(dull, coarse)
+    # The mirror of the source, its glass laid anew.
     for part in take(coarse, [-0.125, 1.36, -1.575], [0.125, 1.452, -1.488], 1):
         put(dull, part, TINTS["hood"], MIRROR_SHIFT)
     dull.tint = TINTS["glass"]
