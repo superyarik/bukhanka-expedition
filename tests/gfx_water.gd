@@ -22,6 +22,11 @@ class Course extends Terrain:
         glints += int(is_equal_approx(s.y,0.009))
         super(kind,p,s,c,yaw,roll)
 
+class Errors extends Logger:
+    var seen := PackedStringArray()
+    func _log_error(_function: String,_file: String,_line: int,code: String,rationale: String,_notify: bool,_type: int,_traces: Array[ScriptBacktrace]) -> void:
+        seen.append(rationale if rationale else code)
+
 func _initialize() -> void:
     call_deferred("_run")
 
@@ -145,7 +150,9 @@ func uv_runs_downstream() -> void:
             var at := 0
             while absf(ford[2][at][0]-vertices[i].x)>0.001: at += 1
             var bank := 0.0 if absf(vertices[i].z-ford[2][at][1])<0.001 else 1.0
-            wrong += int(uvs[i].distance_to(Vector2(way[at]/way[-1],bank))>0.0001)
+            # The old shader of the stone ford counts its ripples in sections.
+            var share: float = at/36.0 if GraphicsProfile.disabled("water") and ford[0]=="stone" else way[at]/way[-1]
+            wrong += int(uvs[i].distance_to(Vector2(share,bank))>0.00001)
         check(wrong==0 and way[-1]>ford[2][-1][0]-ford[2][0][0],
             "uv_runs_downstream: the %s ford, U the share of %.1f m towards +X, V from bank to bank (%d of %d vertices differ)" % [ford[0],way[-1],wrong,vertices.size()])
 
@@ -171,7 +178,7 @@ func masks_fit_the_ground() -> void:
         var samples := 0
         var apart := 0.0
         var backwards := 0
-        var rim := 0.0
+        var rims := [0.0,0.0]
         var wet := 0
         for x in range(1,Fords.MAP_SIZE.x,3):
             var at: float = (x+0.5)/Fords.MAP_SIZE.x*way[-1]
@@ -188,10 +195,12 @@ func masks_fit_the_ground() -> void:
                 if real>0.02:
                     wet += 1
                     backwards += int(flow.get_pixel(x,y).r<0.5)
-                    if y==0: rim = maxf(rim,held.b)
         check(samples>900 and wet>200 and apart<0.02,"masks_fit_the_ground: the %s ford, %d samples of the depth, at most %.3f m from the ground" % [ford[0],samples,apart])
         check(backwards==0,"masks_fit_the_ground: the %s ford runs downstream everywhere (%d of %d against it)" % [ford[0],backwards,wet])
-        check(rim<0.25,"masks_fit_the_ground: the %s ford ends at its banks (%.2f)" % [ford[0],rim])
+        for x in Fords.MAP_SIZE.x:
+            for bank in 2:
+                rims[bank] = maxf(rims[bank],bed.get_pixel(x,bank*(Fords.MAP_SIZE.y-1)).b)
+        check(rims.max()<0.25,"masks_fit_the_ground: the %s ford ends at both banks (%.2f and %.2f)" % [ford[0],rims[0],rims[1]])
 
 func picture(path: String) -> Image:
     return (load(path) as Texture2D).get_image()
@@ -223,6 +232,7 @@ func profiles_give_their_material() -> void:
             var material: ShaderMaterial = fords.mesh_of(id).material_override
             check(shader_of(fords.mesh_of(id))==(Fords.FULL if profile.water_detail else Fords.SIMPLE) and material.get_shader_parameter("daylight")==Vector3(0.1,0.2,0.3),
                 "the %s profile: the %s ford has its shader and the light that shines" % [profile.id,id])
+            check(fords.is_processing()!=profile.water_detail,"the %s profile %s the lamps of the van" % [profile.id,"leaves the engine" if profile.water_detail else "follows"])
             check((material.get_shader_parameter("current")!=null)==profile.water_detail,"the %s profile %s the map of the stream" % [profile.id,"loads" if profile.water_detail else "does not load"])
     check(gone.all(func(old: WeakRef) -> bool: return old.get_ref()==null) and Performance.get_monitor(Performance.OBJECT_NODE_COUNT)==nodes,
         "phone, PC, phone: nothing of the former looks stays")
@@ -272,14 +282,26 @@ func flow_does_not_jump() -> void:
         "flow_does_not_jump: a copy is unseen where it starts anew (%.2f and %.2f), and only the other one is seen" % [share.call(0.0),share.call(1.0)])
     var tile := picture(Fords.ART+"ripples.png")
     var size := tile.get_width()
+    var steps := steps_of(tile)
+    check(steps[0]<=steps[1],"flow_does_not_jump: the tile has no seam (%.3f from edge to edge, at most %.3f between lines inside)" % steps)
+    steps = steps_of(tile.get_region(Rect2i(0,0,size-3,size-3)))
+    check(steps[0]>steps[1]*1.5,"flow_does_not_jump: with three lines less it would have one (%.3f, %.3f)" % steps)
+
+## How much two neighbouring lines of a tile differ on average: over its edge (the larger of both directions)
+## and, the largest, inside.
+func steps_of(tile: Image) -> Array:
+    var size := tile.get_width()
     var inside := 0.0
     var seam := 0.0
-    for i in size:
-        for k in size:
-            var step := maxf(far(tile.get_pixel(k,i),tile.get_pixel((k+1)%size,i)),far(tile.get_pixel(i,k),tile.get_pixel(i,(k+1)%size)))
-            if k==size-1: seam = maxf(seam,step)
-            else: inside = maxf(inside,step)
-    check(seam<=inside,"flow_does_not_jump: the tile has no seam (%.2f at the edges, %.2f inside)" % [seam,inside])
+    for k in size:
+        var across := 0.0
+        var down := 0.0
+        for i in size:
+            across += far(tile.get_pixel(k,i),tile.get_pixel((k+1)%size,i))/size
+            down += far(tile.get_pixel(i,k),tile.get_pixel(i,(k+1)%size))/size
+        if k==size-1: seam = maxf(across,down)
+        else: inside = maxf(inside,maxf(across,down))
+    return [seam,inside]
 
 func far(a: Color,b: Color) -> float:
     return maxf(absf(a.r-b.r),maxf(absf(a.g-b.g),absf(a.b-b.b)))
@@ -323,29 +345,53 @@ func in_the_game() -> void:
     var sky: Color = of.call(&"sky_low")
     check(day.y>0.5 and waters[1].material_override.get_shader_parameter(&"daylight")==day,"by day the light falls on both waters: %s" % day)
     var painted := [0]
-    game.day_night.repainted.connect(func(_snow: float) -> void: painted[0] += 1)
+    game.day_night.repainted.connect(func() -> void: painted[0] += 1)
     for i in 10:
         await physics_frame
     check(painted[0]==0,"a day that does not change hands over no light (%d)" % painted[0])
     game.day_night.toggle()
     game.day_night.advance(2.0,0.0)
     var night: Vector3 = of.call(&"daylight")
-    check(painted[0]>0 and night.y<day.y*0.25 and of.call(&"sky_low").v<sky.v*0.6,"at night the water is dark: %s" % night)
-    await process_frame
-    await process_frame
-    var lamp: Variant = of.call(&"lamp_light")
-    if simple:
-        check(lamp is Vector3 and lamp.x>1.0 and Vector3(of.call(&"lamp_at").x,of.call(&"lamp_at").y,of.call(&"lamp_at").z).distance_to(game.car.global_position)<4.0,"the simple water sees the headlights: %s" % lamp)
-        game.lamps.set_headlights(false)
-        await process_frame
-        await process_frame
-        check(of.call(&"lamp_light")==Vector3.ZERO,"and loses them when they go out")
-    else:
-        check(lamp==null,"the full water has real lamps, no copy of them")
+    # In sRGB, as the shader needs it: in linear values the water under the eye was black.
+    check(painted[0]>0 and night.y<day.y*0.4 and night.y>day.y*0.2 and night.z>night.x and of.call(&"sky_low").v<sky.v*0.6,"at night the water is dark and blue, not black: %s" % night)
+    # The engine refuses a second connection of the same kind with an error.
+    var errors := Errors.new()
+    OS.add_logger(errors)
+    game._apply_graphics(game.day_night.env,game.day_night.sun)
+    OS.remove_logger(errors)
+    check(errors.seen.is_empty(),"another profile in the running game connects nothing twice %s" % ", ".join(errors.seen))
+    await the_headlights_reach_the_water(game,of,simple)
     game.day_night.toggle()
     game.day_night.advance(2.0,1.0)
-    check(of.call(&"snow")==1.0 and of.call(&"sky_low")!=sky,"the winter reaches the water")
+    check(of.call(&"sky_low")!=sky and of.call(&"daylight").y>night.y*2.0,"the light of the winter reaches the water")
     await no_ruts_under_water(game)
+    if not simple:
+        check(of.call(&"snow")==1.0,"the water hides the snow of the bed")
+
+func the_headlights_reach_the_water(game: Node3D,of: Callable,simple: bool) -> void:
+    var lit := func() -> Variant:
+        await physics_frame
+        await process_frame
+        await process_frame
+        return of.call(&"lamp_light")
+    check(await lit.call()==null,"far from the fords the water gets no lamp")
+    game._teleport(Vector3(-5,ground(-5,230)+0.64,230),PI)
+    var head: Variant = await lit.call()
+    if not simple:
+        check(head==null,"the full water has real lamps, no copy of them")
+        return
+    var at: Vector4 = of.call(&"lamp_at")
+    check(head is Vector3 and head.x>1.0 and Vector3(at.x,at.y,at.z).distance_to(game.car.global_position)<4.0,"the simple water sees the headlights: %s" % head)
+    check(stone().material_override.get_shader_parameter(&"lamp_light")==null,"the other ford, far away, does not")
+    game.lamps.set_headlights(false)
+    game.lamps.set_fog(true)
+    var fog: Variant = await lit.call()
+    check(fog.x>1.0 and fog!=head and is_equal_approx(of.call(&"lamp_at").w,1.0/game.lamps.fog_beams[0].spot_range),"without them it sees the fog lamps: %s" % fog)
+    game.lamps.set_headlights(true)
+    check(await lit.call()==head,"with both it shows the headlights")
+    game._teleport(Vector3(8,ground(8,-5)+0.64,-5),PI)
+    check(await lit.call()==Vector3.ZERO,"the beam goes with the van")
+    game.lamps.set_fog(false)
 
 ## The full water is clear and is drawn before the ruts in the snow: a rut on the bed would lie over it.
 ## No grass grows on the bed, so the summer leaves no ribbon there.
@@ -354,6 +400,9 @@ func no_ruts_under_water(game: Node3D) -> void:
     var middle: float = course._stream_z(x)
     var tracks: Node3D = game.winter.tracks
     game.winter.toggle()
+    game.winter.advance(1.0,false)
+    if not MobileQuality.wanted():
+        check(mill().material_override.get_shader_parameter(&"snow")==game.winter.cover and game.winter.haze>0.9,"the bed turns white with the ground (%.2f), not with the air (%.2f)" % [game.winter.cover,game.winter.haze])
     game.winter.advance(25.0,false)
     game._teleport(Vector3(x,ground(x,middle-9.0)+0.64,middle-9.0),PI)
     for i in 60:

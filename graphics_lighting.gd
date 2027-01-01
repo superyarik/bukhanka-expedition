@@ -19,14 +19,16 @@ func apply(env: Environment, sun: DirectionalLight3D, profile: Dictionary) -> vo
 
 ## The light of the scene for the water of the fords: on a phone it has no lights of its own. Called when
 ## day_night.gd has painted another light, not every frame.
-static func light_fords(snow: float, fords: Node3D, env: Environment, sun: DirectionalLight3D) -> void:
+static func light_fords(fords: Node3D, env: Environment, sun: DirectionalLight3D) -> void:
     var sky := env.sky.sky_material as ProceduralSkyMaterial
     var to_sun := sun.global_basis.z
     var beam := sun.light_color.srgb_to_linear()*sun.light_energy
     var level := env.ambient_light_color.srgb_to_linear()*env.ambient_light_energy+beam*maxf(to_sun.y,0.0)
+    # The shader multiplies colours in sRGB, as GL Compatibility wants its ALBEDO: a linear level would make the night black.
+    level = level.linear_to_srgb()
     fords.set_light({&"daylight":Vector3(level.r,level.g,level.b),&"sun_light":Vector3(beam.r,beam.g,beam.b),&"sun_way":to_sun,
         # The fog lies over the sky: what the water mirrors low over the banks is the fog.
-        &"sky_low":env.fog_light_color,&"sky_high":sky.sky_top_color.lerp(sky.sky_horizon_color,0.3),&"snow":snow})
+        &"sky_low":env.fog_light_color,&"sky_high":sky.sky_top_color.lerp(sky.sky_horizon_color,0.3)})
 
 ## Shows the shade baked into the van body's vertex colours (art/tools/bake_van_shade.py), or the
 ## plain paint. The materials belong to the imported body, so every van that uses it follows. Call it

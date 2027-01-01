@@ -1,15 +1,16 @@
 // The water of both fords on phones and in browsers: one opaque pass, no light and no shadow is asked for.
 // The day, the sun and the sky are uniforms that graphics_lighting.gd hands over when they change.
+// In GL Compatibility ALBEDO and source_color are sRGB: the colours are mixed as they are seen.
 shader_type spatial;
 render_mode unshaded, shadows_disabled, cull_disabled;
 #include "res://ford_water.gdshaderinc"
 
 uniform sampler2D ripples : repeat_enable, filter_linear_mipmap; // RG the slope, B streaks
-uniform vec3 daylight = vec3(1.1);       // what falls on level ground, linear
+uniform vec3 daylight = vec3(1.05);      // what falls on level ground, in sRGB
 uniform vec3 sky_low : source_color = vec3(0.66, 0.73, 0.75);
 uniform vec3 sky_high : source_color = vec3(0.34, 0.5, 0.62);
 uniform vec3 sun_way = vec3(0.48, 0.8, 0.36); // to the sun
-uniform vec3 sun_light = vec3(0.9);      // linear
+uniform vec3 sun_light = vec3(0.9);      // of the glints, linear: the moon makes next to none
 // The headlights of the van as one lamp, black by day: otherwise the beam would end at the bank.
 uniform vec3 lamp_light = vec3(0.0);     // linear
 uniform vec4 lamp_at = vec4(0.0);        // the place, w: 1 / reach
@@ -55,7 +56,7 @@ void fragment() {
     float mirror = 0.06 + 0.94 * away * away * away * away * away;
     vec3 falls = daylight;
     if (lamp_light.r > 0.0) { // a branch on a uniform: the day pays nothing for it
-        falls += headlight(up);
+        falls = pow(pow(falls, vec3(2.2)) + headlight(up), vec3(1.0 / 2.2)); // light adds up in linear
     }
     vec3 body = mix(shallow, deep, murk(under)) * (1.0 + dot(tilt, SHADE)) * falls;
     float glint = pow(clamp(dot(mirrored, sun_way), 0.0, 1.0), 90.0);

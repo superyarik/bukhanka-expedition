@@ -20,11 +20,18 @@ const FORDS := {
     &"stone":{"deep":2.0,"half_m":7.3,"speed":1.0,"phase":13.0,"shallow":Color("#8f8060"),"deep_tint":Color("#1f4450")},
 }
 
-var _bound := {} # id -> [mesh, length in metres]
+var _bound := {} # id -> Ford
 var _light := {} # the uniforms of the last set_light
-## One of the two headlights, if the game has a van: its beam is drawn on the water that takes no lights.
-var headlight: SpotLight3D
-var _beaming := false
+var _snow := 0.0
+## Headlight and fog lamp of one side, if the game has a van: the beam of the first that shines is drawn
+## on the water that takes no lights. The water shows one beam: with both on, the fog lamp adds nothing to it.
+var beams: Array[SpotLight3D] = []
+
+class Ford:
+    var mesh: MeshInstance3D
+    var length_m: float
+    var full: bool
+    var beaming := false # its material shows a beam
 
 static func wanted() -> bool:
     return not GraphicsProfile.disabled("water")
@@ -32,15 +39,19 @@ static func wanted() -> bool:
 ## Gives the water its material. Call it again with another profile to change the look: nothing of the
 ## former one stays.
 func bind_ford(id: StringName,mesh: MeshInstance3D,length_m: float,profile: Dictionary) -> void:
-    _bound[id] = [mesh,length_m]
-    var full: bool = profile.get("water_detail",false)
+    var bound := Ford.new()
+    bound.mesh = mesh
+    bound.length_m = length_m
+    bound.full = profile.get("water_detail",false)
+    _bound[id] = bound
     var ford: Dictionary = FORDS[id]
     var material := ShaderMaterial.new()
-    material.shader = load(FULL if full else SIMPLE)
+    material.shader = load(FULL if bound.full else SIMPLE)
     material.set_shader_parameter("bed",load(ART+"%s.png" % id))
     material.set_shader_parameter("ripples",load(ART+"ripples.png"))
-    if full:
+    if bound.full:
         material.set_shader_parameter("current",load(ART+"%s_flow.png" % id))
+        material.set_shader_parameter("snow",_snow)
         material.render_priority = -1 # clear: drawn before the glass of the van, the spray and the foam
     material.set_shader_parameter("span",Vector2(length_m,2.0*ford.half_m))
     material.set_shader_parameter("depths",Vector2(ford.deep+DRY,-DRY))
@@ -51,37 +62,52 @@ func bind_ford(id: StringName,mesh: MeshInstance3D,length_m: float,profile: Dict
     for name: StringName in _light:
         material.set_shader_parameter(name,_light[name])
     mesh.material_override = material
-    set_process(not full)
+    set_process(not bound.full)
 
 func _process(_dt: float) -> void:
-    var on := is_instance_valid(headlight) and headlight.visible
-    if not on and not _beaming:
-        return
-    _beaming = on
-    var light := Color.BLACK
-    if on:
-        light = headlight.light_color.srgb_to_linear()*headlight.light_energy*0.7
-    for ford: Array in _bound.values():
-        var material: ShaderMaterial = ford[0].material_override
-        material.set_shader_parameter(&"lamp_light",Vector3(light.r,light.g,light.b))
-        if on:
-            var at := headlight.global_position
-            var way := -headlight.global_basis.z
-            material.set_shader_parameter(&"lamp_at",Vector4(at.x,at.y,at.z,1.0/headlight.spot_range))
-            material.set_shader_parameter(&"lamp_way",Vector4(way.x,way.y,way.z,cos(deg_to_rad(headlight.spot_angle))))
+    var beam: SpotLight3D = null
+    for lamp in beams:
+        if beam == null and is_instance_valid(lamp) and lamp.visible:
+            beam = lamp
+    for id: StringName in _bound:
+        var ford: Ford = _bound[id]
+        # Most of a night the van is far from both fords: then nothing is handed over.
+        var near := beam != null and ford.mesh.get_aabb().grow(beam.spot_range).has_point(beam.global_position)
+        if near:
+            _shine(ford.mesh.material_override,beam)
+        elif ford.beaming:
+            ford.mesh.material_override.set_shader_parameter(&"lamp_light",Vector3.ZERO)
+        ford.beaming = near
+
+func _shine(material: ShaderMaterial,beam: SpotLight3D) -> void:
+    var light := beam.light_color.srgb_to_linear()*beam.light_energy*0.7
+    var at := beam.global_position
+    var way := -beam.global_basis.z
+    material.set_shader_parameter(&"lamp_light",Vector3(light.r,light.g,light.b))
+    material.set_shader_parameter(&"lamp_at",Vector4(at.x,at.y,at.z,1.0/beam.spot_range))
+    material.set_shader_parameter(&"lamp_way",Vector4(way.x,way.y,way.z,cos(deg_to_rad(beam.spot_angle))))
 
 ## The light of the scene, for the water that has no lights: graphics_lighting.gd hands it over when it changes.
 func set_light(light: Dictionary) -> void:
     _light = light
-    for ford: Array in _bound.values():
+    for id: StringName in _bound:
         for name: StringName in light:
-            ford[0].material_override.set_shader_parameter(name,light[name])
+            _bound[id].mesh.material_override.set_shader_parameter(name,light[name])
+
+## How much snow lies on the ground, and so on the bed, which only the clear water shows.
+func set_snow(cover: float) -> void:
+    if cover == _snow:
+        return
+    _snow = cover
+    for id: StringName in _bound:
+        if _bound[id].full:
+            _bound[id].mesh.material_override.set_shader_parameter(&"snow",cover)
 
 func mesh_of(id: StringName) -> MeshInstance3D:
-    return _bound[id][0]
+    return _bound[id].mesh
 
 func length_of(id: StringName) -> float:
-    return _bound[id][1]
+    return _bound[id].length_m
 
 ## Metres along a line from its start to each of its points.
 static func along(line: PackedVector2Array) -> PackedFloat32Array:

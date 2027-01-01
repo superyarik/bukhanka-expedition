@@ -347,6 +347,8 @@ func _ready() -> void:
     day_night.name = "DayNight"
     add_child(day_night)
     day_night.setup(world_env.environment,sun)
+    if course.fords != null: # the first step of the day paints, so the water has its light from the start
+        day_night.repainted.connect(GraphicsLighting.light_fords.bind(course.fords,world_env.environment,sun))
     lamps = VehicleLamps.new()
     lamps.name = "VehicleLamps"
     car.add_child(lamps)
@@ -436,10 +438,7 @@ func _apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
     if not GraphicsProfile.disabled("ground"):
         course.dress_ground(ground_visuals.material_for(profile))
     if course.fords != null:
-        var light_fords := GraphicsLighting.light_fords.bind(course.fords,env,sun)
-        day_night.repainted.connect(light_fords)
-        light_fords.call(winter.haze)
-        course.fords.headlight = lamps.beams[0]
+        course.fords.beams.assign([lamps.beams[0],lamps.fog_beams[0]])
     if profile.glow and not GraphicsProfile.disabled("glow"):
         halos = LampHalos.new()
         halos.name = "LampHalos"
