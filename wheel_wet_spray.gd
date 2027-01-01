@@ -124,8 +124,6 @@ func _make_batch(batch: Batch, label: String, cap: int, shape: Mesh) -> void:
 func reset_wheel(index: int) -> void:
     for kind in 3:
         _credit.erase(index*3+kind)
-    if waves != null:
-        waves.reset_wheel(index)
 
 func clear() -> void:
     _credit.clear()
@@ -141,7 +139,8 @@ func _bursts(key: int, rate: float, dt: float, limit: int) -> int:
     _credit[key] = fposmod(value,1.0)
     return mini(floori(value),limit)
 
-func water(index: int, origin: Vector3, back: Vector3, out: Vector3, speed: float, depth: float, dt: float) -> void:
+## speed: of the splash, so also of a wheel that spins on the spot. over_ground: the way of the wheel.
+func water(index: int, origin: Vector3, back: Vector3, out: Vector3, speed: float, depth: float, dt: float, over_ground: Vector3) -> void:
     water_sources += 1
     _credit.erase(index*3+2)
     var force := smoothstep(.16,8.0,speed)*lerpf(.58,1.0,smoothstep(.02,.31,depth))
@@ -149,7 +148,7 @@ func water(index: int, origin: Vector3, back: Vector3, out: Vector3, speed: floa
     var power := clampf(speed,1.0,12.5)
     last_water_origin = origin
     if waves != null:
-        waves.push_contact(index,origin,-back*speed,dt)
+        waves.push_contact(index,origin,over_ground,dt)
     for i in n:
         var p := _water.start()
         if p == null:
@@ -181,8 +180,6 @@ func water(index: int, origin: Vector3, back: Vector3, out: Vector3, speed: floa
 func mud(index: int, origin: Vector3, normal: Vector3, back: Vector3, out: Vector3, speed: float, slip: float, dt: float) -> void:
     _credit.erase(index*3)
     _credit.erase(index*3+1)
-    if waves != null:
-        waves.reset_wheel(index)
     var force := maxf(smoothstep(.3,8.0,speed)*.73,smoothstep(.45,6.5,slip))
     var n := _bursts(index*3+2,lerpf(24.0,104.0,force),dt,10)
     for i in n:

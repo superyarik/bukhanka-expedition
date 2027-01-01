@@ -1923,7 +1923,7 @@ func _wet_contact(index: int, wheel: Wheel, surface: String, rolling: float, dt:
         back=Vector3.BACK
     var out := car.global_basis.x.slide(normal_plane).normalized()*signf(wheel.position.x)
     if is_finite(water):
-        wet_fx.water(index,Vector3(point.x,water+.026,point.z),back,out,maxf(speed,fullness*.57),water-point.y,dt)
+        wet_fx.water(index,Vector3(point.x,water+.026,point.z),back,out,maxf(speed,fullness*.57),water-point.y,dt,planar)
     else:
         wet_fx.mud(index,point+normal*.065,normal,back,out,speed,slip,dt)
     return true
