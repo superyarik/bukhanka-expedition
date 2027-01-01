@@ -484,8 +484,8 @@ func _guard_graphics() -> void:
     add_child(guard)
 
 func _warm_shaders() -> void:
-    # What shows up later: the snow, the spray of the ford and the tyre smoke.
-    for effect: Node in [winter.snow,wet_fx.get_node("WaterDrops"),wet_fx.get_node("FoamRipples"),drift_smoke,vehicle_fx]:
+    # What shows up later at the van: the snow, the spray of the ford, the clods, the dust, the smoke and the hover kit.
+    for effect: Node in [winter.snow,wet_fx,mud_fx,drift_smoke,vehicle_fx,flight.fx,flight.smoke]:
         warmup.add_tree(effect)
     # Not on any node yet: the tyre tracks, the mud on the van and, without the new ground, the
     # material that the winter lays over it. The new ground shows its snow with its own shader.
@@ -502,12 +502,12 @@ func _warm_shaders() -> void:
     if course.fords != null:
         warmup.add_tree(course.fords.mesh_of(&"stone")) # the other ford has the same shader
         warmup.add_tree(course.fords.get_node("WheelWaves"))
-    # The cabin lamp reaches the van and the ground around it, where all of these are drawn.
+    # The cabin lamp reaches the van and what comes near it, and nothing else.
     warmup.beside = find_child("CabinBounce",true,false)
     for beam in lamps.beams:
         warmup.add_lamp(beam)
-    # A PC would pay for it at every start (macOS keeps no compiled shaders) and does not freeze long.
-    if MobileQuality.wanted():
+    if ShaderWarmup.wanted():
+        warmup.add_kinds(self) # all the rest of the world
         # From the chase position, not from where the camera still is before the first frame.
         var at := chase.global_transform
         _camera(1.0)
