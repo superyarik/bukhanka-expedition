@@ -133,6 +133,7 @@ func _draw(camera: Camera3D) -> void:
         lamp.transform = Transform3D.IDENTITY
         lamps.append(lamp)
     var nodes: Array[GeometryInstance3D] = []
+    var far: Array[GeometryInstance3D] = []
     for i in _samples.size():
         for near: bool in [true,false] if is_instance_valid(beside) else [false]:
             var node := _make_sample(_samples[i],i%PER_FRAME)
@@ -140,12 +141,21 @@ func _draw(camera: Camera3D) -> void:
             if near:
                 node.global_position += beside.global_position-camera.to_global(Vector3(0,0,-DISTANCE))
             nodes.append(node)
+            if not near:
+                far.append(node)
+    var nights: Array = [[],lamps]
+    # A lamp with a shadow lights in a pass of its own, and some things are in the light of one lamp only.
+    for shadow: bool in [true,false]:
+        var some := lamps.filter(func(lamp: Light3D) -> bool: return lamp.shadow_enabled==shadow)
+        if not some.is_empty() and some.size()<lamps.size():
+            nights.append(some)
     # The world behind the cover is drawn too.
-    for lit in [false,true]:
+    for i in nights.size():
         for lamp in lamps:
-            lamp.visible = lit
-        for first in range(0,maxi(nodes.size(),1),PER_FRAME*2):
-            var some := nodes.slice(first,first+PER_FRAME*2)
+            lamp.visible = lamp in nights[i]
+        var shown := nodes if i<2 else far
+        for first in range(0,maxi(shown.size(),1),PER_FRAME*2):
+            var some := shown.slice(first,first+PER_FRAME*2)
             for node in some:
                 node.visible = true
             if draws:

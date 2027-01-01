@@ -158,4 +158,28 @@ func _run() -> void:
         check(paused==was_paused,"after the warm-up the pause is as it was: %s" % was_paused)
         paused = false
         drawn.queue_free() # still emitting finished here
+    # A lamp with a shadow lights in a pass of its own: what only one of two such lamps reaches has another shader.
+    for shadow: bool in [true,false]:
+        var lit := ShaderWarmup.new()
+        game.add_child(lit)
+        lit.draws = true
+        lit.frame_drawn = process_frame
+        lit.beside = lamp
+        lit.add(material,BoxMesh.new())
+        for i in 2:
+            var beam: SpotLight3D = game.lamps.beams[i].duplicate()
+            beam.shadow_enabled = shadow and i==0
+            lit.add_lamp(beam)
+        var seen := {} # lamps that burn -> samples drawn with them
+        lit.run(game.chase)
+        while lit.running:
+            var burning: Array = game.chase.get_children().filter(func(node: Node) -> bool: return node is SpotLight3D and node.visible)
+            seen[burning.map(func(beam: SpotLight3D) -> bool: return beam.shadow_enabled)] = game.chase.get_children().filter(
+                func(node: Node) -> bool: return node is GeometryInstance3D and node.material_override==material and node.visible).size()
+            await process_frame
+        check(seen==({[]:2,[true,false]:2,[true]:1,[false]:1} if shadow else {[]:2,[false,false]:2}),"the lamps burn together, and one with and one without a shadow alone for what is far from the van: %s" % seen)
+        lit.queue_free()
+        for beam: Node in lit._lamps:
+            beam.queue_free()
+    await process_frame
     quit(int(failures!=0))
