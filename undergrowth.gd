@@ -44,7 +44,7 @@ const LANE := 4.0        # metres from the line of a road to a plant
 # On top of it for the middle of a group: its reach, and 12 % because the distances measured
 # across the ring road and across a bend of the course come out that much too long.
 const ROAD_CLEAR := (LANE+REACH)*1.12
-const STREAM_CLEAR := 3.4+REACH+0.2
+const STREAM_CLEAR := REACH+0.2 # metres from the strip of the mill stream
 const STEEP := 0.33      # square of the steepest rise, 30 degrees
 const PRESSED := 0.35    # metres from the middle of a wheel track
 
@@ -198,7 +198,7 @@ func _kept_out(p: Vector2, kind: StringName) -> bool:
             return true
     if p.y > -30.0 and p.y < 385.0 and absf(p.x-_course.center_x(p.y)) < ROAD_CLEAR:
         return true
-    if absf(p.y-_course._stream_z(p.x)) < STREAM_CLEAR or _course._road_distance(p) < ROAD_CLEAR:
+    if absf(p.y-_course._stream_z(p.x)) < _course.STREAM_HALF+STREAM_CLEAR or _course._road_distance(p) < ROAD_CLEAR:
         return true
     # The links of the map count in it from 4 m on, so that this keeps ROAD_CLEAR from them too.
     if _course.grass_coverage(p.x,p.y) < 0.24+0.5*_chance(p,6):

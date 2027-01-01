@@ -247,6 +247,11 @@ func far_origin_visible() -> void:
         check(shown().is_empty(),"far_origin_visible: %s is hidden beyond its range" % id)
 
 func sheets_over_the_ground() -> void:
+    for ford: Array in [[&"mill","ShallowFord"],[&"stone","Destinations/StoneFord"]]:
+        var water: AABB = game.course.get_node(ford[1]).get_aabb()
+        var place: Dictionary = fx.PLACES[ford[0]]
+        var beyond := maxf(water.position.x-(place.at.x-place.half.x),place.at.x+place.half.x-water.end.x)
+        check(beyond<12.0,"sheets_over_the_ground: %s, the haze goes %.0f m beyond the ends of the water" % [ford[0],maxf(beyond,0.0)])
     for id: StringName in fx.layers:
         var layer: MeshInstance3D = fx.layers[id]
         var arrays := layer.mesh.surface_get_arrays(0)

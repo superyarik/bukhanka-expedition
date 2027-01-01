@@ -272,6 +272,7 @@ func _ford_stones(course: CapturedTerrain) -> void:
     var count := 0
     var apart := 0.0
     var highest := [-INF,Vector3.ZERO]
+    var tall := 0.0
     for item: Array in course.parts.stone:
         var p: Vector3 = item[0].origin
         if absf(p.x-468.0)>70.0 or absf(p.z-65.0)>20.0: continue
@@ -279,8 +280,10 @@ func _ford_stones(course: CapturedTerrain) -> void:
         var foot: Vector3 = p-Vector3.UP*item[1].y*0.5
         var over := _over(course,foot)
         if over>highest[0]: highest = [over,p]
+        tall = maxf(tall,over+item[1].y)
         apart = maxf(apart,absf(foot.y-over-course.drawn_east(p.x,p.z)))
     check(count>60 and highest[0]<-0.03 and apart<0.01,"the %d stones at the stone ford lie in the drawn ground, %.2f m of them at least (%.0f, %.0f); drawn_east knows it to %.3f m" % [count,-highest[0],highest[1].x,highest[1].z,apart])
+    check(tall<0.55,"and stand no higher than %.2f m over it: nothing stops a vehicle there" % tall)
 
 func _cardboard_feet(course: Node3D) -> void:
     for building: Node in course.get_node("CardboardTown/Buildings").get_children():

@@ -13,7 +13,7 @@ const CARDBOARD := Vector2(218,-55)
 const WATER := 2.85
 const FLOOD_REACH := 56.0 # metres from the middle of the stone ford to both ends of its water
 const FLOOD_STEP := 4.0   # metres between the cross sections of the strip
-const FLOOD_HALF := 11.8  # half the width of the strip at the crossing
+const FLOOD_HALF := 10.6  # half the width of the strip at the crossing
 const PLACES := [
  {"id":"town","name":"Посёлок Северный","map_name":"Северный","x":-375.0,"z":-91.0,"radius":74.0,"color":Color("#ead09c"),"hint":"Улицы, площадь и открытый гараж"},
  {"id":"obstacles","name":"Полоса испытаний","map_name":"Полигон","x":148.0,"z":52.0,"radius":56.0,"color":Color("#ecc47e"),"hint":"Пять секций, объезд сбоку, без таймера"},
@@ -83,7 +83,7 @@ static func flood_axis(x: float) -> float:
 ## of `ford_bed` all along, and both ends under the ground (tests/gfx_water.gd).
 static func flood_width(x: float) -> float:
     var dx := absf(x-FORD.x)
-    return FLOOD_HALF*lerpf(1.0,0.7,smoothstep(17.0,25.0,dx))*lerpf(0.42,1.0,smoothstep(0.0,18.0,FLOOD_REACH-dx))
+    return FLOOD_HALF*lerpf(1.0,0.8,smoothstep(15.0,25.0,dx))*lerpf(0.42,1.0,smoothstep(0.0,18.0,FLOOD_REACH-dx))
 
 ## Metres from the axis of that water, counted as at the crossing: 8.7 is the shore there, and about the shore
 ## where the strip is narrower too.
@@ -96,11 +96,12 @@ static func from_flood(x: float,z: float) -> float:
 static func ford_bed(x: float,z: float) -> float:
     var dx := absf(x-FORD.x)
     var dz := absf(z-flood_axis(x))
-    var channel := smoothstep(15.0,26.0,dx) # 0 on the crossing
+    var channel := smoothstep(10.0,30.0,dx) # 0 on the crossing
+    var closer := smoothstep(10.0,24.0,dx)  # the banks come in before it is deep, or the shore bulges beside the crossing
     var narrow := 1.0-0.55*smoothstep(30.0,60.0,dx)
     var bed := lerpf(lerpf(2.51,0.98,smoothstep(8.5,26.0,dx)),1.7,channel)
     bed = lerpf(bed,3.54,smoothstep(42.0,60.0,dx))
-    return lerpf(bed,3.54,smoothstep(lerpf(4.2,1.0,channel)*narrow,lerpf(16.0,10.0,channel)*narrow,dz))
+    return lerpf(bed,3.54,smoothstep(lerpf(4.2,1.0,closer)*narrow,lerpf(16.0,11.0,closer)*narrow,dz))
 
 static func shape_height(p: Vector2, height: float) -> float:
     var q := (p-TOWN).abs()

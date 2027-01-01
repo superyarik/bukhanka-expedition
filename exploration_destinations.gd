@@ -313,12 +313,14 @@ func _ford() -> void:
             var d := .35+.60*(.5+.5*sin(i*1.8))
             terrain._put("stone",Vector3(x,terrain.drawn_east(x,z)+d*.15,z),Vector3(d*1.42,d*.73,d),Color("#777a73"),i*.27)
             if i%4==0: _reeds(x,z-.19)
-    # The water comes out from under a heap of stones and is lost under another one.
+    # The water comes out from under a heap of stones and is lost under another one. No higher than half a metre:
+    # they have no collider, a vehicle goes over them.
     for end: float in [-1,1]:
-        for p: Vector3 in [Vector3(50.4,-3.1,.9),Vector3(51.6,1.9,1.2),Vector3(53.0,-1.0,1.5),Vector3(54.4,2.6,1.0),Vector3(55.0,.7,1.8),Vector3(55.8,-2.2,1.3),Vector3(57.6,-.5,1.1)]:
+        for p: Vector3 in [Vector3(49.4,-3.4,.6),Vector3(50.2,2.7,.75),Vector3(51.0,-1.9,.8),Vector3(51.7,.9,.7),Vector3(52.4,-.5,.95),Vector3(52.9,2.0,.85),
+            Vector3(53.5,-2.5,.7),Vector3(53.9,.6,.95),Vector3(54.6,-1.2,.85),Vector3(55.0,1.9,.6),Vector3(55.7,.1,.8),Vector3(56.6,-.8,.55)]:
             var x := Layout.FORD.x+end*p.x
             var z := Layout.flood_axis(x)+end*p.y
-            terrain._put("stone",Vector3(x,terrain.drawn_east(x,z)+p.z*.12,z),Vector3(p.z*1.42,p.z*.8,p.z),Color("#777a73").darkened(.05*p.z),p.x)
+            terrain._put("stone",Vector3(x,terrain.drawn_east(x,z)+p.z*.08,z),Vector3(p.z*1.42,p.z*.8,p.z),Color("#777a73").darkened(.05*p.z),p.x)
         for p: Vector2 in [Vector2(49.3,3.6),Vector2(52.2,-2.9),Vector2(53.6,1.0),Vector2(56.6,1.4)]:
             _reeds(Layout.FORD.x+end*p.x,Layout.flood_axis(Layout.FORD.x+end*p.x)+end*p.y)
     _mark()

@@ -85,7 +85,7 @@ func stone_sections() -> Array:
     return range(29).map(func(i: int) -> Array:
         var x := 412.0+i*4.0
         var axis := 65.0+2.1*sin((x-468.0)*0.041)
-        var half := 11.8*lerpf(1.0,0.7,smoothstep(17.0,25.0,absf(x-468.0)))*lerpf(0.42,1.0,smoothstep(0.0,18.0,56.0-absf(x-468.0)))
+        var half := 10.6*lerpf(1.0,0.8,smoothstep(15.0,25.0,absf(x-468.0)))*lerpf(0.42,1.0,smoothstep(0.0,18.0,56.0-absf(x-468.0)))
         return [x,axis-half,axis+half])
 
 func surface_and_contact_unchanged() -> void:
