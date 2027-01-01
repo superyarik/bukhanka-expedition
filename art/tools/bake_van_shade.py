@@ -1,8 +1,11 @@
-"""Bake a soft shade of arches, seams and the underside into the van body's vertex colours.
+"""Bake a soft shade of arches, sills and the underside into the vertex colours of the van's body and side door
+(art/van_body.glb, art/van_door.glb), each file by itself, after build_van.py has written them. Only a PC shows it:
+shade_van() of graphics_lighting.gd switches it off on a phone.
 Only `COLOR_0` accessors are appended to the GLB: every other accessor, material, node and surface
-stays byte for byte, which the script checks before it writes.
+stays byte for byte, which the script checks before it writes. `cabin` has its paint in the vertex colours:
+it gets no shade and keeps them.
 Usage: blender --background --factory-startup --python bake_van_shade.py -- [--rebake] body.glb [out.glb]
-`--rebake` takes a file that is shaded already (after a geometry tool): the old colours go first.
+`--rebake` takes a file that is shaded already: the old shade goes first.
 (Blender only for its ray casts; `out.glb` defaults to the input.)"""
 from copy import deepcopy
 import json
@@ -14,22 +17,21 @@ import sys
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-SHADED = {'olive', 'olive trim', 'underside', 'mud flap', 'roof olive', 'rubber', 'steel dark',
-          'steel', 'seam', 'bumper', 'black cavity', 'grille mesh'}
-# Glass lets the light in; lamps, plate and mirrors are small and would leave blots on the panels.
-NO_SHADOW = {'Clear glazing', 'red', 'amber', 'white lens', 'lamp fluting', 'lens rib', 'plate',
-             'reflector', 'mirror'}
+SHADED = {'olive', 'bumper', 'underside', 'steel'}
+# Glass lets the light in; the lamps and what is in `cabin` (hinges, plates, mirrors) are small and would leave
+# blots on the panels.
+NO_SHADOW = {'Clear glazing', 'cabin'}
 RAYS = 96
 REACH = 0.45          # metres: how far a surface can shade another
 GROUND_Y = -0.62      # the ground under the van, in the body's own frame
 UNDER_Y = 0.45        # below this, what looks down sees little light
-DEPTH = 0.65          # the darkest shade is 1 - DEPTH
+DEPTH = 0.65          # the darkest shade is 1 - DEPTH, a share of the screen value as the renderer of the game takes it
 OPEN, CLOSED = 0.10, 0.70   # share of blocked rays where the shade begins and where it is full
 INSET = 0.02          # metres from the vertex towards its faces, off the shared edge
 LIFT = 0.012          # metres a ray starts above the surface
 # Paint that faces back or front at the ends has too few vertices for a shade: one dark corner
 # smears over a whole door and reads as dirt. The arches end before END_Z.
-PAINTED = {'olive', 'olive trim', 'roof olive'}
+PAINTED = {'olive'}
 END_Z, END_FACING = 1.7, 0.35
 # Full up to the arches, gone above the sills: on the large upper panels a shade reads as dirt.
 FADE_FROM, FADE_TO = 0.40, 0.75
@@ -40,6 +42,12 @@ def read(path):
     data = path.read_bytes()
     size = struct.unpack('<I', data[12:16])[0]
     return json.loads(data[20:20 + size]), data[28 + size:]
+
+
+def shaded_parts(doc):
+    """The surfaces that take a shade. The colours of any other are its paint."""
+    return [part for mesh in doc['meshes'] for part in mesh['primitives']
+            if doc['materials'][part['material']]['name'] in SHADED]
 
 
 def values(doc, blob, index, width):
@@ -143,19 +151,16 @@ def append(doc, blob, colours):
         made[position] = len(out['accessors'])
         out['accessors'].append(dict(bufferView=len(out['bufferViews']) - 1, componentType=5121,
                                      normalized=True, count=len(row), type='VEC4'))
-    for mesh in out['meshes']:
-        for part in mesh['primitives']:
-            if out['materials'][part['material']]['name'] in SHADED:
-                part['attributes']['COLOR_0'] = made[part['attributes']['POSITION']]
+    for part in shaded_parts(out):
+        part['attributes']['COLOR_0'] = made[part['attributes']['POSITION']]
     out['buffers'][0]['byteLength'] = len(buf)
     return out, bytes(buf)
 
 
 def strip(doc, blob):
-    """The file without the colours. A later tool may have appended data behind them."""
+    """The file without the shade. A later tool may have appended data behind it."""
     out = deepcopy(doc)
-    colours = {part['attributes'].pop('COLOR_0') for mesh in out['meshes'] for part in mesh['primitives']
-               if 'COLOR_0' in part['attributes']}
+    colours = {part['attributes'].pop('COLOR_0') for part in shaded_parts(out) if 'COLOR_0' in part['attributes']}
     gone = {out['accessors'][a]['bufferView'] for a in colours}
     assert not any(a['bufferView'] in gone for i, a in enumerate(out['accessors']) if i not in colours)
     assert not any(image.get('bufferView') is not None for image in out.get('images', [])), 'images are not handled'
@@ -180,13 +185,9 @@ def strip(doc, blob):
 
 
 def check(old, old_blob, new, new_blob):
-    """What is left of the new file without the colours must be the old file."""
+    """What is left of the new file without the shade must be the old file."""
     bare = deepcopy(new)
-    added = set()
-    for mesh in bare['meshes']:
-        for part in mesh['primitives']:
-            if 'COLOR_0' in part['attributes']:
-                added.add(part['attributes'].pop('COLOR_0'))
+    added = {part['attributes'].pop('COLOR_0') for part in shaded_parts(bare)}
     assert added == set(range(len(old['accessors']), len(new['accessors']))), 'foreign accessors'
     bare['accessors'] = bare['accessors'][:len(old['accessors'])]
     bare['bufferViews'] = bare['bufferViews'][:len(old['bufferViews'])]
@@ -208,8 +209,7 @@ def main():
     doc, blob = read(source)
     if rebake:
         doc, blob = strip(doc, blob)
-    assert not any('COLOR_0' in p['attributes'] for m in doc['meshes'] for p in m['primitives']), \
-        'already shaded: pass --rebake'
+    assert not any('COLOR_0' in part['attributes'] for part in shaded_parts(doc)), 'already shaded: pass --rebake'
     colours = bake(doc, blob)
     new, new_blob = append(doc, blob, colours)
     check(doc, blob, new, new_blob)
