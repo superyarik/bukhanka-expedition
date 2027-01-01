@@ -179,8 +179,8 @@ func advance(dt: float, night: float, brake: bool, backing: bool, steer: float) 
     var right := pulse if turn<0.0 else 0.0
     var base := 1.0 if headlights_on else 0.0
     _glow("head",2.9*base)
-    # The rear corner cluster of a van, top to bottom: turn signal, tail lamp, stop lamp (on the 8×8 the last two
-    # are the other way round). The third stop lamp at the roof is in the same group.
+    # The rear corner cluster of a van, top to bottom: turn signal, tail lamp, stop lamp. The third stop lamp at the
+    # roof is in the same group.
     # `rear` is for bodies and trailers with one red lamp per side doing both jobs.
     _glow("tail",0.62*base)
     _glow("stop",2.85 if brake else 0.0)

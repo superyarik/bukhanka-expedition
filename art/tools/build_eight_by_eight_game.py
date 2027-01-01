@@ -42,10 +42,11 @@ def clear():
         if not m.users:
             bpy.data.materials.remove(m)
 
+def linear(c):
+    return np.where(c<=.04045, c/12.92, ((c+.055)/1.055)**2.4)
+
 def color(name, hexstr, metal=0, rough=.62):
-    def linear(c):
-        return c/12.92 if c<=.04045 else ((c+.055)/1.055)**2.4
-    rgba = tuple(linear(int(hexstr[i:i+2],16)/255) for i in [0,2,4])+(1,)
+    rgba = tuple(float(linear(int(hexstr[i:i+2],16)/255)) for i in [0,2,4])+(1,)
     m = bpy.data.materials.new(name)
     m.diffuse_color = rgba
     m.use_nodes = True
@@ -113,16 +114,16 @@ def bundle(name, objs):
 
 # ---------------------------------------------------------------- the body of the van
 
-class Skin:
+class Faces:
     """Triangles of one material in the frame of the body: places, normals and, for `cabin`, colours of the corners."""
     def __init__(self, points, normals, tints=None):
         self.points, self.normals, self.tints = points, normals, tints
 
     def some(self, kept):
-        return Skin(self.points[kept], self.normals[kept], None if self.tints is None else self.tints[kept])
+        return Faces(self.points[kept], self.normals[kept], None if self.tints is None else self.tints[kept])
 
     def moved(self, way):
-        return Skin(self.points+np.array(way), self.normals, self.tints)
+        return Faces(self.points+np.array(way), self.normals, self.tints)
 
     def parts(self):
         """Every connected part: which triangles are its own, its lowest and its highest corner."""
@@ -161,14 +162,11 @@ class Skin:
             return rest
         found = np.array(found)
         found[...,3:6] /= np.linalg.norm(found[...,3:6], axis=2, keepdims=True)
-        return joined([rest, Skin(found[...,:3], found[...,3:6], None if self.tints is None else found[...,6:])])
+        return joined([rest, Faces(found[...,:3], found[...,3:6], None if self.tints is None else found[...,6:])])
 
 def joined(skins):
     tints = None if skins[0].tints is None else np.concatenate([s.tints for s in skins])
-    return Skin(np.concatenate([s.points for s in skins]), np.concatenate([s.normals for s in skins]), tints)
-
-def linear(c):
-    return np.where(c<=.04045, c/12.92, ((c+.055)/1.055)**2.4)
+    return Faces(np.concatenate([s.points for s in skins]), np.concatenate([s.normals for s in skins]), tints)
 
 def read(name):
     """The surfaces of a model of the ordinary van, all its nodes together."""
@@ -182,7 +180,7 @@ def read(name):
             corners = [source.array(held[kind])[index].reshape(-1,3,3).astype(float) for kind in ("POSITION","NORMAL")]
             # Only the colours of `cabin` are paint; on other surfaces they are the baked shade of the van, which stays with it.
             tints = linear(source.array(held["COLOR_0"])[index][:,:3].reshape(-1,3,3)/255) if material in van.ONE_SIDED else None
-            found[material] = Skin(*corners, tints)
+            found[material] = Faces(*corners, tints)
     return found
 
 def read_wipers():
@@ -194,7 +192,7 @@ def read_wipers():
         child = nodes[pivot["children"][0]]
         part, = source.head["meshes"][child["mesh"]]["primitives"]
         index = source.array(part["indices"]).ravel()
-        skin = Skin(*[source.array(part["attributes"][kind])[index].reshape(-1,3,3).astype(float) for kind in ("POSITION","NORMAL")])
+        skin = Faces(*[source.array(part["attributes"][kind])[index].reshape(-1,3,3).astype(float) for kind in ("POSITION","NORMAL")])
         at = np.array(pivot["translation"])+[0,LIFT,0]
         found[child["name"]] = {"rubber": laid(skin)}, pivot["name"], at, pivot["rotation"]
     return found
@@ -215,7 +213,7 @@ def shorten(skin, first, last):
     z = skin.points[...,2]
     points = skin.points.copy()
     points[...,2] = np.interp(z, [-9, first, last, 9], [-9, first, last-SHORT, 9-SHORT])
-    return Skin(points, skin.normals, skin.tints)
+    return Faces(points, skin.normals, skin.tints)
 
 def cab_roof(paint, skin):
     """The roof of the van is a grid of rows across it: the front end, three rows to each rib, the rear end."""
@@ -276,7 +274,11 @@ def cab_surfaces(body):
         out = np.clip((x-.62)/(np.interp(y, heights, widths)-.62), 0, 1)
         points[...,0] = side*(np.interp(x, [x.min(), .05, 1], [-.0045, .05, 1])+out*.0168)
         points[...,1] = np.interp(y, [y.min(), y.min()+.1, y.max()-.03, y.max()], [.3305, y.min()+.1, y.max()-.03, 1.5125])
-        doors.append(Skin(points, leaf.normals).moved([0,0,-SHORT]))
+        # Its edge in the middle goes: it would stand in from the wall and take the light from the side.
+        across = np.cross(points[:,1]-points[:,0], points[:,2]-points[:,0])
+        edge = (np.abs(points[...,0])<.006).all(1) & (np.abs(across[:,2])<.5*np.linalg.norm(across, axis=1))
+        assert edge.any(), "no edge in the middle of the rear door"
+        doors.append(Faces(points, leaf.normals).some(~edge).moved([0,0,-SHORT]))
     found["olive"] = joined([front(paint), shorten(rim, van.ROOF_CAPS[0], van.ROOF_CAPS[1]), wall]+doors)
 
     dull = body["cabin"]

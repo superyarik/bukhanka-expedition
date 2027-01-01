@@ -328,6 +328,21 @@ func cab_back() -> void:
                     blocked = blocked or hit.get("name","") != "Clear glazing" or not meets([shell],hit.at+way*0.05,way).is_empty() and way == Vector3.BACK
                 seen += int(not blocked)
         check(seen == 45,"cab_back: one looks through the %s window from outside and inside: %d of 45" % ["left" if side < 0.0 else "right",seen])
+    # From the front, aslant as through the windscreen: between the windows the wall is one sheet. The edge of a rear door
+    # of the van, standing in from it, would take the light from the side and show as a line.
+    var edges := 0
+    var looks_in := 0
+    for from: Vector3 in [Vector3(0.48,1.35,-1.235),Vector3(-0.48,1.35,-1.235),Vector3(0.25,1.37,-1.75),Vector3(-0.25,1.37,-1.75)]:
+        for i in 90:
+            for j in 17:
+                var at := Vector3(-0.0445+i*0.001,1.0+j*0.03,2.0)
+                var sheet := meets([{"olive":shell.olive}],at,Vector3.FORWARD)
+                var hit := meets([{"olive":shell.olive}],from,sheet.at-from)
+                looks_in += 1
+                if hit.is_empty() or hit.at.distance_to(sheet.at) > 0.003:
+                    edges += 1
+                    last = at
+    check(edges == 0,"cab_back: %d of %d looks from the front meet an edge before the wall between the windows, the last at %.3v" % [edges,looks_in,last])
     # From the seats: a wall all over, no sky but in the windows, and no end of the former van's panels.
     var holes := 0
     for from: Vector3 in [Vector3(0.013,1.15,-1.2),Vector3(-0.48,1.35,-1.235),Vector3(0.48,1.35,-1.235)]:
