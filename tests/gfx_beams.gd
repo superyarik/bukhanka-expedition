@@ -44,7 +44,7 @@ func _run() -> void:
         # From here on the test calls the lamps and the beams itself.
         game.set_process(false)
         game.set_physics_process(false)
-        ground_under_the_wheels()
+        await ground_under_the_wheels()
         game.car.freeze = true
         game.car.global_transform = Transform3D(Basis.IDENTITY,Vector3(0,200,0)) # nothing in reach
         await ticks(2)
@@ -54,8 +54,10 @@ func _run() -> void:
         lamps_follow_tilt()
         seen_from()
         await length_by_the_obstacle()
+        await weaker_under_a_roof()
         rays_are_few()
-        twenty_rounds()
+        await nothing_old_after_a_jump()
+        await twenty_rounds()
     print("GFX_BEAMS failures=",failures)
     quit(1 if failures else 0)
 
@@ -163,6 +165,15 @@ func ground_under_the_wheels() -> void:
     rest()
     check(fx.ground>20.0,"ground_under_the_wheels: none in flight")
     game.lamps.set_airborne(false)
+    rest()
+    var home: Transform3D = game.car.global_transform
+    game.car.freeze = true
+    game.car.global_position += Vector3.UP*3.0
+    await ticks(3)
+    for i in 30:
+        fx.update(STEP,1.0,0.0,side)
+    check(fx.ground>deep+0.5,"ground_under_the_wheels: in a jump on the wheels it falls away: %.2f m" % fx.ground)
+    game.car.global_transform = home
 
 func when_they_show() -> void:
     side = aside()
@@ -264,26 +275,34 @@ func seen_from() -> void:
         return PAIRS.map(func(id: String) -> float: return fx.strength(id)/fx.full(1.0,snow))
     var beside: Array = share.call(Vector3(9,1.5,-6))
     check(beside.min()>0.9,"seen_from: the side: %s" % [beside])
-    var driver: Array = share.call(Vector3(-0.48,1.35,-1.235))
-    check(driver.max()<0.2,"seen_from: the seat of the driver: %s" % [driver])
-    driver = share.call(Vector3(-0.48,1.35,-1.235),1.0)
-    check(driver.max()<0.35,"seen_from: the seat of the driver in a blizzard: %s" % [driver])
-    var hood: Array = share.call(Vector3(0,1.53,-2.27))
-    check(hood.max()<0.25,"seen_from: the camera on the bonnet: %s" % [hood])
+    # In the cabin and on the bonnet: not one cone is drawn over the glass.
+    for seat: Array in [["the seat of the driver",Vector3(-0.48,1.35,-1.235)],["the camera that looks back",Vector3(0.09,1.395,-0.73)],["the camera on the bonnet",Vector3(0,1.53,-2.27)]]:
+        for snow: float in [0.0,1.0]:
+            var inside_van: Array = share.call(seat[1],snow)
+            check(inside_van==[0.0,0.0] and not cones("head")[0].visible and not cones("fog")[0].visible,"seen_from: %s, snow %.0f: %s" % [seat[0],snow,inside_van])
     var chase: Array = share.call(Vector3(0,3.7,7.45))
     check(chase.max()<0.6 and chase.min()>0.0,"seen_from: the chase camera: %s" % [chase])
     var inside: Array = share.call(Vector3(0,0.3,-4.0))
     check(inside.max()<0.05,"seen_from: in the beam: %s" % [inside])
+    # Slantwise from behind one looks through a long piece of the beam: full strength would burn a white spot there.
+    for degrees: float in [20.0,30.0,40.0,50.0,-30.0]:
+        var back := Vector3.BACK.rotated(Vector3.UP,deg_to_rad(degrees))*cos(deg_to_rad(16.0))+Vector3.UP*sin(deg_to_rad(16.0))
+        for i in 240:
+            fx.update(STEP,1.0,1.0,side)
+        var slant: Array = share.call(Vector3(0,0.79,0)+back*7.9,1.0) # the orbit camera of the game
+        check(slant.max()<0.6 and slant.min()>0.1,"seen_from: in a blizzard, %.0f degrees off the tail: %s" % [degrees,slant])
+    check(share.call(Vector3(7.5,1.6,-4.0),1.0).min()>0.9,"seen_from: in a blizzard from the side: full")
     # Round the van at the height of an orbit camera: no jump.
-    var worst := 0.0
-    var last: Array = []
-    for i in 721:
-        var a := TAU*i/720.0
-        var now: Array = share.call(Vector3(sin(a)*7.0,1.6,cos(a)*7.0))
-        for k in last.size():
-            worst = maxf(worst,absf(now[k]-last[k]))
-        last = now
-    check(worst<0.06,"seen_from: half a degree round the van changes at most %.3f" % worst)
+    for snow: float in [0.0,1.0]:
+        var worst := 0.0
+        var last: Array = []
+        for i in 721:
+            var a := TAU*i/720.0
+            var now: Array = share.call(Vector3(sin(a)*7.0,1.6,cos(a)*7.0),snow)
+            for k in last.size():
+                worst = maxf(worst,absf(now[k]-last[k]))
+            last = now
+        check(worst<(0.1 if snow>0.0 else 0.06),"seen_from: snow %.0f: half a degree round the van changes at most %.3f" % [snow,worst])
 
 func wall_at(z: float, size := Vector3(8,6,0.3), turn := 0.0, layer := 1) -> StaticBody3D:
     var body := StaticBody3D.new()
@@ -351,35 +370,140 @@ func length_by_the_obstacle() -> void:
     game.trailer_rig.attached = null
     trailer.global_transform = home
 
+## No snow falls under a roof: in a tunnel, a hangar or a garage the beam is that of a clear night.
+func weaker_under_a_roof() -> void:
+    side = aside()
+    set_lamps(true,true,1.0,1.0)
+    rest(1.0,1.0)
+    var open: Array = PAIRS.map(func(id: String) -> float: return fx.strength(id))
+    set_lamps(true,true,1.0)
+    rest()
+    var clear: Array = PAIRS.map(func(id: String) -> float: return fx.strength(id))
+    for height: float in [4.0,12.0]:
+        var roof := wall_at(0.0,Vector3(12,0.4,14))
+        roof.position += Vector3(0,height,0)
+        await ticks(2)
+        var step := 0.0
+        var before: float = fx.strength("head")
+        set_lamps(true,true,1.0,1.0)
+        before = fx.strength("head")
+        for i in 240:
+            fx.update(STEP,1.0,1.0,side)
+            step = maxf(step,absf(fx.strength("head")-before))
+            before = fx.strength("head")
+        var under: Array = PAIRS.map(func(id: String) -> float: return fx.strength(id))
+        check(is_equal_approx(under[0],clear[0]) and is_equal_approx(under[1],clear[1]),"weaker_under_a_roof: %.0f m over the lamps: %s, in the open %s" % [height,under,open])
+        check(step<0.1,"weaker_under_a_roof: by at most %.3f in a picture" % step)
+        set_lamps(true,true,0.0,1.0)
+        rest(0.0,1.0)
+        check(not cones("head")[0].visible,"weaker_under_a_roof: none by day")
+        roof.free()
+        await ticks(2)
+        rest(0.0,1.0)
+        check(cones("head")[0].visible,"weaker_under_a_roof: out again by day, in the snow")
+        rest(1.0,1.0)
+        check(is_equal_approx(fx.strength("head"),open[0]),"weaker_under_a_roof: out again at night: %.3f" % fx.strength("head"))
+    # A roof over the tail of the van alone is no roof over its beams.
+    var behind := wall_at(3.0,Vector3(12,0.4,4))
+    behind.position += Vector3(0,4,0)
+    await ticks(2)
+    rest(1.0,1.0)
+    check(is_equal_approx(fx.strength("head"),open[0]),"weaker_under_a_roof: a roof behind the lamps does not count")
+    behind.free()
+    await ticks(2)
+
 func rays_are_few() -> void:
-    var count := func(night: float, seconds: float, step: float) -> int:
+    var count := func(night: float, seconds: float, step: float, snow := 0.0) -> int:
         var before: int = fx.casts
         for i in roundi(seconds/step):
-            fx.update(step,night,0.0,side)
+            fx.update(step,night,snow,side)
         return fx.casts-before
     set_lamps(true,true,1.0)
     for rate: float in [30.0,60.0,144.0,1000.0]:
         var rays: int = count.call(1.0,5.0,1.0/rate)
         check(rays<=102 and rays>=60,"rays_are_few: %d rays in 5 s at %.0f pictures a second, both pairs" % [rays,rate])
+    var snowy: int = count.call(1.0,5.0,1.0/60.0,1.0)
+    check(snowy<=153 and snowy>=100,"rays_are_few: %d in a blizzard, with the one that looks for a roof" % snowy)
     check(count.call(0.0,5.0,1.0/60.0)==0,"rays_are_few: none by day")
     set_lamps(false,false,1.0)
-    check(count.call(1.0,5.0,1.0/60.0)==0,"rays_are_few: none with the lamps off")
+    check(count.call(1.0,5.0,1.0/60.0,1.0)==0,"rays_are_few: none with the lamps off")
     set_lamps(true,false,1.0)
     var one: int = count.call(1.0,5.0,1.0/60.0)
     check(one<=51 and one>=30,"rays_are_few: %d with Q alone" % one)
 
+## R, N and U put the van somewhere else: the first picture there has the length of that place.
+func nothing_old_after_a_jump() -> void:
+    set_lamps(true,true,1.0)
+    rest()
+    var free: float = fx.length("head")
+    var wall := wall_at(-4.1)
+    wall.global_position += Vector3(50,0,0)
+    await ticks(2)
+    fx.update(STEP*0.5,1.0,0.0,side) # the tick of the rays has just passed
+    game._teleport(Vector3(50,200,0),0.0)
+    game.car.freeze = true
+    await ticks(2)
+    side = aside()
+    fx.update(STEP*0.5,1.0,0.0,side)
+    check(absf(fx.length("head")-2.0)<0.15 and absf(fx.length("fog")-2.0)<0.25,"nothing_old_after_a_jump: %.1f m before, %.2f and %.2f m in the first picture after" % [free,fx.length("head"),fx.length("fog")])
+    wall.free()
+    game._teleport(Vector3(0,200,0),0.0)
+    await ticks(2)
+    side = aside()
+    fx.update(STEP,1.0,0.0,side)
+    check(is_equal_approx(fx.length("head"),free),"nothing_old_after_a_jump: long again at once where nothing stands")
+
+## The game itself goes on, with its own clock and its own functions behind the keys: U in the mountain hangar and at
+## the garage, E, R, N, J, L, Q, O. The first round makes what is made once.
 func twenty_rounds() -> void:
-    game._set_eight_variant(0) # the skins of the 8x8 are made once
-    game._set_eight_variant(-1)
-    var nodes := Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
-    var materials: Array = PAIRS.map(func(id: String) -> int: return cones(id)[0].material_override.get_instance_id())
-    for i in 20:
-        game._set_eight_variant(i%2)
-        set_lamps(true,true,1.0,float(i%2))
-        game.lamps.set_airborne(true)
-        set_lamps(true,true,1.0)
-        game.lamps.set_airborne(false)
-        game._set_eight_variant(-1)
-        set_lamps(i%2==0,true,1.0)
-    check(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)==nodes and materials==PAIRS.map(func(id: String) -> int: return cones(id)[1].material_override.get_instance_id()),
-        "twenty_rounds: as many nodes and the same materials")
+    game.car.freeze = false
+    game.set_process(true)
+    game.set_physics_process(true)
+    var fleet: Node3D = game.mountain_fleet
+    var used := {}
+    var counts: Array = []
+    var vans := {}
+    var trims := {}
+    var flown := 0
+    for i in 21:
+        for target: int in [i%2,fleet.RETURN_TO_STOCK]:
+            game.free_mode = true
+            var spot: Transform3D = fleet.select_transform(target)
+            game._teleport(spot.origin+Vector3.UP*0.68,spot.basis.get_euler().y)
+            await ticks(2)
+            game._garage_swap() # U
+            vans[game.car.eight_by_eight_variant] = true
+            await ticks(4)
+        game.day_night.toggle() # L
+        game.winter.toggle() # J
+        game.lamps.set_headlights(true)
+        game.lamps.set_fog(i%3>0)
+        game.flight.start() # E
+        await ticks(8)
+        flown += int(game.flight.active)
+        game.flight.stop()
+        await ticks(2)
+        game._recover() # R
+        await ticks(2)
+        game._new_run() # N
+        await ticks(2)
+        game.free_mode = true
+        var at: Vector2 = game.garage.approach(i%3)
+        game._teleport(Vector3(at.x,game.course.sample(at.x,at.y)+0.7,at.y),0.0)
+        await ticks(2)
+        game._garage_swap() # U
+        trims[game.garage.active_id] = true
+        await ticks(4)
+        for id: String in PAIRS:
+            for node: MeshInstance3D in cones(id):
+                used[node.material_override] = true
+        if i==0 or i==20:
+            counts.append([fx.find_children("*","",true,false).size(),_users()])
+    check(vans.size()==3 and trims.size()>1 and flown==21,"twenty_rounds: vans %s, trims %s, %d flights" % [vans.keys(),trims.keys(),flown])
+    check(used.size()==2 and counts==[[4,4],[4,4]],"twenty_rounds: the same two materials, nodes and meshes with the shader: %s" % [counts])
+
+## Meshes in the whole game that draw with the shader of the beams.
+func _users() -> int:
+    return game.find_children("*","GeometryInstance3D",true,false).filter(func(node: GeometryInstance3D) -> bool:
+        var material := node.material_override as ShaderMaterial
+        return material!=null and material.shader!=null and material.shader.resource_path==SHADER).size()

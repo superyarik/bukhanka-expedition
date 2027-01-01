@@ -764,6 +764,8 @@ func _teleport(pos: Vector3, yaw: float, snap_camera := true) -> void:
         trials.cancel()
     if is_instance_valid(bus):
         bus.teleported()
+    if light_beams!=null:
+        light_beams.reset()
     car.transform = Transform3D(Basis(Vector3.UP,yaw),pos)
     PhysicsServer3D.body_set_state(car.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,car.transform)
     car.linear_velocity = Vector3.ZERO

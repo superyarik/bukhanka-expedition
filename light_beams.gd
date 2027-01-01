@@ -21,6 +21,12 @@ const SNOWY_DAY := 0.60        # and by day: on a clear day there is none
 const LOOK := 0.1              # seconds between two rays of a pair
 const BEHIND := 1.2            # metres behind the glass where a ray starts, or it would begin in a wall at the nose
 const SHORTEST := 0.4          # metres; a shorter beam is not drawn
+const ROOF := Vector2(2.0,25.0) # metres ahead of the glass and up, where a roof is looked for
+const OPENING := 2.5           # shares a second: how fast the snow comes and goes at a roof
+const ALONG := Vector2(0.35,0.2) # sine of the angle to the beam below which it fades: on a clear night, in a blizzard
+const SLANT := Vector2(0.3,0.9) # in a blizzard only an eye beyond the first has more than SLANTED, beyond the second all
+const SLANTED := 0.4           # about what a clear night has: a longer look through thick air burns a white spot
+const LEAST := Vector2(0.11,0.4) # a smaller share than the first is none: no cone is drawn over the glass of the cabin
 const SHRINK := 14.0           # shares a second: a beam draws in faster than it grows
 const GROW := 5.0
 const WORLD := 1|4             # layers of what stops the light: the world and the trailers, not the car (2)
@@ -32,7 +38,10 @@ var rig: Node3D                # trailer_rig.gd
 var env: Environment
 var pairs := {}                # kind -> Pair
 var ground := 0.6              # metres from the car's origin down to what it stands on
+var open_sky := -1.0           # 0 under a roof, where no snow falls; -1 is not known
 var casts := 0                 # rays so far, for the test
+var _roofed := false
+var _wait := 0.0               # seconds to the next rays
 
 class Pair:
     var nodes: Array[MeshInstance3D] = []
@@ -41,7 +50,6 @@ class Pair:
     var strength := 0.0        # as drawn
     var free := INF            # metres to what stands in the way
     var length := 0.0
-    var wait := 0.0            # seconds to the next ray
     var lit := false
 
 static func wanted(profile: Dictionary) -> bool:
@@ -99,30 +107,42 @@ static func _cone() -> ArrayMesh:
     made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     return made
 
+## The van has been put somewhere else: nothing of the old place counts.
+func reset() -> void:
+    for id: String in pairs:
+        pairs[id].lit = false
+    open_sky = -1.0
+
 ## Each picture, after the lamps and the camera. `night` and `snow` are the values of day_night.gd and winter_weather.gd
 ## after the interpolation, `eye` is where the camera is.
 func update(dt: float, night: float, snow: float, eye: Vector3) -> void:
+    _wait -= dt
+    var tick := _wait<=0.0
+    if tick:
+        _wait = LOOK
+    var on := []
     for id: String in pairs:
         var pair: Pair = pairs[id]
         # In flight the fog lamps cast no light: see vehicle_lamps.gd.
-        var on: bool = lamps.headlights_on if id=="head" else lamps.fog_on and not lamps.airborne
-        var most := full(night,snow) if on else 0.0
-        if most<=0.0:
+        if full(night,snow)<=0.0 or not (lamps.headlights_on if id=="head" else lamps.fog_on and not lamps.airborne):
             pair.lit = false
             _show(pair,0.0)
             continue
+        if tick or not pair.lit:
+            _look(pair)
+        on.append(id)
+    if snow>0.0 and not on.is_empty():
+        snow *= _sky(dt,tick,pairs[on[0]])
+    for id: String in on:
+        var pair: Pair = pairs[id]
         var longest := reach(id,snow)
-        pair.wait -= dt
-        if pair.wait<=0.0 or not pair.lit:
-            pair.wait = LOOK
-            _look(pair,longest)
         var target := minf(longest,pair.free)
         if pair.lit:
             pair.length = lerpf(pair.length,target,1.0-exp(-(SHRINK if target<pair.length else GROW)*dt))
         else: # just switched on: it is as long as it can be
             pair.length = target
         pair.lit = true
-        _show(pair,most*seen_from(id,eye,snow) if pair.length>SHORTEST else 0.0)
+        _show(pair,full(night,snow)*seen_from(id,eye,snow) if pair.length>SHORTEST else 0.0)
         if pair.strength>0.0:
             _pose(pair,spread(id,snow),longest)
 
@@ -144,16 +164,28 @@ func _pose(pair: Pair, width: Vector2, longest: float) -> void:
     pair.material.set_shader_parameter(&"ground",Vector3(cos(tilt),-sin(tilt),pair.sources[0].position.y+ground))
     pair.material.set_shader_parameter(&"fog",env.fog_density)
 
+## How much of the snow falls on the beams: a ray upwards, from the air that shows the most of them, looks for a roof.
+func _sky(dt: float, tick: bool, pair: Pair) -> float:
+    if tick or open_sky<0.0:
+        var from := lamps.to_global(_middle(pair)+Vector3(0,0,-minf(ROOF.x,0.5*pair.free)))
+        _roofed = not _ray(from,from+Vector3.UP*ROOF.y).is_empty()
+    var goal := 0.0 if _roofed else 1.0
+    open_sky = goal if open_sky<0.0 else move_toward(open_sky,goal,OPENING*dt)
+    return open_sky
+
 ## One ray for both lamps, level with the car: a beam looks down a little, and the road is no obstacle.
-func _look(pair: Pair, longest: float) -> void:
+func _look(pair: Pair) -> void:
     var from := _middle(pair)+Vector3(0,0,BEHIND)
-    var query := PhysicsRayQueryParameters3D.create(lamps.to_global(from),lamps.to_global(from+Vector3(0,0,-BEHIND-longest)),WORLD)
-    if is_instance_valid(rig.attached): # it follows the car
-        query.exclude = [rig.attached.get_rid()]
-    var hit := get_world_3d().direct_space_state.intersect_ray(query)
-    casts += 1
+    var hit := _ray(lamps.to_global(from),lamps.to_global(from+Vector3(0,0,-BEHIND-KINDS.head.reach.y)))
     pair.free = INF if hit.is_empty() else maxf(from.z-lamps.to_local(hit.position).z-BEHIND,0.0)
     _find_ground()
+
+func _ray(from: Vector3, to: Vector3) -> Dictionary:
+    var query := PhysicsRayQueryParameters3D.create(from,to,WORLD)
+    if is_instance_valid(rig.attached): # it follows the car
+        query.exclude = [rig.attached.get_rid()]
+    casts += 1
+    return get_world_3d().direct_space_state.intersect_ray(query)
 
 ## The wheels know it already.
 func _find_ground() -> void:
@@ -166,8 +198,8 @@ func _find_ground() -> void:
         if wheel.position.z<0.0 and wheel.is_colliding():
             sum -= lamps.to_local(wheel.get_collision_point()).y
             standing += 1
-    if standing>0:
-        ground = sum/standing
+    # In a jump on the wheels the road falls away from under the beam.
+    ground = sum/standing if standing>0 else minf(ground+0.15,NO_GROUND)
 
 static func _middle(pair: Pair) -> Vector3:
     return (pair.sources[0].position+pair.sources[1].position)*0.5
@@ -202,7 +234,10 @@ func seen_from(id: String, eye: Vector3, snow: float) -> float:
         outside = smoothstep(1.0,1.8,(beside/(spread(id,snow)*ahead)).length())
     var line := from-Vector3(0,0,-0.4*pair.length)
     var across := Vector2(line.x,line.y).length()/maxf(line.length(),0.01)
-    return outside*smoothstep(0.0,lerpf(0.35,0.2,_thickness(snow)),across)*smoothstep(0.5,7.0,from.length())
+    var thick := _thickness(snow)
+    var share := outside*smoothstep(0.0,lerpf(ALONG.x,ALONG.y,thick),across)*smoothstep(0.5,7.0,from.length())
+    share *= lerpf(1.0,lerpf(SLANTED,1.0,smoothstep(SLANT.x,SLANT.y,across)),thick)
+    return share*smoothstep(LEAST.x,LEAST.y,share)
 
 ## For checks.
 func strength(id: String) -> float:
