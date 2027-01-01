@@ -359,7 +359,15 @@ func profile_switch() -> void:
         settled(0.5,0.0,above(&"pond"))
         check((fx.get_child_count()>0)==(profile.haze>=GraphicsProfile.HAZE_LAYERS) and (shown()==[&"pond"])==(profile.haze>=GraphicsProfile.HAZE_LAYERS),
             "profile_switch: %s has %d layers" % [asked,fx.layers.size()])
+    # None at all: the fog of the former profile goes too, and nothing is written any more.
+    settled(0.5,0.0,above(&"mill"))
+    var none := own.duplicate()
+    none.haze = GraphicsProfile.HAZE_NONE
+    fx.apply_profile(none,game.car,game.trailer_rig)
+    check(env.fog_height_density==0.0 and fx.get_child_count()==0,"profile_switch: without haze the height fog is off at once")
+    check(settled(0.5,0.0,above(&"mill"))==0.0,"profile_switch: and stays off in the passage")
     fx.apply_profile(own,game.car,game.trailer_rig)
+    check(settled(0.5,0.0,above(&"mill"))>0.0,"profile_switch: and is back with the own profile")
     settled(0.5,0.0,above(&"pond"))
     check(get_node_count()==nodes and fx.get_child_count()==children,"profile_switch: nothing is left behind")
 

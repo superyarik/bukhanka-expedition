@@ -83,6 +83,8 @@ func apply_profile(profile: Dictionary,van_body: Node3D,trailer_rig: Node3D) -> 
     mist = null
     _shown = null
     set_process(false)
+    if haze==GraphicsProfile.HAZE_NONE:
+        _write(0.0)
     if haze<GraphicsProfile.HAZE_LAYERS:
         return
     mist = ShaderMaterial.new()
@@ -106,6 +108,8 @@ static func share_of(night: float) -> float:
 
 ## Each physics tick, after day_night.gd has painted: `night` and `snow` are its values after the interpolation.
 func update_weather(night: float,snow: float,camera_pos: Vector3,indoors: bool) -> void:
+    if haze==GraphicsProfile.HAZE_NONE:
+        return
     var dt := get_physics_process_delta_time()
     var share := share_of(night)
     level = move_toward(level,share,dt*(GATHER if share>level else THIN))
