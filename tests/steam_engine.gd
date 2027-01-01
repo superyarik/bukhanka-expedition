@@ -194,7 +194,9 @@ func _room() -> void:
         if bounds.intersects(box): hit.append(str(box))
         if box.end.x>bounds.position.x and box.position.x<bounds.end.x:
             tight = minf(tight,maxf(bounds.position.z-box.end.z,box.position.z-bounds.end.z))
-    check(course.boxes.size()>40 and hit.is_empty(),"it touches nothing of %d parts of the station: %s" % [course.boxes.size(),hit])
+    for part: AABB in course.wagons: # on the track itself: only the coupler of the last wagon reaches the tender
+        if bounds.intersects(part) and part.end.x>252.0+0.1: hit.append(str(part))
+    check(course.boxes.size()>40 and course.wagons.size()>30 and hit.is_empty(),"it touches nothing of %d parts of the station and %d on the track: %s" % [course.boxes.size(),course.wagons.size(),hit])
     check(tight>1.0,"%.2f m to the nearest, the platform" % tight)
     var road := INF
     for i in 48: road = minf(road,Layout.route_distance(Vector2(lerpf(bounds.position.x,bounds.end.x,i/47.0),bounds.position.z)))

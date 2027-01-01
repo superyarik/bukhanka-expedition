@@ -188,7 +188,8 @@ func _least(best: Array, value: float, at: Transform3D) -> void:
 func _is_post(part: Array) -> bool:
     var size: Vector3 = part[1]
     # Not the ribs of a wagon, not reeds; what is over a rail is a wheel and stands on that, see tests/steam_engine.gd.
-    var on_rail: bool = absf(absf(part[0].origin.z-Destinations.TRACK_Z)-Destinations.RAIL_Z)<0.05
+    var at: Vector3 = part[0].origin
+    var on_rail: bool = at.x>160.0 and at.x<330.0 and absf(absf(at.z-Destinations.TRACK_Z)-Destinations.RAIL_Z)<0.05
     return _stands_up(part) and size.y>=0.5 and maxf(size.x,size.z)<=0.35 and minf(size.x,size.z)>=0.06 and not on_rail
 
 ## Everything in a rectangle round `at`: what touches the ground does so along its whole outline, apart from where
