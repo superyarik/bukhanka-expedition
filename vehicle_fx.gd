@@ -159,7 +159,7 @@ func push_contact(index: int,wheel: Wheel,surface: String,power: float,snow: flo
         return false
     var track := _tracks[index]
     var at := wheel.last_collision_point
-    if track.from.distance_squared_to(at) > LOOK*LOOK:
+    if track.from.distance_squared_to(at) > LOOK*LOOK*(1.0+0.1*index): # a little later for each, so that not all look in one frame
         var ground: Color = course.dust_ground(at.x,at.z)
         # At the edge of dry ground a wheel keeps to what it has found.
         track.dry = ground.a < (1.0 if track.from == Vector3.INF else 1.15 if track.dry else 0.85)
