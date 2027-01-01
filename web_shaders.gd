@@ -5,10 +5,17 @@ extends RefCounted
 const COVER_S := 3.0   # the cover waits so long for a worker that has nearly done
 const SWITCH_S := 12.0 # and the change of the graphics, while the game goes on
 
+## Asks the page; a test gives its own.
+static var page := func(question: String) -> Variant:
+    return JavaScriptBridge.eval("window.shaderPrimer ? shaderPrimer.%s : 0" % question) if OS.has_feature("web") else 0
+
 ## The graphics in force: other ones have other shaders. Before a change of them too: `ready` waits for the new ones.
-## `later`: they are needed only at the next start, which will read the choice from the browser.
-static func choose(choice: StringName, later := false) -> void:
-    _ask("choose('%s',%s)" % [choice,later])
+static func choose(profile: StringName) -> void:
+    _ask("choose('%s')" % profile)
+
+## The graphics of the next start: the page reads them before the engine is there. Not what is for this run only.
+static func remember(profile: StringName) -> void:
+    _ask("remember('%s')" % profile)
 
 static func ready(tree: SceneTree) -> void:
     await _answer(tree,"prepared()",SWITCH_S)
@@ -23,9 +30,7 @@ static func stop() -> void:
 
 ## 1 yes, 0 no, -1 not known yet.
 static func _ask(question: String) -> int:
-    if not OS.has_feature("web"):
-        return 0
-    var answer: Variant = JavaScriptBridge.eval("window.shaderPrimer ? shaderPrimer.%s : 0" % question)
+    var answer: Variant = page.call(question)
     return int(answer) if answer is int or answer is float else 0
 
 static func _answer(tree: SceneTree, question: String, seconds: float) -> bool:

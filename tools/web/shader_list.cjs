@@ -35,7 +35,7 @@ const screen = (touch) => touch ? {viewport: {width: 844, height: 390}, hasTouch
 
 /** In the page: remembers the two texts of every program. */
 function watch() {
-    window.shaderPrimer = {choose() {}, prepared: () => 1, helps: () => 1, stop() { window.under ??= window.linked.length; }}; // as with a list
+    window.shaderPrimer = {choose() {}, remember() {}, prepared: () => 1, helps: () => 1, stop() { window.under ??= window.linked.length; }}; // as with a list
     // The engine seeds its random numbers by the clock: a clock of frames, and every drive is the same.
     const frame = requestAnimationFrame.bind(window);
     let clock = 0;
