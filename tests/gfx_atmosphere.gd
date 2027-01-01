@@ -153,11 +153,14 @@ func two_fields_only() -> void:
     var moved := before.keys().filter(func(key: String) -> bool: return before[key]!=after[key])
     moved.sort()
     check(moved==["fog_height","fog_height_density"],"two_fields_only: %s" % [moved])
-    # Nothing has changed, so nothing is written: a strange value stays.
+    # Nothing has changed, so nothing is written: strange values stay.
+    var kept := [env.fog_height,env.fog_height_density]
     env.fog_height = 77.0
-    var kept := env.fog_height_density
-    fx.update_weather(0.5,0.0,Vector3(0,500,0),false)
-    check(env.fog_height==77.0 and kept>0.0,"two_fields_only: no level is written where there is no haze")
+    env.fog_height_density = 0.5
+    fx.update_weather(0.5,0.0,above(&"stone"),false)
+    check(env.fog_height==77.0 and env.fog_height_density==0.5,"two_fields_only: and only when a value has changed")
+    env.fog_height = kept[0]
+    env.fog_height_density = kept[1]
 
 func indoor_fade() -> void:
     var at := above(&"mill")
@@ -166,12 +169,12 @@ func indoor_fade() -> void:
         var most := 0.0
         var before := env.fog_height_density
         var took := 0
-        while took<360 and env.fog_height_density!=(0.0 if inside else open):
+        while took<360 and not is_equal_approx(env.fog_height_density,0.0 if inside else open):
             fx.update_weather(0.5,0.0,at,inside)
             most = maxf(most,absf(env.fog_height_density-before))
             before = env.fog_height_density
             took += 1
-        check(env.fog_height_density==(0.0 if inside else open) and took>60 and took<200 and most<open*0.05,
+        check(is_equal_approx(env.fog_height_density,0.0 if inside else open) and took>60 and took<200 and most<open*0.05,
             "indoor_fade: on the way %s in %.2f s, %.4f of %.3f at most in one tick" % ["in" if inside else "out",took*TICK,most,open])
 
 ## Through lab.gd, with the real camera: into the temple, on its roof and out on the far side; then to the ford.

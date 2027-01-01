@@ -30,6 +30,8 @@ const DOOR := 1.2       # shares a second, on the way under a roof and out again
 var env: Environment
 var level := DAY        # what lies now, 0..1
 var outdoors := 1.0     # 0 under the vault
+var _density := 0.0     # as written last: the Environment keeps 32 bits and would never be equal
+var _height := 0.0
 
 static func wanted(profile: Dictionary) -> bool:
     return profile.haze>GraphicsProfile.HAZE_NONE and not GraphicsProfile.disabled("haze")
@@ -48,7 +50,7 @@ func update_weather(night: float,snow: float,camera_pos: Vector3,indoors: bool) 
     level = move_toward(level,share,dt*(GATHER if share>level else THIN))
     outdoors = move_toward(outdoors,0.0 if indoors else 1.0,dt*DOOR)
     var density := 0.0
-    var height := env.fog_height
+    var height := _height
     for id: StringName in PLACES:
         var place: Dictionary = PLACES[id]
         var away: float = camera_pos.distance_to(place.at)
@@ -58,8 +60,10 @@ func update_weather(night: float,snow: float,camera_pos: Vector3,indoors: bool) 
             break
     # In steps too small to be seen, so that a slow change does not write on every tick.
     density = snappedf(density,0.001)
-    if density!=env.fog_height_density:
+    if density!=_density:
+        _density = density
         env.fog_height_density = density
     height = snappedf(height,0.01)
-    if density>0.0 and height!=env.fog_height:
+    if density>0.0 and height!=_height:
+        _height = height
         env.fog_height = height
