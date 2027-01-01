@@ -42,6 +42,7 @@ func _run() -> void:
     await _trailer()
     await _run_mode()
     await _instruments()
+    await _lines()
     print("GFX HUD failures=",failures)
     quit(int(failures!=0))
 
@@ -159,3 +160,17 @@ func _instruments() -> void:
     Input.action_release("Throttle")
     check(tach>3 and tach<=45,"the tach is written no more than 15 times a second (%d in 3 s)" % tach)
     check(speed>0 and speed<=45,"so is the speed (%d in 3 s)" % speed)
+
+## A line that is another word for a moment is shaped and drawn anew in each frame: 15 ms of 40 on a hot weak phone.
+func _lines() -> void:
+    var place: Vector2 = game.garage.GARAGES[1]+Vector2(0,-9)
+    game._teleport(Vector3(place.x,game.course.sample(place.x,place.y)+0.9,place.y),PI)
+    game.camera_mode = game.DRIVER_MODE
+    await frames(240)
+    var draws := {}
+    for line: String in ["camera_help","hint","haul_label","info","timer"]:
+        draws[line] = 0
+        game[line].draw.connect(func() -> void: draws[line] += 1)
+    await frames(60)
+    check("ГАРАЖ" in game.hint.text and "ракурс" in game.camera_help.text,"in the garage, at the wheel: «%s», «%s»" % [game.hint.text,game.camera_help.text])
+    check(draws.values().max()<=5,"the lines of a van that stands are not drawn again: %s in 60 frames" % draws)
