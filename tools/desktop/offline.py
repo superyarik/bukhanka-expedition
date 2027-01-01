@@ -31,10 +31,12 @@ def pack(src, dest):
     js = (src / "index.js").read_text(encoding="utf-8")
     if '"serviceWorker":' in html or 'GODOT_THREADS_ENABLED = false;' not in html:
         raise ValueError("Use the Web Offline preset with PWA and threads disabled.")
-    for suffix in ("png", "icon.png", "apple-touch-icon.png"):
+    if '"index.png"' in html:
+        raise ValueError("The page has the heavy pictures of the export. Run first: python3 tools/web/page_pictures.py " + str(src))
+    for suffix in ("webp", "icon.png", "apple-touch-icon.png"):
         name = "index." + suffix
         image = b64encode((src / name).read_bytes()).decode("ascii")
-        html = replace_once(html, f'"{name}"', f'"data:image/png;base64,{image}"')
+        html = replace_once(html, f'"{name}"', f'"data:image/{suffix.split(".")[-1]};base64,{image}"')
 
     # Only redirect Godot's asset loader. Leave the browser's fetch API intact.
     js = replace_once(js, "return fetch(file).then(", "return bundledAsset(file).then(")

@@ -12,7 +12,7 @@ const ENGINE = '<script src="index.js"></script>'; // the line of the template b
 // What has shaders of its own: the device and the player's choice of the graphics. «Высокий» has those of «Сбалансированный»
 // in a browser, and «Авто» is «Сбалансированный» with a mouse and «Экономный» on a touch screen: graphics_profile.gd.
 const PAGES = {'desktop': [false, 'balanced'], 'desktop-mobile': [false, 'mobile'], 'touch': [true, 'mobile'], 'touch-balanced': [true, 'balanced']};
-const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm'};
+const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.wasm': 'application/wasm'};
 
 /** A server for one folder on a port of its own; `change` may rewrite the page. */
 async function serve(folder, change = (page) => page) {
