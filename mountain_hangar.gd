@@ -227,7 +227,8 @@ func _mountain(course: Node3D) -> void:
             var n: Vector3=(c-a).cross(b-a).normalized()
             # Face outward from this section's axis. Flipping by "up" alone turns the steep
             # flanks inside out, and the culled quads open holes through the whole shell.
-            var axis:=Vector3(0.0,(g[j][0].y+g[j][N].y)*.5,(a.z+c.z)*.5)
+            # The height of the axis is that of the feet of both rings: behind, the ground falls away between them.
+            var axis:=Vector3(0.0,(g[j][0].y+g[j][N].y+g[j+1][0].y+g[j+1][N].y)*.25,(a.z+c.z)*.5)
             if n.dot((a+b+c+d)*.25-axis)<0.0: n=-n
             var band:=.36+.14*sin(i*.75+j*.88)+.13*cos(i*2.13-j*1.37)
             var color:=Color("#59574e").lerp(Color("#9f9982"),band)

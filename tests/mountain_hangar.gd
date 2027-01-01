@@ -220,6 +220,33 @@ func probe_front() -> void:
     check(soft.is_empty(),"the face stops a body where it stops the eye; not at: %s" % size.call(soft))
     check(inside.size()>2000 and lost.is_empty(),"through the opening one sees only the vault; past it: %s" % size.call(lost))
 
+# From behind and from above the rock is a closed hill that goes down into the ground: no look meets the inner side
+# of a face, which is not drawn, before it meets an outer side or the land.
+func probe_back() -> void:
+    var tr: Transform3D=lab.course.get_node("MountainHangar").global_transform
+    var faces:=hangar_meshes(["RockOverburden"])[0].mesh.get_faces()
+    var skip: Array[RID]=[]
+    for body: CollisionObject3D in get_nodes_in_group("SceneryCollision"): skip.append(body.get_rid())
+    var space:=lab.get_world_3d().direct_space_state
+    var open: Array[String]=[]
+    var rays:=0
+    for eye: Vector3 in [Vector3(0,4,-75),Vector3(-22,1,-62),Vector3(22,1,-62),Vector3(-26,2,-36),Vector3(26,2,-36),Vector3(0,35,-62)]:
+        for z: float in range(-50,-30,2):
+            for x: float in range(-15,16,3):
+                var at:=tr*Vector3(x,0,z)
+                var to:=Vector3(x,lab.course.sample(at.x,at.z)-tr.origin.y-.5,z)
+                var land:=space.intersect_ray(PhysicsRayQueryParameters3D.create(tr*eye,tr*to,1,skip))
+                var best:=eye.distance_to(tr.affine_inverse()*land.position) if land else INF
+                var inner:=false
+                rays+=1
+                for t: int in range(0,faces.size(),3):
+                    var hit: Variant=Geometry3D.segment_intersects_triangle(eye,to,faces[t],faces[t+1],faces[t+2])
+                    if hit==null or eye.distance_to(hit)>=best: continue
+                    best=eye.distance_to(hit)
+                    inner=(faces[t+2]-faces[t]).cross(faces[t+1]-faces[t]).dot(to-eye)>=0.0
+                if inner: open.append("%.0v to x=%.0f z=%.0f" % [eye,x,z])
+    check(open.is_empty(),"the rock has no hole behind: %d looks from behind and above, %d into it, first: %s" % [rays,open.size(),open.slice(0,4)])
+
 func on_plate(text: AABB,plate: Array) -> bool:
     var middle: Vector3=text.get_center()-plate[0]
     for axis: int in [0 if plate[1].x>plate[1].z else 2,1]:
@@ -270,6 +297,7 @@ func _probe() -> void:
         check(clearance(pose.origin,pose.basis),"7.6 m van has clearance at transform %d" % i)
     probe_shell_and_walls()
     probe_front()
+    probe_back()
     probe_signs()
     var previous := NAN
     var grade := 0.0
