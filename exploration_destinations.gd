@@ -114,8 +114,8 @@ func _house(x: float,z: float,sx: float,sz: float,yaw: float,idx: int) -> void:
                 var local := Vector3(sx*u,1.53+row*1.64,z_side*(sz*.5+.046))
                 _box(p+local.rotated(Vector3.UP,yaw),Vector3(1.05,1.08,.085),DARK,yaw)
                 _box(p+(local+Vector3(0,0,z_side*.053)).rotated(Vector3.UP,yaw),Vector3(.81,.87,.029),Color("#a6bac0") if (idx+row)%3 else CREAM,yaw)
-    var door := Vector3(sx*DOOR,1.0,-sz*.5-.093).rotated(Vector3.UP,yaw)
-    _box(p+door,Vector3(.95,1.87,.11),WOOD,yaw)
+    var door := Vector3(sx*DOOR,1.0,-sz*.5-.085).rotated(Vector3.UP,yaw) # 3 cm before the plinth
+    _box(p+door,Vector3(.95,1.87,.18),WOOD,yaw)
     _box(p+Vector3(sx*.16,h+.89,sz*.25).rotated(Vector3.UP,yaw),Vector3(.51,1.19,.47),RED,yaw)
     _mark()
 
@@ -163,7 +163,7 @@ func _town() -> void:
             i+=1
     _garage(-369,-108)
     _sign(-321,-95,"ПОСЁЛОК СЕВЕРНЫЙ",PI*.5,MOSS,4.1)
-    _sign(-395,-108,"МАГАЗИН",0.0,RED,2.80)
+    _sign(-393.7,-108,"МАГАЗИН",PI*.5,RED,2.80) # along the street, before the side wall of the shop
     _sign(-356,-81,"ПЛОЩАДЬ",0.0,MOSS,2.50)
     _box(_pos(-354,-74,.013),Vector3(25.0,.030,16.3),Color("#8e8b7c"))
     var fountain := _pos(-354,-74)
