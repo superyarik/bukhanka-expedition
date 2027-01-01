@@ -2,7 +2,7 @@
 its path is an argument, and nothing of it but the shape gets into the result (no names, extras, textures).
 Usage: blender --background --factory-startup --python build_van.py -- wheel --lod1 <glb> --out art/van_wheel.glb
        blender --background --factory-startup --python build_van.py -- body --lod1 <glb> --lod2 <glb>
-               --paint <png> --former <glb> --out art/van_body.glb --door art/van_door.glb --wipers art/van_wipers.glb
+               --paint <png> --former art/tools/old_van/bukhanka_body.glb --out art/van_body.glb --door art/van_door.glb --wipers art/van_wipers.glb
 (Blender for its numpy and, for the body, to read the picture.)
 
 wheel   One mesh for all wheels, the axle on X, two surfaces: `rubber` and `rim`, which takes the paint of
@@ -23,7 +23,8 @@ body    The body with the cabin, the side door and the two wipers, all in the fr
         Surfaces: `olive` is the paint, `bumper` and `underside` as before, `steel` what shines. `cabin`
         holds everything small and dull inside and outside with its colours in the vertices, seen from one
         side: one draw call. It must get no baked shade and no paint. The reflectors of the bumper are in it
-        too: they must not glow with the tail lamps.
+        too: they must not glow with the tail lamps. On `vanlamp_head` the game lays the picture of the flutes
+        (fluting() of eight_by_eight_art.gd).
 
 Points for the game code, in metres (every run of `body` prints those with a range):
     headlamps                +-0.504..0.688, 0.584..0.768, the lens in front at z -2.068; middle +-0.596, 0.676
@@ -301,6 +302,7 @@ class Mesh:
     def __init__(self, tint=None):
         self.points, self.normals, self.index = [], [], []
         self.tint, self.tints = tint, []  # the colour of what is added next, for a mesh with colours
+        self.discs = []  # middle (x, y) and radius of round glasses: a picture lies on them from edge to edge
 
     def face(self, points, normals):
         """A flat face through three or four points, seen from the side its normals look to."""
@@ -375,8 +377,11 @@ class Mesh:
     def welded(self):
         """Every vertex once: position, normal, texture place."""
         points, normals = np.array(self.points), np.array(self.normals)
-        # No texture lies on it; the engine still wants a place on one that changes in every direction.
+        # Where no texture lies, the engine still wants a place on one that changes in every direction.
         place = points[:, 1:] + points[:, :1] * [0.37, 0.53] + 0.5
+        for middle, radius in self.discs:
+            away = (points[:, :2] - middle) / radius
+            place = np.where((np.linalg.norm(away, axis=1) < 1.0)[:, None], away / 2.0 + 0.5, place)
         rows = np.round(np.concatenate([points, normals, place], 1), 6) + 0.0
         if self.tint is not None:
             # The renderer of the game takes the colour of a vertex as it is on the screen, not as linear.
@@ -986,6 +991,7 @@ def headlamp(body, side):
                     normals.append([1.0, 4.0 * tall, 4.0 * across + lean])
             lens.face(spots, normals)
     body["vanlamp_head"].add(aimed(lens, *seat))
+    body["vanlamp_head"].discs.append((seat[2][:2], 0.095))
 
 
 def corner_lamp(body, side):
@@ -1002,6 +1008,7 @@ def corner_lamp(body, side):
         glass = Mesh()
         dome(glass, [(2.050, 0.054), (2.074, 0.049), (2.082, 0.030)], turns, lambda angle: (np.cos(np.radians(angle)) > 0.0) == upper)
         body[name].add(aimed(glass, *seat))
+    body["vanlamp_head"].discs.append((seat[2][:2], 0.110))  # wider than the glass: only the bright middle of the picture
 
 
 def repeater(body, side):

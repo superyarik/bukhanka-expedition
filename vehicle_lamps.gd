@@ -27,14 +27,16 @@ func setup(body: Node3D) -> void:
     if is_instance_valid(body):
         for m in body.find_children("*","MeshInstance3D",true,false):
             _material_lenses(m as MeshInstance3D)
+        EightArt.flute_headlamps(body)
+    var m := EightArt.lamp_mounts(-1)
     for side in [-1.0,1.0]:
-        var beam := _spot("LongBeam",Vector3(side*0.641,0.633,-2.066),Vector3(-0.070,side*0.025,0),132.0,23.0,Color("#fff6e3"))
+        var beam := _spot("LongBeam",m.head[0 if side<0.0 else 1],Vector3(-0.070,side*0.025,0),132.0,23.0,Color("#fff6e3"))
         beam.spot_attenuation = 0.94
         beam.spot_angle_attenuation = 1.6
         beam.shadow_enabled = side<0.0
         beams.append(beam)
-    reverse_pool = _spot("ReverseGroundLight",Vector3(0,0.625,2.13),Vector3(-0.21,PI,0),14.5,50.0,Color("#eaf3ff"))
-    tail_pool = _spot("TailGroundLight",Vector3(0,0.564,2.14),Vector3(-0.38,PI,0),5.6,58.0,Color("#ff2418"))
+    reverse_pool = _spot("ReverseGroundLight",m.reverse,Vector3(-0.21,PI,0),14.5,50.0,Color("#eaf3ff"))
+    tail_pool = _spot("TailGroundLight",Vector3(0,m.tail[0].y,m.tail_z),Vector3(-0.38,PI,0),5.6,58.0,Color("#ff2418"))
 
 func _spot(label: String,p: Vector3,r: Vector3,reach: float,cone: float,tint: Color) -> SpotLight3D:
     var node := SpotLight3D.new()
@@ -83,7 +85,7 @@ func set_airborne(on: bool) -> void:
 
 ## Moves the long beams (left, right) and the rear ground pools to a vehicle's lamps.
 ## The stock van's own points are `EightArt.lamp_mounts(-1)`.
-func set_mounts(head: Array[Vector3], tail_y: float, tail_z := 2.14, reverse := Vector3(0,0.625,2.13)) -> void:
+func set_mounts(head: Array[Vector3], tail_y: float, tail_z: float, reverse: Vector3) -> void:
     for i in mini(beams.size(),head.size()):
         beams[i].position = head[i]
     tail_pool.position = Vector3(0,tail_y,tail_z)
@@ -177,7 +179,8 @@ func advance(dt: float, night: float, brake: bool, backing: bool, steer: float) 
     var right := pulse if turn<0.0 else 0.0
     var base := 1.0 if headlights_on else 0.0
     _glow("head",2.9*base)
-    # The rear corner cluster of a van, top to bottom: turn signal, stop lamp, tail lamp.
+    # The rear corner cluster of a van, top to bottom: turn signal, tail lamp, stop lamp (on the 8×8 the last two
+    # are the other way round). The third stop lamp at the roof is in the same group.
     # `rear` is for bodies and trailers with one red lamp per side doing both jobs.
     _glow("tail",0.62*base)
     _glow("stop",2.85 if brake else 0.0)

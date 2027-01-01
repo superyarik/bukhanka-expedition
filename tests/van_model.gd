@@ -10,11 +10,14 @@ const OLD_WHEEL := "res://art/bukhanka_wheel.glb"
 const BODY := "res://art/van_body.glb"
 const DOOR := "res://art/van_door.glb"
 const WIPERS := "res://art/van_wipers.glb"
-## The former van: what its materials ask of the engine, the new one may ask too.
-const FORMER := ["res://art/bukhanka_body.glb","res://art/bukhanka_taxi_door.glb","res://art/bukhanka_stock_wipers.glb"]
+## The former van: the size of its three files, its vertex formats and the colours of its cabin. What it asked of the
+## engine, the new one may ask too, see former_shaders().
+const FORMER_BYTES := 2259992
+const FORMER_FORMATS := [34359742487,34359742495,34896613399,34896613407]
+const FORMER_COLOURS := {"dashboard":Color(0.3424,0.3624,0.3542),"seat vinyl":Color(0.4341,0.4114,0.3750),
+    "Interior warm gray":Color(0.6180,0.6012,0.5371),"Bench charcoal blue":Color(0.3354,0.3915,0.4128),"Cabin rubber floor":Color(0.2151,0.2321,0.2151)}
 const BODY_SURFACES := ["olive","bumper","underside","steel","Clear glazing","cabin","vanlamp_head","vanlamp_reverse","vanlamp_tail","vanlamp_stop","vanlamp_corner_l","vanlamp_corner_r","vanlamp_blinker_l","vanlamp_blinker_r"]
 const DOOR_SURFACES := ["olive","Clear glazing","cabin"]
-const CABIN_COLOURS := ["dashboard","seat vinyl","Interior warm gray","Bench charcoal blue","Cabin rubber floor"] # of the former body
 const MOST_TRIANGLES := 16200 # body, door and wipers
 const MOST_SURFACES := 28 # with the four wheels
 const AXLE_Z := 1.15 # half the wheelbase
@@ -24,7 +27,7 @@ const DROOP := 0.24 # how far a wheel hangs under the body
 const INNER_LOCK := 48.4 # degrees: 40 of lab.gd and what the inner wheel of a curve turns more
 const OUTER_LOCK := 31.6
 const CASE := AABB(Vector3(0.05,-0.09,-0.26),Vector3(0.24,0.25,0.42)) # the transfer case, see axle_art.gd
-const EYE := Vector3(-0.48,1.321,-1.24) # of the driver, see lab.gd
+const EYE := Vector3(-0.48,1.40,-1.19) # of the driver, see lab.gd
 const HINGE := Vector3(0.950,0.0,-0.268) # of the side door
 const OPEN := 1.24 # radians
 const SWEEP := 0.71 # radians of a wiper, see winter_weather.gd
@@ -101,7 +104,7 @@ func wheel_budget() -> void:
     check(triangles <= 1850,"wheel_budget: %d triangles, at most 1850" % triangles)
     # The door of the van has plain materials seen from both sides, as the wheel has: one shader for all.
     var known := {}
-    var door := only_mesh_of("res://art/bukhanka_taxi_door.glb")
+    var door := only_mesh_of(DOOR)
     for i in door.get_surface_count():
         known[[ShaderWarmup._shader_of(door.surface_get_material(i)),door.surface_get_format(i)]] = true
     for i in mesh.get_surface_count():
@@ -229,11 +232,9 @@ func body_budget() -> void:
     check(driven <= MOST_TRIANGLES,"body_budget: %d triangles without wheels and axles, at most %d" % [driven,MOST_TRIANGLES])
     check(count <= MOST_SURFACES,"body_budget: %d surfaces with the four wheels, at most %d" % [count,MOST_SURFACES])
     var size := 0
-    var former := 0
-    for i in 3:
-        size += FileAccess.get_file_as_bytes([BODY,DOOR,WIPERS][i]).size()
-        former += FileAccess.get_file_as_bytes(FORMER[i]).size()
-    check(size < former,"body_budget: the files have %d kB, the former ones %d kB" % [size/1024,former/1024])
+    for path: String in [BODY,DOOR,WIPERS]:
+        size += FileAccess.get_file_as_bytes(path).size()
+    check(size < FORMER_BYTES,"body_budget: the files have %d kB, the former ones had %d kB" % [size/1024,FORMER_BYTES/1024])
 
 func meshes(path: String) -> Array[Mesh]:
     var scene: Node = load(path).instantiate()
@@ -245,6 +246,17 @@ func meshes(path: String) -> Array[Mesh]:
     scene.free()
     return found
 
+## All the materials of the former van, as far as the engine compiles a shader of its own: seen from both sides, with the
+## colours of the vertices or without them, and the glass.
+func former_shaders() -> Array[StandardMaterial3D]:
+    var plain := StandardMaterial3D.new()
+    plain.cull_mode = BaseMaterial3D.CULL_DISABLED
+    var tinted := plain.duplicate() as StandardMaterial3D
+    tinted.vertex_color_use_as_albedo = true
+    var glass := plain.duplicate() as StandardMaterial3D
+    glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+    return [plain,tinted,glass]
+
 func surface_count(path: String) -> int:
     return meshes(path).reduce(func(sum: int, mesh: Mesh) -> int: return sum+mesh.get_surface_count(),0)
 
@@ -253,15 +265,8 @@ func wiper_triangles() -> int:
 
 func body_materials() -> void:
     var known := {}
-    var formats := {}
-    var former := {}
-    for path: String in FORMER:
-        for mesh in meshes(path):
-            for i in mesh.get_surface_count():
-                var stock := mesh.surface_get_material(i)
-                known[[ShaderWarmup._shader_of(stock),stock.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED]] = true
-                formats[mesh.surface_get_format(i)] = true
-                former[stock.resource_name] = stock.albedo_color
+    for stock in former_shaders():
+        known[[ShaderWarmup._shader_of(stock),stock.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED]] = true
     var batch: StandardMaterial3D = PropBatch.new().matte_skin
     for path: String in [BODY,DOOR]:
         var all := meshes(path)
@@ -280,11 +285,11 @@ func body_materials() -> void:
                     tints[tint] = true
                 check(path == DOOR or tints.size() >= 10,"body_materials: %d colours in the cabin" % tints.size())
                 # The renderer of the game takes the colour of a vertex as it takes albedo_color.
-                var missed := CABIN_COLOURS.filter(func(name: String) -> bool: return not tints.keys().any(func(tint: Color) -> bool: return absf(tint.r-former[name].r)+absf(tint.g-former[name].g)+absf(tint.b-former[name].b) < 0.01))
+                var missed := FORMER_COLOURS.keys().filter(func(name: String) -> bool: return not tints.keys().any(func(tint: Color) -> bool: return absf(tint.r-FORMER_COLOURS[name].r)+absf(tint.g-FORMER_COLOURS[name].g)+absf(tint.b-FORMER_COLOURS[name].b) < 0.01))
                 check(path == DOOR or missed.is_empty(),"body_materials: the cabin keeps the colours of the former one, all but %s" % [missed])
             else:
                 check(known.has([ShaderWarmup._shader_of(material),names[i] == "Clear glazing"]),"body_materials: %s needs no shader of its own" % names[i])
-            check(formats.has(mesh.surface_get_format(i)),"body_materials: %s has a vertex format of the former van" % names[i])
+            check(FORMER_FORMATS.has(mesh.surface_get_format(i)),"body_materials: %s has a vertex format of the former van" % names[i])
             check(material.albedo_texture == null and material.normal_texture == null,"body_materials: %s has no texture" % names[i])
 
 ## The place in the frame of the game: nose to -Z, the wheel centres at y 0 and z +-1.15.
@@ -549,14 +554,12 @@ func old_parts(body: Dictionary) -> void:
 func driver_sees(body: Dictionary, door: Dictionary) -> void:
     var way := func(yaw: float, pitch: float) -> Vector3: return Basis.from_euler(Vector3(deg_to_rad(pitch),deg_to_rad(yaw),0))*Vector3.FORWARD
     var blocked := {}
-    for yaw in range(-40,29,4):
-        for pitch in range(-17,9,2):
+    for yaw in range(-36,25,4): # to the pillar; the sun visors begin 7 degrees over the horizon
+        for pitch in range(-17,5,2):
             var hit := meets([body,door],EYE,way.call(yaw,pitch))
             if hit.is_empty() or hit.name != "Clear glazing":
                 blocked["%d,%d" % [yaw,pitch]] = "nothing" if hit.is_empty() else hit.name
-    # The mirror hangs at the upper edge to the right.
-    var others := blocked.keys().filter(func(key: String) -> bool: return not (int(key.get_slice(",",0)) <= -40 and int(key.get_slice(",",1)) >= 0))
-    check(others.is_empty(),"driver_sees: the road through the glass, in the way at yaw,pitch: %s" % [others])
+    check(blocked.is_empty(),"driver_sees: the road through the glass, in the way at yaw,pitch: %s" % [blocked])
     var below := {}
     for yaw in range(-40,29,4):
         var hit := meets([body,door],EYE,way.call(yaw,-36))

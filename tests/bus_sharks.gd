@@ -5,7 +5,7 @@ const Routes = preload("res://bus_routes.gd")
 const PATH := "res://bus_sharks.gd"
 const DT := 1.0/120.0
 const STOP := {"name":"Тест","park":Vector2(3.0,-4.0),"yaw":0.7,"color":1}
-const CEILING := 1.507 # the ceiling panel of bukhanka_body.glb, in the frame of the body
+const CEILING := 1.575 # the lowest of the headliner of van_body.glb over the front seat, in the frame of the body
 const FAR := Vector3(0.0,0.0,300.0)
 var failures := 0
 var Sharks: GDScript

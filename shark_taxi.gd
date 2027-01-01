@@ -7,8 +7,8 @@ const STOPS := [
     {"name":"Тихая","park":Vector2(265,619),"yaw":-PI*.5,"curb":6.3}
 ]
 const SHARK := "res://art/plush_shark.glb"
-const DOOR := "res://art/bukhanka_taxi_door.glb"
-const HINGE_POS := Vector3(.922,0.0,-.331)
+const DOOR := "res://art/van_door.glb"
+const HINGE_POS := Vector3(.950,0.0,-.268) # see art/tools/build_van.py
 const SEAT := Vector3(.48,1.00,1.19)
 const OPEN_ANGLE := 1.24
 const OPEN_TIME := .50
@@ -271,10 +271,10 @@ func _walk(t: float, i: int) -> void:
     if state==ALIGHTING:
         var exit_lane := curb+Vector3.BACK.rotated(Vector3.UP,stops[i]["yaw"])*1.17
         curb=ground(exit_lane.x,exit_lane.z)
-    var parking_side := body.to_global(Vector3(1.48,.08,.23))
+    var parking_side := body.to_global(Vector3(1.62,.08,.40))
     var outside := ground(parking_side.x,parking_side.z)+Vector3.UP*.42
-    var enter := body.to_global(Vector3(.90,.77,.24))
-    var inside := body.to_global(Vector3(.47,.95,.30))
+    var enter := body.to_global(Vector3(.90,.86,.26))
+    var inside := body.to_global(Vector3(.38,.95,.33))
     var place := body.to_global(SEAT)
     var points := [curb+Vector3.UP*.43,outside,enter,inside,place]
     if passenger.get_parent()!=world: passenger.reparent(world,true)

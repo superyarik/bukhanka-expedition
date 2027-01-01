@@ -4,9 +4,9 @@ extends RefCounted
 ## seen at night by itself. The nose of the model is -Z, the number looks there.
 ## make(number) -> Node3D  dim; add it to the body of a van at its origin.
 ## set_lit(plate, on), set_number(plate, number)
-const PLACE := Vector3(0.58,1.09,-1.77) # in the body
+const PLACE := Vector3(0.58,1.13,-1.735) # in the body
 ## Leans back and turns out like the glass, 3 cm behind it. Upright, the upper outer corner would stick out: the
-## windscreen bends back to the pillar, there it is at z = -1.75.
+## windscreen is z = 0.1189 x^2 + 0.4920 y - 2.3703, it leans and bends back to the pillar.
 const LEAN := Vector3(0.455,-0.13,0.0)
 const BOARD := Vector3(0.26,0.14,0.008)
 const BOARD_COLOR := Color("#0b0c0d")

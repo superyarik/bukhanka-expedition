@@ -39,7 +39,7 @@ const SharkBus = preload("res://shark_bus.gd")
 const BusPage = preload("res://bus_page.gd")
 const BusRoutes = preload("res://bus_routes.gd")
 const SHARK_PATH := "res://art/plush_shark.glb"
-const BODY_PATH := "res://art/bukhanka_body.glb"
+const BODY_PATH := "res://art/van_body.glb"
 const WHEEL_PATH := "res://art/van_wheel.glb"
 const BEST_PATH := "user://expedition-best-v2.cfg"
 const STOCK_FINAL := 4.625
@@ -349,9 +349,6 @@ func _ready() -> void:
     lamps.name = "VehicleLamps"
     car.add_child(lamps)
     lamps.setup(body_art)
-    if is_instance_valid(body_art):
-        for pair in EightArt.add_lenses(body_art,-1):
-            lamps.add_lens(pair[0],pair[1])
     _mount_lamps(-1)
     drift = DriftKit.new()
     drift.name = "DriftKit"
@@ -563,7 +560,7 @@ func _make_car() -> void:
             plush.reset_motion()
         var cabin_light := OmniLight3D.new()
         cabin_light.name = "CabinBounce"
-        cabin_light.position = Vector3(0,1.51,.19)
+        cabin_light.position = Vector3(0,1.675,.19) # just over the headliner: under it, it burns a spot into it
         cabin_light.light_color = Color("#dce8f0")
         cabin_light.light_energy = .41
         cabin_light.omni_range = 2.25
@@ -1921,9 +1918,9 @@ func _camera(dt: float) -> void:
     chase.near = .035 if _inside_camera() else .075
     if _inside_camera():
         var rear := camera_mode == REAR_CABIN_MODE
-        var seat := Vector3(.09,1.395,-.73) if rear else Vector3(-.48,1.321,-1.240)
+        var seat := Vector3(.09,1.395,-.73) if rear else Vector3(-.48,1.40,-1.19)
         var bearing := Basis(Vector3.UP,cabin_look.x+(PI if rear else 0.0))
-        var local_view := bearing * Basis(Vector3.RIGHT,cabin_look.y+(-.237 if rear else -.078))
+        var local_view := bearing * Basis(Vector3.RIGHT,cabin_look.y+(-.237 if rear else -.23))
         chase.global_transform = body_art.global_transform * Transform3D(local_view,seat)
         return
     if camera_mode == ORBIT_MODE:

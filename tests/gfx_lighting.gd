@@ -179,9 +179,9 @@ func _lamp_halos() -> void:
     check(dark.head==0.0 and dark.tail==0.0,"lamps switched off, halos gone: %s" % dark)
     lamps.set_headlights(true)
     var at: Array = halos.places(skin,"reverse")
-    check(at.size()==1 and at[0].distance_to(Vector3(-0.55,0.60,2.135))<0.1,"one halo on the reversing lamp: %s" % [at])
+    check(at.size()==1 and at[0].distance_to(Vector3(-0.43,0.70,2.176))<0.02,"one halo on the reversing lamp: %s" % [at])
     at = halos.places(skin,"stop")
-    check(at.size()==2 and at[0].x*at[1].x<0.0 and at[0].z>1.9 and at[1].z>1.9,"a halo on each stop lamp: %s" % [at])
+    check(at.size()==3 and at[0].x*at[1].x<0.0 and at[2].y>1.4 and at.all(func(p: Vector3) -> bool: return p.z>1.9),"a halo on each stop lamp, the third over the rear doors: %s" % [at])
     at = halos.places(skin,"head")
     check(at.size()==2 and at[0].z<-1.9 and at[1].z<-1.9,"a halo on each headlamp: %s" % [at])
     # A trailer copies the van's lamps.

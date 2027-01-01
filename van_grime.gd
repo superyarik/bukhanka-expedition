@@ -1,6 +1,6 @@
 extends Node
 const COATING = preload("res://van_grime.gdshader")
-const Paint := ["olive","olive trim","roof olive","mud flap","bumper"]
+const Paint := ["olive","bumper"]
 const Tires := ["rubber","rim"]
 var van: Vehicle
 var level := 0.0

@@ -18,12 +18,13 @@ func ticks(n: int) -> void:
     for i in n:
         await physics_frame
 
-## The shaders of the body surfaces that carry vertex colours, as the warm-up tells them apart.
+## The shaders of the surfaces of the body model, as the warm-up tells them apart. Without the glass: only the driven
+## van has the clear one of `_apply_cabin_glass`.
 func _paint_shaders(body: Node3D) -> Dictionary:
     var shaders := {}
     for part: MeshInstance3D in body.find_children("*","MeshInstance3D",true,false):
         for i in part.mesh.get_surface_count() if part.mesh is ArrayMesh else 0:
-            if part.mesh.surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR:
+            if part.get_active_material(i)!=null and part.get_active_material(i).resource_name!="Clear glazing":
                 shaders[ShaderWarmup._shader_of(part.get_active_material(i))] = true
     return shaders
 
@@ -62,8 +63,9 @@ func _run() -> void:
     for part: MeshInstance3D in game.body_art.find_children("*","MeshInstance3D",true,false):
         for i in part.mesh.get_surface_count() if part.mesh is ArrayMesh else 0:
             var material := part.get_active_material(i) as StandardMaterial3D
-            shaded += int(material!=null and part.mesh.surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR!=0 and material.vertex_color_use_as_albedo)
-    check((shaded==0)==MobileQuality.wanted(),"the shade is on only off a phone: %d surfaces" % shaded)
+            # The colours of the cabin are its paint, not a shade.
+            shaded += int(material!=null and material.resource_name!="cabin" and part.mesh.surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR!=0 and material.vertex_color_use_as_albedo)
+    check(shaded==0 or not MobileQuality.wanted(),"no baked shade on a phone: %d surfaces; tests/gfx_van_shade.gd asks for it off one" % shaded)
     VanVariants.decorate(game.body_art,game.garage.wheels,game.taxi.door_art,0)
     # A sample out of reach of the cabin lamp compiles another shader than the mesh by the van.
     var lamp: OmniLight3D = warmup.beside

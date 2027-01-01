@@ -4,12 +4,11 @@ extends SceneTree
 ## --gfx-disable=van_shade, none.
 ## Run plain, with -- --mobile-quality and with -- --gfx-disable=van_shade. Run with --fixed-fps 120.
 const Variants = preload("res://van_variants.gd")
-const BODY = preload("res://art/bukhanka_body.glb")
+const BODY = preload("res://art/van_body.glb")
 const MobileQuality = preload("res://mobile_quality.gd")
 const WashLayout = preload("res://mud_wash_layout.gd")
-const PAINTED := ["olive","olive trim","roof olive"]
-const SHADED := ["olive","olive trim","underside","mud flap","roof olive","rubber","steel dark","steel",
-    "seam","bumper","black cavity","grille mesh"]
+const PAINTED := ["olive"]
+const SHADED := ["olive","bumper","underside","steel"]
 var failures := 0
 
 func _initialize() -> void:
@@ -26,7 +25,7 @@ func _colours(mesh: Mesh, surface: int) -> PackedColorArray:
 func _model() -> void:
     var body := BODY.instantiate()
     var mesh: Mesh = (body.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D).mesh
-    check(mesh.get_surface_count()==34,"the body keeps its 34 surfaces: %d" % mesh.get_surface_count())
+    check(mesh.get_surface_count()==14,"the body keeps its 14 surfaces: %d" % mesh.get_surface_count())
     var wrong := []
     var darkest := 1.0
     var lightest := 0.0
@@ -35,6 +34,8 @@ func _model() -> void:
     for i in mesh.get_surface_count():
         var label: String = mesh.surface_get_material(i).resource_name
         var colours := _colours(mesh,i)
+        if label=="cabin": # its colours are its paint
+            continue
         if (label in SHADED)==colours.is_empty():
             wrong.append(label)
         var points: PackedVector3Array = mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
@@ -68,6 +69,8 @@ func _darkest_of_the_ends(mesh: Mesh) -> Array:
         var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
         var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
         var colours := _colours(mesh,i)
+        if colours.is_empty():
+            return [0.0,0] # nothing is baked
         for k in range(0,index.size(),3):
             var a := points[index[k]]
             var b := points[index[k+1]]

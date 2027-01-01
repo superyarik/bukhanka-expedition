@@ -1,4 +1,4 @@
-"""Generate 8×8 game artwork from this project's existing meshes. Run with:
+"""Generate 8×8 game artwork from the former body of the ordinary van (art/tools/old_van). Run with:
 blender -b --python art/tools/build_eight_by_eight_game.py
 The supplied CAD archive was used as a visual reference only.
 """
@@ -9,6 +9,7 @@ import bmesh
 from mathutils import Vector
 
 ART = Path(__file__).resolve().parents[1]
+FORMER = Path(__file__).resolve().parent/"old_van"
 AXLES = [-1.69, -.64, .64, 1.69]
 
 def xyz(p):
@@ -91,7 +92,7 @@ def bundle(name, objs):
     return o
 
 def imported(name):
-    bpy.ops.import_scene.gltf(filepath=str(ART/(name+".glb")))
+    bpy.ops.import_scene.gltf(filepath=str(FORMER/(name+".glb")))
     return list(bpy.context.selected_objects)
 
 def trim(o, min_height, rear_cut=None):
@@ -130,7 +131,7 @@ def build_body(cab):
     paint_edge = color("Enamel shadow", "527269" if cab else "718591",.18,.48)
     seal = color("Window rubber","20282b")
     rear_glass = color("Dark reflective glass","4d6a75",.43,.22)
-    # Exact same front as the normal play vehicle (the end of the cab is shortened).
+    # The front of the former van (the end of the cab is shortened).
     shell = next(o for o in imported("bukhanka_body") if o.type=="MESH")
     shell.name = "CabShell" if cab else "VanShell"
     for name in [a.name for a in shell.data.color_attributes]:   # the van's baked shade stays with the van

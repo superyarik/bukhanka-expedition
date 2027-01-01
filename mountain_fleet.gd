@@ -4,9 +4,9 @@ const Layout = preload("res://mountain_hangar_layout.gd")
 const Art = preload("res://eight_by_eight_art.gd")
 const Variants = preload("res://van_variants.gd")
 const AxleArt = preload("res://axle_art.gd")
-const STOCK_BODY = preload("res://art/bukhanka_body.glb")
-const STOCK_DOOR = preload("res://art/bukhanka_taxi_door.glb")
-const STOCK_WIPERS = preload("res://art/bukhanka_stock_wipers.glb")
+const STOCK_BODY = preload("res://art/van_body.glb")
+const STOCK_DOOR = preload("res://art/van_door.glb")
+const STOCK_WIPERS = preload("res://art/van_wipers.glb")
 const STOCK_WHEEL = preload("res://art/van_wheel.glb")
 const NAMES := ["Буханка 8×8", "Головастик 8×8"]
 const RETURN_TO_STOCK := 2
@@ -54,7 +54,7 @@ func setup() -> void:
     stock_door = STOCK_DOOR.instantiate() as Node3D
     stock_art.add_child(stock_door)
     stock_art.add_child(STOCK_WIPERS.instantiate())
-    Art.add_lenses(stock_art,-1)
+    Art.flute_headlamps(stock_art)
     for z in [-1.15,1.15]:
         for x in [-0.74,0.74]:
             var w := STOCK_WHEEL.instantiate() as Node3D

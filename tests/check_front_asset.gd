@@ -16,7 +16,7 @@ func scan(n: Node) -> void:
         scan(child)
 
 func _initialize() -> void:
-    var scene := load("res://art/bukhanka_body.glb") as PackedScene
+    var scene := load("res://art/van_body.glb") as PackedScene
     if not scene:
         quit(1)
         return
@@ -25,4 +25,4 @@ func _initialize() -> void:
     art.free()
     var wheel_ok: bool = load("res://art/van_wheel.glb") is PackedScene
     print("FRONT asset surfaces=",count," transparent_windshield=",glass," rotating_wheel_scene=",wheel_ok)
-    quit(0 if count >= 20 and glass and wheel_ok else 1)
+    quit(0 if count >= 14 and glass and wheel_ok else 1)

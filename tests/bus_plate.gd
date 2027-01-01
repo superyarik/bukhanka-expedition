@@ -34,7 +34,7 @@ func digit(body: Node3D) -> Label3D:
 func _build() -> void:
     var body: Node3D = game.body_art
     check(body.name=="ArtBody" and plate(body).get_parent()==body and body.find_children("BusPlate*","",true,false).size()==1,"the plate is a child of ArtBody, only one")
-    check(plate(body).position.is_equal_approx(Vector3(0.58,1.09,-1.77)),"it is in the lower outer corner of the right half (%.2v)" % plate(body).position)
+    check(plate(body).position.is_equal_approx(Vector3(0.58,1.13,-1.735)),"it is in the lower outer corner of the right half (%.2v)" % plate(body).position)
     var boards := plate(body).find_children("*","MeshInstance3D",true,false)
     var size: Vector3 = boards[0].mesh.get_aabb().size
     var black: StandardMaterial3D = boards[0].get_active_material(0)

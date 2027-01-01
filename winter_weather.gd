@@ -3,7 +3,7 @@ extends Node3D
 const Tracks = preload("res://grass_tracks.gd")
 const GroundVisuals = preload("res://ground_visuals.gd")
 const GROUND = preload("res://winter_ground.gdshader")
-const STOCK_WIPERS = preload("res://art/bukhanka_stock_wipers.glb")
+const STOCK_WIPERS = preload("res://art/van_wipers.glb")
 const WIPER_SWEEP := 0.71
 var enabled := false
 var cover := 0.0

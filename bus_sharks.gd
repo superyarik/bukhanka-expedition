@@ -66,9 +66,9 @@ const TURN := 7.0 # 1/s
 # The way through the door in the frame of the body. Before it is the spot, after it is the seat.
 const DOORSTEP := Vector3(1.48,0.08,0.23)
 const DOORWAY := Vector3(0.90,0.77,0.24)
-const INSIDE := Vector3(0.47,0.95,0.30)
-# To the front seat only: over its back (its top is at 1.343) and under the ceiling (1.507). A shark of the size of
-# that seat is 23 cm high with the fin, the gap is 16 cm: the fin clears the ceiling, the belly brushes the seat.
+const INSIDE := Vector3(0.30,0.95,0.35)
+# To the front seat only: over its back (its top is at 1.343) and under the ceiling (1.61 there). A shark of the size
+# of that seat is 23 cm high with the fin, the gap is 27 cm.
 const OVER_BACK := Vector3(0.48,1.33,-1.05)
 const WALK_HOP := 0.13
 const WALK_ROLL := 0.09

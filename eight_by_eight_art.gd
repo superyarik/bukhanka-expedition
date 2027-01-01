@@ -33,18 +33,19 @@ static func wheel() -> Node3D:
     return TYRE.instantiate() as Node3D
 
 ## Lamp points in car coordinates, taken from the centres of the lens surfaces in the GLBs
-## (`vanlamp_head*`, `vanlamp_tail`, `Tail lamp*`). Variant -1 is the stock van from `lab.gd`.
+## (`vanlamp_head*`, `vanlamp_tail`, `Tail lamp*`). Variant -1 is the stock van from `lab.gd`, whose model
+## has all its lamps but the fog lamps (see the points in `art/tools/build_van.py`).
 ## `head` is a little ahead of the lens so the beam never starts inside the body.
 ## `reverse` and `fog_rear` follow photos of real vans: one white lamp on the left rear door above
 ## the plate (on the flatbed: beside the left cluster), one red fog lamp hung under the left half of
-## the rear bumper. `fog`: round lamps standing on the
-## front bumper of the stock van (`fog_round`), rectangular ones under the bumper of the 8×8.
+## the rear bumper. `fog`: round lamps standing on the front bumper of the stock van, between grille and
+## corner lamp (`fog_round`), rectangular ones under the bumper of the 8×8.
 static func lamp_mounts(variant: int) -> Dictionary:
     if variant<0:
-        return {"head":[Vector3(-0.641,0.633,-2.066),Vector3(0.641,0.633,-2.066)] as Array[Vector3],
-            "tail":[Vector3(-0.45,0.564,2.14),Vector3(0.45,0.564,2.14)] as Array[Vector3],
-            "fog":[Vector3(-0.50,0.375,-2.17),Vector3(0.50,0.375,-2.17)] as Array[Vector3],"fog_round":true,
-            "fog_rear":Vector3(-0.66,0.035,2.20),"reverse":Vector3(-0.55,0.60,2.135),"tail_z":2.14}
+        return {"head":[Vector3(-0.596,0.676,-2.075),Vector3(0.596,0.676,-2.075)] as Array[Vector3],
+            "tail":[Vector3(-0.839,0.615,2.144),Vector3(0.839,0.615,2.144)] as Array[Vector3],
+            "fog":[Vector3(-0.505,0.425,-2.17),Vector3(0.505,0.425,-2.17)] as Array[Vector3],"fog_round":true,
+            "fog_rear":Vector3(-0.826,0.150,2.16),"reverse":Vector3(-0.430,0.697,2.180),"tail_z":2.15}
     var head: Array[Vector3] = [Vector3(-0.641,0.932,-2.066),Vector3(0.641,0.932,-2.066)]
     var fog: Array[Vector3] = [Vector3(-0.42,0.40,-2.27),Vector3(0.42,0.40,-2.27)]
     if variant==1:
@@ -187,7 +188,31 @@ static func fog_rear_case() -> Node3D:
     _piece(root,"Bracket",_box(Vector3(0.05,0.07,0.02)),black,Vector3(0,0.07,-0.03),Vector3.ZERO)
     return root
 
-## Lamps the GLBs lack, as separate meshes with their own materials: fluted glass over the
+## The look of a round headlamp: glass with `fluting()`, which also shapes its glow.
+static func _flute(glass: StandardMaterial3D) -> void:
+    glass.albedo_color = Color("#c9d0d2")
+    glass.albedo_texture = fluting()
+    glass.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+    glass.emission_texture = fluting()
+
+## The stock van's model has glass of its own for every lamp, and places for the picture on its headlamps.
+## Call it after `VehicleLamps.setup`: the material that lights up there takes the picture.
+static func flute_headlamps(skin: Node3D) -> void:
+    for part: MeshInstance3D in skin.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count():
+            var stock := part.get_active_material(i) as StandardMaterial3D
+            if stock==null or stock.resource_name!="vanlamp_head":
+                continue
+            var glass := part.get_surface_override_material(i) as StandardMaterial3D
+            if glass==null: # a parked van: never lit, but with the shader of a lit one
+                glass = stock.duplicate() as StandardMaterial3D
+                glass.emission_enabled = true
+                glass.emission_energy_multiplier = 0.0
+                part.set_surface_override_material(i,glass)
+            glass.cull_mode = BaseMaterial3D.CULL_BACK # as the glass of the 8×8: one shader for all headlamps
+            _flute(glass)
+
+## Lamps the GLBs of the 8×8 lack, as separate meshes with their own materials: fluted glass over the
 ## headlamps, the single reversing lamp, and the flatbed's red stop and amber turn lenses.
 ## Returns `[material, id]` pairs for `VehicleLamps.add_lens`; parked cars ignore them.
 static func add_lenses(skin: Node3D, variant: int) -> Array:
@@ -197,10 +222,7 @@ static func add_lenses(skin: Node3D, variant: int) -> Array:
     var black := _casing(Color("#1b1e20"),0.2)
     for p: Vector3 in m.head:
         var glass := _glass(Color("#fff9e8"))
-        glass.albedo_color = Color("#c9d0d2")
-        glass.albedo_texture = fluting()
-        glass.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-        glass.emission_texture = fluting()
+        _flute(glass)
         _piece(skin,"HeadLensDisc",round_glass(0.097),glass,Vector3(p.x,p.y,-2.057),Vector3.ZERO)
         _piece(skin,"HeadBezel",_ring(0.092,0.108),chrome,Vector3(p.x,p.y,-2.052),Vector3(PI*0.5,0,0))
         pairs.append([glass,"head"])

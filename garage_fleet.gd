@@ -5,10 +5,10 @@ const EightArt = preload("res://eight_by_eight_art.gd")
 const BusPlate = preload("res://bus_plate.gd")
 const BusRoutes = preload("res://bus_routes.gd")
 const AxleArt = preload("res://axle_art.gd")
-const BODY = preload("res://art/bukhanka_body.glb")
-const DOOR = preload("res://art/bukhanka_taxi_door.glb")
+const BODY = preload("res://art/van_body.glb")
+const DOOR = preload("res://art/van_door.glb")
 const WHEEL = preload("res://art/van_wheel.glb")
-const WIPERS = preload("res://art/bukhanka_stock_wipers.glb")
+const WIPERS = preload("res://art/van_wipers.glb")
 const GARAGES := [Vector2(-369,-108),Vector2(284,627)]
 const TRIM_NAMES := ["Олива","Серая","Экспедиция","Mint"]
 const STRIPE := [Color("#8d985b"),Color("#c1c6cc"),Color("#f2814e"),Color("#97cead")]
@@ -135,7 +135,7 @@ func _build_display(index: int) -> void:
     var static_door := DOOR.instantiate() as Node3D
     van.add_child(static_door)
     van.add_child(WIPERS.instantiate())
-    EightArt.add_lenses(van,-1)
+    EightArt.flute_headlamps(van)
     var plate := BusPlate.make(0)
     van.add_child(plate)
     var rolling: Array[Node3D] = []

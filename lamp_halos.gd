@@ -12,6 +12,7 @@ const GAIN := {"head":0.45,"tail":0.85,"stop":0.85,"rear":0.85,"reverse":0.6}
 const TINT := {"head":Color("#fff1d8"),"tail":Color("#ff2919"),"stop":Color("#ff2919"),"rear":Color("#ff2919"),"reverse":Color("#eaf3ff")}
 ## The energy of a stop or a head lamp; a tail lamp has less and so a fainter halo.
 const FULL_ENERGY := 2.85
+const APART := 0.03 # m between the glass of two lamps
 
 var lamps: Node3D # vehicle_lamps.gd
 var mesh := QuadMesh.new()
@@ -32,28 +33,37 @@ func setup(van_lamps: Node3D, body: Node3D, big_bodies: Array, trailer_sets: Dic
             _add(trailer,pane,TRAILER_LAMPS[pane],set_of_lamps,[at])
 
 ## A vehicle's skin, after its lenses are registered with the lamps. The lamps are found where their
-## glass is: one halo on each side of the vehicle that has glass of a group.
+## glass is: a halo on every piece of glass of a group, but not on a small one beside a large one, which
+## is the white half of a corner lamp that burns with the headlamp over it.
 func add_skin(skin: Node3D) -> void:
     var parts := skin.find_children("*","MeshInstance3D",true,false)
     var inverse := skin.global_transform.affine_inverse()
     for id: String in VAN_LAMPS:
         var glass: Array = lamps.groups.get(id,[])
-        var boxes := {} # side -> AABB in the skin's frame
+        var pieces: Array[AABB] = [] # in the skin's frame
         for part: MeshInstance3D in parts:
             for surface in part.mesh.get_surface_count():
                 if not part.get_active_material(surface) in glass:
                     continue
                 var arrays := part.mesh.surface_get_arrays(surface)
-                var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+                var points: PackedVector3Array = inverse*part.global_transform*arrays[Mesh.ARRAY_VERTEX]
                 var used: Variant = arrays[Mesh.ARRAY_INDEX]
-                var to_skin := inverse*part.global_transform
-                for i: int in (used if used!=null and used.size()>0 else range(points.size())):
-                    var p := to_skin*points[i]
-                    var side := signf(p.x)
-                    boxes[side] = (boxes[side] as AABB).expand(p) if boxes.has(side) else AABB(p,Vector3.ZERO)
-        if not boxes.is_empty():
-            var places: Array = boxes.values().map(func(box: AABB) -> Vector3: return box.get_center())
-            _add(skin,id,id,lamps,places)
+                var corners: Array = used if used!=null and used.size()>0 else range(points.size())
+                for i in range(0,corners.size(),3):
+                    _join(pieces,AABB(points[corners[i]],Vector3.ZERO).expand(points[corners[i+1]]).expand(points[corners[i+2]]))
+        var largest := 0.0
+        for box in pieces:
+            largest = maxf(largest,box.size.x*box.size.y)
+        pieces = pieces.filter(func(box: AABB) -> bool: return box.size.x*box.size.y>largest*0.25)
+        if not pieces.is_empty():
+            _add(skin,id,id,lamps,pieces.map(func(box: AABB) -> Vector3: return box.get_center()))
+
+static func _join(pieces: Array[AABB], piece: AABB) -> void:
+    for i in pieces.size():
+        if pieces[i].grow(APART).intersects(piece):
+            _join(pieces,piece.merge(pieces.pop_at(i))) # it may reach another one now
+            return
+    pieces.append(piece)
 
 func _add(root: Node3D, id: String, kind: String, source: Node, places: Array) -> void:
     var material := ShaderMaterial.new()
