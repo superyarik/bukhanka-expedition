@@ -106,8 +106,9 @@ REAR_SEAM = [(0.322, 0.712), (0.45, 0.713), (0.66, 0.713), (0.88, 0.713), (0.94,
              (1.011, 0.699), (1.018, 0.696), (1.04, 0.693), (1.30, 0.6845), (1.52, 0.677)]  # y and x: beside the rear doors
 
 PAN = 0.232  # the floor from below
-PAN_FRONT = [(0.0, 0.235, -2.016), (0.438, 0.235, -2.006), (0.710, 0.235, -1.985), (0.772, 0.234, -1.967), (0.836, 0.190, -1.920), (0.870, 0.146, -1.867)]
-PAN_REAR = [(0.0, 0.286, 2.072), (0.691, 0.286, 2.070), (0.759, 0.285, 2.069), (0.839, 0.231, 2.035), (0.883, 0.199, 1.970)]  # x, y, z
+# Its two ends along the lower edge of the shell, x, y, z: the points lie 5 mm outside of it, so that the chords between them reach it.
+PAN_FRONT = [(0.0, 0.238, -2.021), (0.354, 0.238, -2.015), (0.711, 0.238, -1.991), (0.789, 0.229, -1.963), (0.852, 0.181, -1.908), (0.881, 0.138, -1.843)]
+PAN_REAR = [(0.0, 0.289, 2.078), (0.764, 0.287, 2.074), (0.830, 0.244, 2.047), (0.878, 0.205, 1.991), (0.895, 0.197, 1.930)]
 WELL = (0.620, -0.255, 0.645)  # the step well of the side door: its inner wall and its ends
 
 WHEEL_SHIFT = np.array([0.0, 0.045, -0.070])  # the steering wheel: the seat of the game stands higher and further ahead
@@ -875,6 +876,11 @@ def roof(paint, part, walls):
         for i in range(len(path)):
             k = (i + 1) % len(path)
             paint.face([low[i], low[k], high[k], high[i]], [[outward[j][0] * out, up, outward[j][1] * out] for j in (i, k, k, i)])
+    # Over the windscreen the gutter stands out further than the shell: closed from below, from inside the gutter to the shell.
+    across = np.array([-0.805, -0.69, -0.35, 0.35, 0.69, 0.805])
+    rim = np.interp(across, path[:len(columns), 0], path[:len(columns), 1]) - 0.012
+    sheet(paint, [[[x, 1.545, z] for x, z in zip(across, rim)],
+                  [shell.reach([x, 1.538, -3.0], [0.0, 0.0, 1.0]) + [0.0, 0.0, 0.003] for x in across]], [0.0, -1.0, 0.0])
 
 
 def seams(paint, dull, walls):
@@ -959,7 +965,7 @@ def headlamp(body, side):
     case.lathe([(1.985, 0.107), (2.043, 0.107), (2.052, 0.101)], [even(24)] * 3)
     body["cabin"].add(aimed(case, *seat))
     ring = Mesh()
-    ring.lathe([(2.051, 0.102), (2.057, 0.097), (2.047, 0.088)], [even(24)] * 3)
+    ring.lathe([(2.051, 0.102), (2.057, 0.097), (2.044, 0.085)], [even(24)] * 3)  # inside it goes under the edge of the lens
     body["steel"].add(aimed(ring, *seat))
     lens, radius, count = Mesh(), 0.092, 9
     edges = np.linspace(-radius, radius, 2 * count + 1)

@@ -21,8 +21,8 @@ const AXLE_Z := 1.15 # half the wheelbase
 const TRACK_X := 0.74 # the centre of a wheel
 const FLOOR := 0.23 # the underside of the floor
 const DROOP := 0.24 # how far a wheel hangs under the body
-const INNER_LOCK := 49.0 # degrees: 40 of lab.gd and what the inner wheel of a curve turns more
-const OUTER_LOCK := 31.0
+const INNER_LOCK := 48.4 # degrees: 40 of lab.gd and what the inner wheel of a curve turns more
+const OUTER_LOCK := 31.6
 const CASE := AABB(Vector3(0.05,-0.09,-0.26),Vector3(0.24,0.25,0.42)) # the transfer case, see axle_art.gd
 const EYE := Vector3(-0.48,1.321,-1.24) # of the driver, see lab.gd
 const HINGE := Vector3(0.950,0.0,-0.268) # of the side door
@@ -60,6 +60,7 @@ func _run() -> void:
         lamps_by_side(body)
         mirror_symmetry(body,door)
         arches_closed(body)
+        floor_closed(body)
         door_opening_closed(body,door)
         seams_closed(body,door)
         even_shading(body,door)
@@ -67,7 +68,7 @@ func _run() -> void:
         driver_sees(body,door)
         wipers_on_the_glass(body)
     else:
-        for name: String in ["body_budget","body_materials","body_frame","lamps_by_side","mirror_symmetry","arches_closed","door_opening_closed","seams_closed","even_shading","old_parts","driver_sees","wipers_on_the_glass"]:
+        for name: String in ["body_budget","body_materials","body_frame","lamps_by_side","mirror_symmetry","arches_closed","floor_closed","door_opening_closed","seams_closed","even_shading","old_parts","driver_sees","wipers_on_the_glass"]:
             check(false,name+": there is no van_body.glb, van_door.glb or van_wipers.glb")
     no_brand([WHEEL,BODY,DOOR,WIPERS])
     print("VAN_MODEL failures=",failures)
@@ -310,18 +311,12 @@ func lamps_by_side(body: Dictionary) -> void:
     check(Array(body["vanlamp_reverse"].corners).all(func(p: Vector3) -> bool: return p.z > 2.1 and p.x < 0.0),"lamps_by_side: the reversing lamp is at the rear on the left")
     check(Array(body["vanlamp_blinker_l"].corners).any(func(p: Vector3) -> bool: return p.z < 0.0),"lamps_by_side: the repeaters on the sides blink too")
 
-## The points of `corners` without a twin across the middle of the van, one point within 3 mm.
+## The points of `corners` without a twin within 3 mm across the middle of the van.
 func alone(corners: PackedVector3Array, others: PackedVector3Array) -> int:
-    var there := {}
-    for p in others:
-        there[Vector3i((p*250.0).round())] = true
     var count := 0
     for p in corners:
-        var twin := Vector3i((Vector3(-p.x,p.y,p.z)*250.0).round())
-        var found := false
-        for i in 27:
-            found = found or there.has(twin+Vector3i(i%3-1,floori(i/3.0)%3-1,floori(i/9.0)-1))
-        count += int(not found)
+        var twin := Vector3(-p.x,p.y,p.z)
+        count += int(not Array(others).any(func(other: Vector3) -> bool: return twin.distance_to(other) < 0.003))
     return count
 
 func mirror_symmetry(body: Dictionary, door: Dictionary) -> void:
@@ -369,12 +364,11 @@ func arches_closed(body: Dictionary) -> void:
                             last = way
             check(open == 0,"arches_closed: %s: %d of 360 looks from the hanging wheel leave the arch, the last along %.2v" % [label,open,last])
             # Nothing of the body stands where the wheel goes, from hanging down to pushed up.
+            # In a curve to the left both front wheels turn round +Y and the left one is the inner one.
             var struck := {}
-            for turn: float in ([-INNER_LOCK,-OUTER_LOCK,0.0,OUTER_LOCK,INNER_LOCK] if sz < 0.0 else [0.0]):
-                if turn*sx < -OUTER_LOCK-1.0 or turn*sx > INNER_LOCK+1.0:
-                    continue
+            for turn: float in ([-OUTER_LOCK,-0.5*OUTER_LOCK,0.0,0.5*INNER_LOCK,INNER_LOCK] if sz < 0.0 else [0.0]):
                 for y: float in [0.0,-0.08,-0.16,-DROOP]:
-                    var hub := Transform3D(Basis(Vector3.UP,deg_to_rad(turn)),Vector3(sx*TRACK_X,y,sz*AXLE_Z))
+                    var hub := Transform3D(Basis(Vector3.UP,deg_to_rad(-sx*turn)),Vector3(sx*TRACK_X,y,sz*AXLE_Z))
                     for a in range(0,360,12):
                         for side: float in [-0.092,0.0,0.092]:
                             var rim := hub*Vector3(side,RADIUS*cos(deg_to_rad(a)),RADIUS*sin(deg_to_rad(a)))
@@ -394,6 +388,30 @@ func arches_closed(body: Dictionary) -> void:
                     through += 1
                     spot = to
     check(through == 0,"arches_closed: %d of %d looks from below go through the floor, the last at %.2v" % [through,33*76*5,spot])
+
+## From below, line by line from end to end and from side to side: between the first and the last thing that one
+## meets, which are the lower edges of the shell, no look goes past the floor and into the body.
+func floor_closed(body: Dictionary) -> void:
+    for lines: Array in [
+        ["along",Vector3(-0.86,-0.3,-2.20),Vector3(0,0,0.003),1500,Vector3(0.04,0,0),44],
+        ["across",Vector3(-0.99,-0.3,-2.06),Vector3(0.003,0,0),661,Vector3(0,0,0.04),104]]:
+        var open := 0
+        var last := Vector3.ZERO
+        for aslant: float in [0.0,-0.5,0.5]:
+            var way: Vector3 = Vector3.UP+lines[2].normalized()*aslant
+            for j: int in lines[5]:
+                var heights := PackedFloat32Array()
+                var closed := []
+                for i: int in lines[3]:
+                    var hit := meets([body],lines[1]+lines[4]*j+lines[2]*i-lines[2].normalized()*aslant*0.5,way,["bumper","steel"])
+                    heights.append(INF if hit.is_empty() else hit.at.y)
+                    if heights[i] < 0.29 and hit.name in ["olive","underside"]:
+                        closed.append(i)
+                for i: int in (range(closed[0],closed[-1]) if closed.size() > 0 else []):
+                    if heights[i] > 0.45:
+                        open += 1
+                        last = lines[1]+lines[4]*j+lines[2]*i
+        check(open == 0,"floor_closed: %s: %d of %d looks from below go past the floor, the last from %.3v" % [lines[0],open,lines[3]*lines[5]*3,last])
 
 func door_opening_closed(body: Dictionary, door: Dictionary) -> void:
     # Shut: rays over the door and round it end at the skin or in the seam, not in the cabin.
@@ -429,10 +447,13 @@ func door_opening_closed(body: Dictionary, door: Dictionary) -> void:
 
 ## Across the walls, row by row: nowhere goes a look much further in than those 3 cm to the left and to the right
 ## of it that meet the wall, or the dark lining of an arch. What is that narrow is a seam with nothing behind it.
+## In front some looks go past the van, between it and its mirrors.
 func seams_closed(body: Dictionary, door: Dictionary) -> void:
     for wall: Array in [
         ["left",Vector3(-1.5,0.36,-1.80),Vector3(0,0,0.005),740,Vector3(0,0.04,0),29,Vector3(1,0,0)],
         ["right",Vector3(1.5,0.36,-1.80),Vector3(0,0,0.005),740,Vector3(0,0.04,0),29,Vector3(-1,0,0)],
+        ["front",Vector3(-0.85,0.26,-2.7),Vector3(0.005,0,0),341,Vector3(0,0.04,0),33,Vector3(0,0,1)],
+        ["front, upright",Vector3(-0.80,0.22,-2.7),Vector3(0,0.005,0),262,Vector3(0.04,0,0),41,Vector3(0,0,1)],
         ["rear",Vector3(-0.85,0.34,2.7),Vector3(0.005,0,0),341,Vector3(0,0.04,0),30,Vector3(0,0,-1)],
         ["rear, upright",Vector3(-0.68,0.335,2.7),Vector3(0,0.005,0),240,Vector3(0.04,0,0),35,Vector3(0,0,-1)]]:
         var open := 0
@@ -442,8 +463,10 @@ func seams_closed(body: Dictionary, door: Dictionary) -> void:
             for j: int in wall[5]:
                 var far := PackedFloat32Array()
                 for i: int in wall[3]:
-                    var hit := meets([body,door],wall[1]+wall[4]*j+wall[2]*i-wall[2].normalized()*aslant*0.6,way)
-                    far.append(9.0 if hit.is_empty() else 0.0 if hit.name == "underside" else hit.far)
+                    var from: Vector3 = wall[1]+wall[4]*j+wall[2]*i-wall[2].normalized()*aslant*0.6
+                    var hit := meets([body,door],from,way)
+                    var past := hit.is_empty() and absf(from.x+way.x*1.1) > 0.84
+                    far.append(0.0 if past or hit.get("name") == "underside" else hit.get("far",9.0))
                 for i in range(6,far.size()-6):
                     if minf(far[i-6],far[i+6]) > 0.5*way.length() and far[i] > maxf(far[i-6],far[i+6])+0.06: # less far is a mirror
                         open += 1
