@@ -365,6 +365,7 @@ func _ready() -> void:
     taxi.setup(course,car,body_art,_notify)
     if is_instance_valid(taxi.door_art):
         _apply_cabin_glass(taxi.door_art)
+        _shade(taxi.door_art)
     grime=VanGrime.new()
     grime.name="VanGrime"
     add_child(grime)
@@ -550,7 +551,7 @@ func _make_car() -> void:
         car.add_child(graphic)
         body_art = graphic
         _apply_cabin_glass(graphic)
-        GraphicsLighting.shade_van(graphic,_graphics_profile().van_shade and not GraphicsProfile.disabled("van_shade"))
+        _shade(graphic)
         if ResourceLoader.exists(SHARK_PATH):
             var toy_model: PackedScene = load(SHARK_PATH)
             plush = CabinPlush.new()
@@ -579,6 +580,9 @@ func _make_car() -> void:
     car.rotation.y = PI
     add_child(car)
     set_mode(DrivingAssist.START_MODES[assist.level],false)
+
+func _shade(graphic: Node3D) -> void:
+    GraphicsLighting.shade_van(graphic,_graphics_profile().van_shade and not GraphicsProfile.disabled("van_shade"))
 
 func _apply_cabin_glass(graphic: Node3D) -> void:
     for node in graphic.find_children("*","MeshInstance3D",true,false):

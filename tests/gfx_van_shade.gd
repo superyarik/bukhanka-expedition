@@ -1,14 +1,17 @@
 extends SceneTree
-## The baked shade of the van body (art/tools/bake_van_shade.py): which surfaces carry vertex colours,
-## how dark they are, and that every body in the game shows them or, on a phone profile and with
-## --gfx-disable=van_shade, none.
+## The baked shade of the van's body and side door (art/tools/bake_van_shade.py): which surfaces carry vertex
+## colours, how dark they are, and that the van in the game shows them or, on a phone profile and with
+## --gfx-disable=van_shade, none. A parked van with a plain model of its own has none to show.
 ## Run plain, with -- --mobile-quality and with -- --gfx-disable=van_shade. Run with --fixed-fps 120.
 const Variants = preload("res://van_variants.gd")
 const BODY = preload("res://art/van_body.glb")
+const DOOR = preload("res://art/van_door.glb")
 const MobileQuality = preload("res://mobile_quality.gd")
 const WashLayout = preload("res://mud_wash_layout.gd")
 const PAINTED := ["olive"]
-const SHADED := ["olive","bumper","underside","steel"]
+const SHADED := ["olive","bumper","underside","steel"] # of the body; the door has the paint only
+const BUMPER_TOP := 0.33
+const ON_THE_VAN := 5 # shaded surfaces of body and door
 var failures := 0
 
 func _initialize() -> void:
@@ -22,22 +25,26 @@ func _colours(mesh: Mesh, surface: int) -> PackedColorArray:
     var colours: Variant = mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
     return PackedColorArray() if colours==null else colours
 
-func _model() -> void:
-    var body := BODY.instantiate()
-    var mesh: Mesh = (body.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D).mesh
-    check(mesh.get_surface_count()==14,"the body keeps its 14 surfaces: %d" % mesh.get_surface_count())
+func _mesh(model: PackedScene) -> Mesh:
+    var root_node := model.instantiate()
+    var mesh: Mesh = (root_node.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D).mesh
+    root_node.free()
+    return mesh
+
+func _model(label: String, mesh: Mesh, surfaces: int, shaded: Array) -> void:
+    check(mesh.get_surface_count()==surfaces,"%s: it keeps its %d surfaces: %d" % [label,surfaces,mesh.get_surface_count()])
     var wrong := []
     var darkest := 1.0
     var lightest := 0.0
     var tinted := 0
     var upper := 1.0
     for i in mesh.get_surface_count():
-        var label: String = mesh.surface_get_material(i).resource_name
+        var surface: String = mesh.surface_get_material(i).resource_name
         var colours := _colours(mesh,i)
-        if label=="cabin": # its colours are its paint
+        if surface=="cabin": # its colours are its paint
             continue
-        if (label in SHADED)==colours.is_empty():
-            wrong.append(label)
+        if (surface in shaded)==colours.is_empty():
+            wrong.append(surface)
         var points: PackedVector3Array = mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
         for v in colours.size():
             darkest = minf(darkest,colours[v].r)
@@ -45,17 +52,48 @@ func _model() -> void:
             tinted += int(maxf(absf(colours[v].r-colours[v].g),absf(colours[v].r-colours[v].b))>0.001)
             if points[v].y>0.8:
                 upper = minf(upper,colours[v].r)
-    check(wrong.is_empty(),"structure is shaded; glass, lamps, mirrors and plate are not: %s" % [wrong])
-    # Linear shares of the light: never black, never brighter than the paint.
-    check(darkest>=0.34 and darkest<0.55 and lightest<=1.0 and tinted==0,"a grey shade from %.2f to %.2f" % [darkest,lightest])
+    check(wrong.is_empty(),"%s: structure is shaded; glass and lamps are not: %s" % [label,wrong])
+    # The renderer takes them as it takes a paint: shares of its screen value. Never black, never brighter than the paint.
+    check(darkest>=0.34 and darkest<0.55 and lightest<=1.0 and tinted==0,"%s: a grey shade from %.2f to %.2f" % [label,darkest,lightest])
     # Above the arches a shade on the large panels reads as dirt.
-    check(upper>0.95,"nothing is shaded above the sills: %.2f" % upper)
+    check(upper>0.95,"%s: nothing is shaded above the sills: %.2f" % [label,upper])
+    var walls := _darkest_of_the_walls(mesh)
+    check(walls[0]>0.9 and walls[1]>50,"%s: no dark patch on the large panels of the sides: %.2f on %d triangles, at %.2v" % [label,walls[0],walls[1],walls[2]])
+
+## What belongs to the body alone.
+func _ends_and_sides(mesh: Mesh) -> void:
     # On the doors, the rear corners and the nose a few dark vertices smear over big triangles.
     var ends := _darkest_of_the_ends(mesh)
     check(ends[0]>0.98 and ends[1]>0,"painted panels that face back or front are clean: %.2f on %d triangles" % [ends[0],ends[1]])
     var sides := _darkest_of_the_sides(mesh)
     check(sides<0.6,"arches and sills keep their shade: %.2f" % sides)
-    body.free()
+
+## The darkest corner of the large painted triangles that look to the side, over the bumpers, how many they are and
+## where it is. A hinge or a lamp beside them must not smear a shade over them.
+func _darkest_of_the_walls(mesh: Mesh) -> Array:
+    var darkest := 1.0
+    var count := 0
+    var at := Vector3.ZERO
+    for i in mesh.get_surface_count():
+        var colours := _colours(mesh,i)
+        if colours.is_empty() or not mesh.surface_get_material(i).resource_name in PAINTED:
+            continue
+        var arrays := mesh.surface_get_arrays(i)
+        var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+        var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+        for k in range(0,index.size(),3):
+            var a := points[index[k]]
+            var b := points[index[k+1]]
+            var c := points[index[k+2]]
+            var face := (b-a).cross(c-a).normalized()
+            if absf(face.x)<0.7 or absf(a.x+b.x+c.x)/3.0<0.89 or minf(a.y,minf(b.y,c.y))<BUMPER_TOP or maxf(a.distance_to(b),maxf(b.distance_to(c),c.distance_to(a)))<0.15:
+                continue
+            count += 1
+            for n in 3:
+                if colours[index[k+n]].r<darkest:
+                    darkest = colours[index[k+n]].r
+                    at = points[index[k+n]]
+    return [darkest,count,at]
 
 ## The darkest corner of the painted triangles at the rear and the nose that look along the van,
 ## and how many there are. The arches end at 1.6 m from the middle.
@@ -145,7 +183,9 @@ func _surfaces(root_node: Node, shown: bool) -> Array:
     return [wrong,count]
 
 func _run() -> void:
-    _model()
+    _model("body",_mesh(BODY),14,SHADED)
+    _ends_and_sides(_mesh(BODY))
+    _model("door",_mesh(DOOR),3,PAINTED)
     var off := MobileQuality.wanted() # as 0.39.0: the paint without its vertex colours
     for arg in OS.get_cmdline_user_args():
         off = off or (arg.begins_with("--gfx-disable=") and "van_shade" in arg.trim_prefix("--gfx-disable=").split(","))
@@ -154,14 +194,17 @@ func _run() -> void:
     current_scene = game
     for i in 60:
         await physics_frame
-    for body: Node in [game.body_art,game.garage.parked[0],game.mountain_fleet.stock_art]:
+    for part: Array in [["the van with its door",game.body_art,ON_THE_VAN],["its door",game.taxi.door_art,1]]:
+        var seen := _surfaces(part[1],not off)
+        check(seen[0].is_empty() and seen[1]==part[2],"%s: shade %s on %d surfaces, wrong %s" % [part[0],"off" if off else "on",seen[1],seen[0]])
+    for body: Node in [game.garage.parked[0],game.mountain_fleet.stock_art]:
         var seen := _surfaces(body,not off)
-        check(seen[0].is_empty() and seen[1]>=SHADED.size(),"%s: shade %s on %d surfaces, wrong %s" % [body.name,"off" if off else "on",seen[1],seen[0]])
+        check(seen[0].is_empty(),"%s: what has a shade shows it as the van does, on %d surfaces, wrong %s" % [body.name,seen[1],seen[0]])
     # Every paint: the two-tone one builds a mesh of its own.
     for paint in 4:
         Variants.decorate(game.body_art,game.garage.wheels,game.taxi.door_art,paint)
         var seen := _surfaces(game.body_art,not off)
-        check(seen[0].is_empty() and seen[1]>=SHADED.size(),"paint %d keeps it: %d surfaces, wrong %s" % [paint,seen[1],seen[0]])
+        check(seen[0].is_empty() and seen[1]==ON_THE_VAN,"paint %d keeps it: %d surfaces, wrong %s" % [paint,seen[1],seen[0]])
     await _washed(game)
     # The shower has just sounded. The audio thread lets go of a freed sound on its next mix, in real
     # time; with --fixed-fps the frames pass faster than that and the sound counts as leaked at exit.

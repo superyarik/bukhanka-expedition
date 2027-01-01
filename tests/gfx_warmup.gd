@@ -65,7 +65,7 @@ func _run() -> void:
             var material := part.get_active_material(i) as StandardMaterial3D
             # The colours of the cabin are its paint, not a shade.
             shaded += int(material!=null and material.resource_name!="cabin" and part.mesh.surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR!=0 and material.vertex_color_use_as_albedo)
-    check(shaded==0 or not MobileQuality.wanted(),"no baked shade on a phone: %d surfaces; tests/gfx_van_shade.gd asks for it off one" % shaded)
+    check((shaded==0)==MobileQuality.wanted(),"the shade is on only off a phone: %d surfaces" % shaded)
     VanVariants.decorate(game.body_art,game.garage.wheels,game.taxi.door_art,0)
     # A sample out of reach of the cabin lamp compiles another shader than the mesh by the van.
     var lamp: OmniLight3D = warmup.beside
