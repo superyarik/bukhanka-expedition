@@ -39,13 +39,15 @@ var mid_m := 0.0 # these two only with the cards
 var far_m := 0.0
 var _snow := 0.0
 var _committed := false
+var _fresh: Array[Node] = [] # batches that wait for the last of them
 
 ## `kind` is &"fir" or &"birch". Only a birch uses `tint_top`; transparent means the same as `tint`.
 func add_tree(kind: StringName, p: Vector3, height: float, yaw: float, tint: Color, tint_top := Color.TRANSPARENT) -> void:
     trees.append([kind,p,height,yaw,tint,tint if tint_top == Color.TRANSPARENT else tint_top])
 
 ## Takes the levels and sizes of the profile; trees already batched are batched again only if one changed.
-func apply_profile(profile: Dictionary) -> void:
+## With `pause` (see commit_sectors) it takes many frames and has to be awaited.
+func apply_profile(profile: Dictionary, pause := Callable()) -> void:
     var was := [detail,sector_m,cell_m,near_m,mid_m,far_m]
     detail = profile.get("forest_detail",false)
     sector_m = profile.get("forest_sector_m",GraphicsProfile.FOREST_SECTOR_M)
@@ -55,11 +57,11 @@ func apply_profile(profile: Dictionary) -> void:
     far_m = profile.get("lod_far_m",0.0)
     if was == [detail,sector_m,cell_m,near_m,mid_m,far_m]:
         return
-    # The old materials, and with them the picture and the meshes of a PC, go when nothing draws them.
-    levels = []
-    models = {}
-    if _committed:
-        commit_sectors()
+    if not _committed:
+        levels = []
+        models = {}
+    elif not (old_look and was[1] == sector_m): # the old trees know of the sectors only
+        await commit_sectors(pause)
 
 ## How much snow lies, 0..1. The old trees never showed any.
 func set_snow(amount: float) -> void:
@@ -67,16 +69,26 @@ func set_snow(amount: float) -> void:
     for level in levels:
         level.material.set_shader_parameter("snow_cover",amount)
 
-## Batches all the trees, in place of the previous commit.
-func commit_sectors() -> void:
-    for node in get_children():
-        remove_child(node)
-        node.free()
+## Batches all the trees, in place of the previous commit. `pause` is a coroutine that waits for the next frame
+## when this one has had enough: the new batches are built beside the old ones, and there is never a picture
+## without trees. Without it all is done at once.
+func commit_sectors(pause := Callable()) -> void:
     if old_look:
         _commit_old()
     else:
-        _commit_new()
+        await _commit_new(pause)
+    for node in get_children():
+        remove_child(node)
+        node.free()
+    for node in _fresh:
+        add_child(node)
+    _fresh = []
     _committed = true
+
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_PREDELETE: # the game ends in the middle of a change
+        for node in _fresh:
+            node.free()
 
 ## One tree for every shader, for the warm-up. A sample is drawn metres from the camera, where most levels
 ## would draw nothing: these materials draw at any distance. The caller frees the node.
@@ -103,7 +115,9 @@ func outline_boxes() -> Array:
             for part: Array in OldTrees.parts(tree):
                 boxes.append([part[0],part[1]*(old_meshes[part[0]] as Mesh).get_aabb(),tree[1]])
         return boxes
-    _load_models()
+    if levels.is_empty():
+        levels = _levels()
+        models = _models_of(levels)
     var nearest: String = levels[0].name
     var shapes := {&"fir":_model_boxes(models["fir_"+nearest]),&"birch":_model_boxes(models["birch_"+nearest])}
     for tree in trees:
@@ -121,21 +135,27 @@ static func _model_boxes(mesh: Mesh) -> Dictionary:
         boxes[name] = boxes[name].expand(places[i]) if boxes.has(name) else AABB(places[i],Vector3.ZERO)
     return boxes
 
-func _commit_new() -> void:
-    _load_models()
+func _commit_new(pause: Callable) -> void:
+    # The trees in the picture keep their own levels, and with them the snow, until these take their place.
+    var next := _levels()
+    var shapes := _models_of(next)
     var data: Array[PackedFloat32Array] = []
     for tree in trees:
         data.append(_instance(tree))
-    for level in levels:
+        if pause.is_valid():
+            await pause.call()
+    for level in next:
         var batches := {} # [kind, square] -> [[instance data], [tree]]
         for i in trees.size():
             var key := [trees[i][0],_square(trees[i][1],level.cell)]
             if not batches.has(key): batches[key] = [PackedFloat32Array(),[]]
             batches[key][0].append_array(data[i])
             batches[key][1].append(trees[i])
+            if pause.is_valid():
+                await pause.call()
         for key: Array in batches:
             var model := "%s_%s" % [key[0],level.name]
-            var node := _add_batch("%s_%d_%d" % [model,key[1].x,key[1].y],models[model],batches[key][0],true)
+            var node := _add_batch("%s_%d_%d" % [model,key[1].x,key[1].y],shapes[model],batches[key][0],true)
             node.material_override = level.material
             var box := _box_of(batches[key][1])
             node.multimesh.custom_aabb = box
@@ -145,22 +165,31 @@ func _commit_new() -> void:
                 reach = maxf(reach,box.get_center().distance_to(tree[1])+SPARE)
             node.visibility_range_begin = maxf(level.from-reach,0.0)
             node.visibility_range_end = 0.0 if level.to == EVER else level.to+reach
+            if pause.is_valid():
+                await pause.call()
     var sectors := {}
     for tree in trees:
         sectors[_square(tree[1],sector_m)] = true
     sector_count = sectors.size()
+    # The old materials, and with them the picture and the meshes of a PC, go when nothing draws them.
+    levels = next
+    models = shapes
+    set_snow(_snow)
 
-## Loads what the levels need, and only that: a phone and a browser never load the trees of a PC.
-func _load_models() -> void:
-    if not levels.is_empty():
-        return
-    levels = _levels()
+## What the trees of a profile are made of.
+static func files(profile: Dictionary) -> PackedStringArray:
+    return [CARD_MODELS,MODELS,CARD_SHADER,ATLAS,SHADER] if profile.forest_detail else [MODELS,SHADER]
+
+## Loads what the levels need, and only that: a phone and a browser never load the trees of a PC. Gives every level
+## its material and returns the meshes.
+func _models_of(next: Array[Dictionary]) -> Dictionary:
+    var shapes := {}
     for file: String in [CARD_MODELS,MODELS] if detail else [MODELS]:
         var scene: Node = (load(file) as PackedScene).instantiate()
         for part: MeshInstance3D in scene.find_children("*","MeshInstance3D",true,false):
-            models[String(part.name)] = part.mesh
+            shapes[String(part.name)] = part.mesh
         scene.free()
-    for level in levels:
+    for level in next:
         var material_ := ShaderMaterial.new()
         material_.shader = load(CARD_SHADER if level.cards else SHADER)
         if level.cards:
@@ -170,6 +199,7 @@ func _load_models() -> void:
         material_.set_shader_parameter("wind_to",WIND_SHARE*(mid_m if detail else near_m))
         material_.set_shader_parameter("snow_cover",_snow)
         level.material = material_
+    return shapes
 
 ## The levels from the camera outwards. Each draws the trees from its first distance up to its second,
 ## where the next one starts: foliage.gdshaderinc decides by the same two numbers.
@@ -240,7 +270,7 @@ func _add_batch(title: String, mesh: Mesh, buffer: PackedFloat32Array, own_data:
     var node := _batch(mesh,buffer,own_data)
     node.name = title
     node.material_override = material
-    add_child(node)
+    _fresh.append(node)
     return node
 
 ## The instances go in as one buffer: unlike the calls for one instance, it also stays readable in

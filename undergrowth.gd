@@ -55,6 +55,7 @@ var material: ShaderMaterial
 var _snow := 0.0
 var _beds := {}          # [kind, square] -> [instance data, rank of each plant, box]: all plants of the map
 var _batches := {}       # [kind, square] -> [MultiMesh, instance data]: those of the profile
+var _fresh: Array[Node] = [] # batches that wait for the last of them
 var _upright := {}       # [kind, square] -> instance data before the wheels came
 var _patterns := {}      # kind -> [[instance data round the origin, ranks], ...]
 # Only while planting:
@@ -99,13 +100,15 @@ func plant(course: Node3D, trees: Array) -> void:
     _trees = {}
     _commit()
 
-func apply_profile(profile: Dictionary) -> void:
+## With `pause` (see commit_sectors of forest_visuals.gd) it takes many frames and has to be awaited. What the
+## wheels have pressed stands up again.
+func apply_profile(profile: Dictionary, pause := Callable()) -> void:
     var was := [ratio,to_m,detail]
     ratio = profile.get("grass_ratio",GraphicsProfile.GRASS_RATIO)
     to_m = profile.get("grass_to_m",GraphicsProfile.GRASS_TO_M)
     detail = profile.get("forest_detail",false)
     if was != [ratio,to_m,detail] and not _beds.is_empty():
-        _commit()
+        await _commit(pause)
 
 ## How much snow lies, 0..1. It takes the plants from the far ones to the near ones; fully lying it hides all.
 func set_snow(amount: float) -> void:
@@ -327,35 +330,47 @@ func _add_group(p: Vector2, kind: StringName) -> void:
         ranks.append(last*last)
     bed[2] = bed[2].expand(Vector3(p.x,_level.x,p.y))
 
-func _commit() -> void:
-    for node in get_children():
-        remove_child(node)
-        node.free()
-    _batches = {}
-    _upright = {}
-    material = ShaderMaterial.new()
-    material.shader = load(SHADER)
-    material.set_shader_parameter("level_from",0.0)
-    material.set_shader_parameter("wind_to",Forest.WIND_SHARE*to_m)
-    set_snow(_snow)
+func _commit(pause := Callable()) -> void:
+    var fresh := ShaderMaterial.new()
+    fresh.shader = load(SHADER)
+    fresh.set_shader_parameter("level_from",0.0)
+    fresh.set_shader_parameter("wind_to",Forest.WIND_SHARE*to_m)
     var models := {}
     var scene: Node = (load(MODELS) as PackedScene).instantiate()
     for kind in KINDS:
         models[kind] = (scene.get_node(String(kind)+("_pc" if detail else "")) as MeshInstance3D).mesh
     scene.free()
+    var next := {}
     for key: Array in _beds:
         var data := _thinned(_beds[key])
         if data.is_empty():
             continue
         var node := Forest._batch(models[key[0]],data,true)
         node.name = "%s_%d_%d" % [key[0],key[1].x,key[1].y]
-        node.material_override = material
+        node.material_override = fresh
         # The middles of the groups, with their plants, on ground that may fall away under them.
         var box: AABB = _beds[key][2].grow(REACH*1.7)
         node.multimesh.custom_aabb = box
         node.visibility_range_end = to_m+box.size.length()*0.5
+        _fresh.append(node)
+        next[key] = [node.multimesh,data]
+        if pause.is_valid():
+            await pause.call()
+    for node in get_children():
+        remove_child(node)
+        node.free()
+    for node in _fresh:
         add_child(node)
-        _batches[key] = [node.multimesh,data]
+    _fresh = []
+    _batches = next
+    _upright = {}
+    material = fresh
+    set_snow(_snow)
+
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_PREDELETE: # the game ends in the middle of a change
+        for node in _fresh:
+            node.free()
 
 ## The instance data of the plants that the profile keeps.
 func _thinned(bed: Array) -> PackedFloat32Array:
