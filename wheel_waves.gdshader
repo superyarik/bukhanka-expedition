@@ -33,6 +33,7 @@ void vertex() {
     // Rings in a row are the wake: only where they meet does a wave stand, as at the bow of a boat.
     float bow = min(SPREAD / max(pace, 0.01), 0.8);
     wave = vec4(smoothstep(0.0, 0.08, age) * smoothstep(0.0, 0.7, still), bow, smoothstep(0.2, 0.8, pace), smoothstep(2.0, 5.0, pace));
+    wave.x *= mix(0.5, 1.0, wave.z); // a whole circle, of a wheel that enters or starts slowly, is a low one
     // Each half of the mesh is drawn round its side of the ring, only as far as there is a wave.
     vec2 arc = wave.z < 1.0 ? vec2(0.0, PI) : acos(vec2(min(bow + ARC, 1.0), bow - ARC));
     float angle = mix(arc.x, arc.y, VERTEX.y);
