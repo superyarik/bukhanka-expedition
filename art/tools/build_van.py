@@ -95,6 +95,8 @@ ARCH_INNER = (0.415, 0.547)  # the inner walls of the front and the rear arches;
 PILLAR_SEAM = [(0.165, -1.816), (0.391, -1.812), (0.541, -1.806), (0.651, -1.802), (0.731, -1.797), (0.821, -1.786), (0.891, -1.769),
                (0.941, -1.751), (0.970, -1.738), (0.996, -1.722), (1.016, -1.705), (1.031, -1.695), (1.091, -1.664), (1.251, -1.579),
                (1.411, -1.494), (1.525, -1.434)]  # y and z: before the front doors
+REAR_SEAM = [(0.322, 0.712), (0.45, 0.713), (0.66, 0.713), (0.88, 0.713), (0.94, 0.713), (0.98, 0.709), (0.995, 0.705), (1.005, 0.701),
+             (1.011, 0.699), (1.018, 0.696), (1.04, 0.693), (1.30, 0.6845), (1.52, 0.677)]  # y and x: beside the rear doors
 CORNER_SEAM = [(0.915, 0.194, 1.929), (0.932, 0.391, 1.947), (0.939, 0.651, 1.950), (0.931, 0.869, 1.938),
                (0.923, 0.941, 1.929), (0.884, 1.016, 1.945), (0.823, 1.501, 1.884), (0.813, 1.545, 1.881)]  # of side and rear
 PAN = 0.232  # the floor from below
@@ -806,13 +808,12 @@ def seams(paint, dull, walls):
         spots = [[x, y, skin.reach([aside[0], aside[1], 1.5], [0.0, 0.0, 1.0])[2] - 0.002] for x, y, aside in line]
         strip(dull, spots, np.array(half), [0.0, 0.0, 1.0])
 
-    heights = (0.322,) + BELT[1:] + (1.522,)
     dull.tint = TINTS["seam"]
     for side in (-1.0, 1.0):
         upright(dull, side, -0.8240, 0.431, 0.009, 0.0015, 0.02)
         along(dull, side, [(y, z + 0.003) for y, z in PILLAR_SEAM], 0.010, 0.0015, [0.014, -0.014])
         upright(paint, side, 1.621, 0.147, 0.006, -0.0006, -0.02)
-        rear([(side * 0.712, y, (side * 0.735, np.clip(y, 0.35, 1.50))) for y in heights], [0.016, 0.0, 0.0])
+        rear([(side * x, y, (side * (x + 0.023), max(y, 0.35))) for y, x in REAR_SEAM], [0.016, 0.0, 0.0])
         # Over the seam of side and rear, with the normals that the shell has there.
         out, line = np.array([side * 0.93, 0.0, 0.37]), np.array(CORNER_SEAM) * [side, 1.0, 1.0]
         points, normals = (np.concatenate([getattr(part, what).reshape(-1, 3) for part in walls]) for what in ("points", "normals"))
@@ -823,9 +824,9 @@ def seams(paint, dull, walls):
     upright(dull, 1.0, 0.664, 0.102, 0.010, 0.0015, 0.02)
     upright(paint, -1.0, -0.272, 0.102, 0.006, -0.0006, -0.02)
     upright(paint, -1.0, 0.668, 0.102, 0.006, -0.0006, 0.02)
-    rear([(0.0, y, (0.03, np.clip(y, 0.36, 1.49))) for y in heights], [0.016, 0.0, 0.0])
-    for y, aside in ((0.334, 0.312), (1.510, 1.530)):
-        rear([(x, y, (x, aside)) for x in (-0.72, -0.36, 0.0, 0.36, 0.72)], [0.0, 0.014, 0.0])
+    rear([(0.0, y, (0.03, y)) for y in [0.338] + [y for y, _ in REAR_SEAM[1:-1]] + [1.504]], [0.016, 0.0, 0.0])
+    for y, aside, end in ((0.334, 0.312, 0.72), (1.510, 1.530, 0.69)):
+        rear([(x, y, (x, aside)) for x in (-end, -0.36, 0.0, 0.36, end)], [0.0, 0.014, 0.0])
     line = [skin.reach([x, 0.711, -3.0], [0.0, 0.0, 1.0]) + [0.0, 0.0, 0.005] for x in (-0.236, -0.12, 0.0, 0.12, 0.236)]
     sheet(dull, [[p + [0.0, up, 0.16 * up] for p in line] for up in (-0.069, 0.069)], [0.0, 0.0, -1.0])  # the flap
     # Over the side door and under it.

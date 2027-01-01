@@ -61,11 +61,12 @@ func _run() -> void:
         mirror_symmetry(body,door)
         arches_closed(body)
         door_opening_closed(body,door)
+        seams_closed(body,door)
         old_parts(body)
         driver_sees(body,door)
         wipers_on_the_glass(body)
     else:
-        for name: String in ["body_budget","body_materials","body_frame","lamps_by_side","mirror_symmetry","arches_closed","door_opening_closed","old_parts","driver_sees","wipers_on_the_glass"]:
+        for name: String in ["body_budget","body_materials","body_frame","lamps_by_side","mirror_symmetry","arches_closed","door_opening_closed","seams_closed","old_parts","driver_sees","wipers_on_the_glass"]:
             check(false,name+": there is no van_body.glb, van_door.glb or van_wipers.glb")
     no_brand([WHEEL,BODY,DOOR,WIPERS])
     print("VAN_MODEL failures=",failures)
@@ -422,6 +423,29 @@ func door_opening_closed(body: Dictionary, door: Dictionary) -> void:
     check(holes == 0,"door_opening_closed: %d looks into the open doorway go through the van, the last through %.2v" % [holes,last])
     var wing := box_of(PackedVector3Array(Array(door["olive"].corners).map(func(p: Vector3) -> Vector3: return swing*p)))
     check(wing.position.x > 0.80 and wing.end.x > 1.7,"door_opening_closed: opened by %.2f rad the door stands outside: x %.3f to %.3f" % [OPEN,wing.position.x,wing.end.x])
+
+## Across the walls, row by row: nowhere goes a look much further in than those 3 cm to the left and to the right
+## of it that meet the wall, or the dark lining of an arch. What is that narrow is a seam with nothing behind it.
+func seams_closed(body: Dictionary, door: Dictionary) -> void:
+    for wall: Array in [
+        ["left",Vector3(-1.5,0.36,-1.80),Vector3(0,0,0.005),740,Vector3(0,0.04,0),29,Vector3(1,0,0)],
+        ["right",Vector3(1.5,0.36,-1.80),Vector3(0,0,0.005),740,Vector3(0,0.04,0),29,Vector3(-1,0,0)],
+        ["rear",Vector3(-0.85,0.34,2.7),Vector3(0.005,0,0),341,Vector3(0,0.04,0),30,Vector3(0,0,-1)],
+        ["rear, upright",Vector3(-0.68,0.335,2.7),Vector3(0,0.005,0),240,Vector3(0.04,0,0),35,Vector3(0,0,-1)]]:
+        var open := 0
+        var last := Vector3.ZERO
+        for aslant: float in [0.0,-0.5,0.5]:
+            var way: Vector3 = wall[6]+wall[2].normalized()*aslant
+            for j: int in wall[5]:
+                var far := PackedFloat32Array()
+                for i: int in wall[3]:
+                    var hit := meets([body,door],wall[1]+wall[4]*j+wall[2]*i-wall[2].normalized()*aslant*0.6,way)
+                    far.append(9.0 if hit.is_empty() else 0.0 if hit.name == "underside" else hit.far)
+                for i in range(6,far.size()-6):
+                    if minf(far[i-6],far[i+6]) > 0.5*way.length() and far[i] > maxf(far[i-6],far[i+6])+0.06: # less far is a mirror
+                        open += 1
+                        last = wall[1]+wall[4]*j+wall[2]*i
+        check(open == 0,"seams_closed: %s: %d of %d looks go through a seam, the last from %.3v" % [wall[0],open,wall[3]*wall[5]*3,last])
 
 func inside(corners: PackedVector3Array, box: AABB) -> int:
     var count := 0
