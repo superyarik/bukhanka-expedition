@@ -32,6 +32,10 @@ func setup(terrain: Node3D, vehicle: Vehicle, art: Node3D, taxi_door: Node3D, co
     grime = coating
     for w: Wheel in car.wheel_array:
         wheels.append(w.wheel_node)
+    for skin: Node3D in [body,door]: # the first change to Mint does not lay out its mesh in the middle of the game
+        for part in Variants._mesh_children(skin):
+            if part.mesh is ArrayMesh:
+                Variants.height_mesh(part.mesh)
     for i in GARAGES.size()*3:
         _build_display(i)
     for g: Vector2 in GARAGES:

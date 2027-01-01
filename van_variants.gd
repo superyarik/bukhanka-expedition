@@ -105,37 +105,51 @@ static func _mint_texture() -> ImageTexture:
     mint_texture = ImageTexture.create_from_image(pattern)
     return mint_texture
 
+## The mesh of a body part with its paint laid out by height, for the van of two colours; null if there is no paint on it.
+## Made once and kept with the mesh. Done while the world is built, no frame is late at the first change to Mint.
+static func height_mesh(source: ArrayMesh) -> ArrayMesh:
+    if source.has_meta("fleet_height_mesh"):
+        return source.get_meta("fleet_height_mesh")
+    if not range(source.get_surface_count()).any(func(i: int) -> bool:
+        var coat := source.surface_get_material(i)
+        return coat != null and coat.resource_name in PAINT):
+        return null
+    var prepared := ArrayMesh.new()
+    prepared.resource_name = source.resource_name
+    for i in source.get_surface_count():
+        var data := RenderingServer.mesh_get_surface(source.get_rid(),i)
+        var arrays := source.surface_get_arrays(i)
+        var material := source.surface_get_material(i)
+        if material and material.resource_name in PAINT:
+            var uv := PackedVector2Array()
+            for p: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+                uv.append(Vector2(0.5, clampf(p.y*0.5, 0.005, 0.995)))
+            arrays[Mesh.ARRAY_TEX_UV] = uv
+        var levels := {} # the automatic ones of the import, or the van is drawn in full far away too
+        for level: Dictionary in data.get("lods",[]):
+            var bytes: PackedByteArray = level.index_data
+            if data.vertex_count > 65536:
+                levels[level.edge_length] = bytes.to_int32_array()
+                continue
+            var order := PackedInt32Array()
+            order.resize(bytes.size()/2)
+            for k in order.size():
+                order[k] = bytes.decode_u16(k*2)
+            levels[level.edge_length] = order
+        prepared.add_surface_from_arrays(source.surface_get_primitive_type(i),arrays,[],levels)
+        prepared.surface_set_material(i,material)
+        prepared.surface_set_name(i,source.surface_get_name(i))
+    prepared.set_meta("fleet_prepared",true)
+    source.set_meta("fleet_height_mesh",prepared)
+    return prepared
+
 static func _height_uv(node: MeshInstance3D) -> void:
-    if node.mesh.has_meta("fleet_prepared"):
-        return
     var source := node.mesh as ArrayMesh
-    if source == null:
+    if source == null or source.has_meta("fleet_prepared"):
         return
-    var prepared := source.get_meta("fleet_height_mesh", null) as ArrayMesh if source.has_meta("fleet_height_mesh") else null
+    var prepared := height_mesh(source)
     if prepared == null:
-        var contains_paint := false
-        for i in source.get_surface_count():
-            var material := source.surface_get_material(i)
-            if material and material.resource_name in PAINT:
-                contains_paint = true
-                break
-        if not contains_paint:
-            return
-        prepared = ArrayMesh.new()
-        prepared.resource_name = source.resource_name
-        for i in source.get_surface_count():
-            var arrays := source.surface_get_arrays(i)
-            var material := source.surface_get_material(i)
-            if material and material.resource_name in PAINT:
-                var uv := PackedVector2Array()
-                for p: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
-                    uv.append(Vector2(0.5, clampf(p.y*0.5, 0.005, 0.995)))
-                arrays[Mesh.ARRAY_TEX_UV] = uv
-            prepared.add_surface_from_arrays(source.surface_get_primitive_type(i),arrays)
-            prepared.surface_set_material(i,material)
-            prepared.surface_set_name(i,source.surface_get_name(i))
-        prepared.set_meta("fleet_prepared",true)
-        source.set_meta("fleet_height_mesh",prepared)
+        return
     # Replacing a mesh may resize the surface override list on some Godot builds.
     # Preserve the signal, transparent-window and grime instances before doing it.
     var overrides: Array[Material] = []
