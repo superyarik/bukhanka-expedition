@@ -5,9 +5,9 @@ const MobileQuality = preload("res://mobile_quality.gd")
 const MOST_PARKED := 9000 # triangles of a parked van with its wheels
 const NEAR := 0.01 # m
 ## The looks of seams_closed that go deep all the same, of 25000 to 64000 at each wall; the rear has none. On the sides
-## most of them go in at the ends of the front door over the arch and three through the wall, along the edge of the recess
-## of the filler; the upright ones pass the corner of a pane. In front they go over the top of the bumper, past the
-## corner of a headlamp and along the lower edge of the windscreen.
+## most of them go in at the ends of the front door over the arch or through the wall along the edge of the recess of the
+## filler, the others at single spots that are not named here; the upright ones pass the corner of a pane. In front
+## they go over the top of the bumper, past the corner of a headlamp and along the lower edge of the windscreen.
 const FEW := {"left":10,"right":7,"left, upright":2,"right, upright":2,"front":2,"front, upright":10}
 const SKINS := {"olive":false,"Clear glazing":false,"cabin":true,"rim":false} # material: drawn from one side only
 ## The boxes of the groups of the kit in the frame of the van, as they were when it was 94 meshes: how far it flies and

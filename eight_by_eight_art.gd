@@ -198,7 +198,7 @@ static func _flute(glass: StandardMaterial3D) -> void:
     glass.emission_texture = fluting()
 
 ## The stock van's model has glass of its own for every lamp, and places for the picture on its headlamps.
-## Call it after `VehicleLamps.setup`: the material that lights up there takes the picture.
+## `VehicleLamps.setup` calls it, after it has given each lamp the material that lights up: that one takes the picture.
 static func flute_headlamps(skin: Node3D) -> void:
     for part: MeshInstance3D in skin.find_children("*","MeshInstance3D",true,false):
         for i in part.mesh.get_surface_count():
