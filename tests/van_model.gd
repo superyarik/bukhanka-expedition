@@ -390,11 +390,12 @@ func arches_closed(body: Dictionary) -> void:
     check(through == 0,"arches_closed: %d of %d looks from below go through the floor, the last at %.2v" % [through,33*76*5,spot])
 
 ## From below, line by line from end to end and from side to side: between the first and the last thing that one
-## meets, which are the lower edges of the shell, no look goes past the floor and into the body.
+## meets, which are the lower edges of the shell, no look goes past the floor and into the body. The looks start
+## beside the full millimetres: a ray exactly along the common edge of two triangles may slip through by rounding.
 func floor_closed(body: Dictionary) -> void:
     for lines: Array in [
-        ["along",Vector3(-0.86,-0.3,-2.20),Vector3(0,0,0.003),1500,Vector3(0.04,0,0),44],
-        ["across",Vector3(-0.99,-0.3,-2.06),Vector3(0.003,0,0),661,Vector3(0,0,0.04),104]]:
+        ["along",Vector3(-0.8604,-0.3,-2.2007),Vector3(0,0,0.003),1500,Vector3(0.04,0,0),44],
+        ["across",Vector3(-0.9907,-0.3,-2.0604),Vector3(0.003,0,0),661,Vector3(0,0,0.04),104]]:
         var open := 0
         var last := Vector3.ZERO
         for aslant: float in [0.0,-0.5,0.5]:
@@ -501,6 +502,8 @@ func even_shading(body: Dictionary, door: Dictionary) -> void:
         ["nose",body,Vector3(-0.80,0,-2.7),Vector3(0.80,0,-2.7),0.64,1.00,Vector3.BACK,0.10,5.0],
         ["nose left of the grille",body,Vector3(-0.85,0,-2.7),Vector3(-0.49,0,-2.7),0.30,0.64,Vector3.BACK,0.10,5.0],
         ["nose right of the grille",body,Vector3(0.49,0,-2.7),Vector3(0.85,0,-2.7),0.30,0.64,Vector3.BACK,0.10,5.0],
+        ["left side before the corner",body,Vector3(-1.5,0,1.60),Vector3(-1.5,0,1.97),0.30,1.50,Vector3.RIGHT,0.10,4.0],
+        ["right side before the corner",body,Vector3(1.5,0,1.60),Vector3(1.5,0,1.97),0.30,1.50,Vector3.LEFT,0.10,4.0],
         ["left rear corner",body,Vector3(-0.90,0,2.7),Vector3(-0.76,0,2.7),0.30,1.48,Vector3.FORWARD,0.10,3.0],
         ["right rear corner",body,Vector3(0.76,0,2.7),Vector3(0.90,0,2.7),0.30,1.48,Vector3.FORWARD,0.10,3.0]]:
         var worst := 0.0

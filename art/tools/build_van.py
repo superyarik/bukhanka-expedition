@@ -106,9 +106,9 @@ REAR_SEAM = [(0.322, 0.712), (0.45, 0.713), (0.66, 0.713), (0.88, 0.713), (0.94,
              (1.011, 0.699), (1.018, 0.696), (1.04, 0.693), (1.30, 0.6845), (1.52, 0.677)]  # y and x: beside the rear doors
 
 PAN = 0.232  # the floor from below
-# Its two ends along the lower edge of the shell, x, y, z: the points lie 5 mm outside of it, so that the chords between them reach it.
-PAN_FRONT = [(0.0, 0.238, -2.021), (0.354, 0.238, -2.015), (0.711, 0.238, -1.991), (0.789, 0.229, -1.963), (0.852, 0.181, -1.908), (0.881, 0.138, -1.843)]
-PAN_REAR = [(0.0, 0.289, 2.078), (0.764, 0.287, 2.074), (0.830, 0.244, 2.047), (0.878, 0.205, 1.991), (0.895, 0.197, 1.930)]
+# Its two ends along the lower edge of the shell, x, y, z, one half: the points lie up to 8 mm outside of it, so that the chords between them reach it.
+PAN_FRONT = [(0.354, 0.238, -2.019), (0.711, 0.238, -1.991), (0.789, 0.229, -1.963), (0.852, 0.181, -1.908), (0.881, 0.138, -1.843)]
+PAN_REAR = [(0.764, 0.287, 2.074), (0.830, 0.244, 2.047), (0.878, 0.205, 1.991), (0.895, 0.197, 1.930)]
 WELL = (0.620, -0.255, 0.645)  # the step well of the side door: its inner wall and its ends
 FLOOR, FRONT_FLOOR, STEP = 0.545, 0.579, 0.150  # heights inside: the floor, under the front seats, in the step well
 PANEL, PANEL_TOP = 0.893, 0.952  # how far out the panels under the windows stand, and how high
@@ -921,7 +921,8 @@ def seams(paint, dull, walls):
         edge = {p for pair in open_edges(panel.points[own]) for p in pair if p[2] > 1.875}
         rows = {tuple(p.round(5)): (p, n) for p, n in zip(panel.points[own].reshape(-1, 3), panel.normals[own].reshape(-1, 3)) if tuple(p.round(5)) in edge}
         rows = sorted(rows.values(), key=lambda row: row[0][1])
-        rows = [rows[i] for i in thinned(np.array([p for p, _ in rows]), 0.001, False)]
+        # A row goes if the line keeps its shape and its shading without it: 1 mm counts as much as 3 degrees.
+        rows = [rows[i] for i in thinned(np.array([[*p, *n * 0.02] for p, n in rows]), 0.001, False)]
         out, aside = np.array([side * 0.93, 0.0, 0.37]), np.array([-side * 0.37, 0.0, 0.93]) * 0.009
         sheet(paint, [[p + out * 0.0012 - aside, p + out * 0.0012 + aside] for p, _ in rows], out, [[n, n] for _, n in rows])
     upright(dull, 1.0, -0.268, 0.102, 0.010, 0.0015, -0.02)
@@ -1130,7 +1131,7 @@ def underside(body, former):
     box(dark, [x, 0.146, near], [0.90, PAN, far], "XY")
     # Before the front wheels and behind the rear ones it follows the lower edge of the shell.
     for edge, end in ((PAN_FRONT, -AXLE_Z - reach), (PAN_REAR, AXLE_Z + reach)):
-        points = [[-a, b, c] for a, b, c in edge[:0:-1]] + [list(p) for p in edge]
+        points = [[-a, b, c] for a, b, c in edge[::-1]] + [list(p) for p in edge]
         sheet(dark, [points, [[p[0], min(p[1], PAN), end] for p in points]], [0.0, -1.0, 0.0])
     for side in (-1.0, 1.0):
         box(dark, [min(side * 0.322, side * 0.412), 0.040, -1.975], [max(side * 0.322, side * 0.412), 0.204, 1.965], "Y")
