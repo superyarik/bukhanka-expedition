@@ -67,7 +67,7 @@ func profiles() -> void:
         for handheld: bool in [false,true]:
             for web: bool in [false,true]:
                 var profile := GraphicsProfile.resolve(asked,handheld,web)
-                check(profile.get("beams")==(profile.id!=&"mobile" and not web),"profiles: %s%s%s, beams %s" % [asked,", a phone" if handheld else "",", a browser" if web else "",profile.get("beams")])
+                check(profile.get("beams")==(profile.id!=&"mobile" and not handheld and not web),"profiles: %s%s%s, beams %s" % [asked,", a phone" if handheld else "",", a browser" if web else "",profile.get("beams")])
 
 ## A phone and a browser: no node, no material, no ray. The only thing that makes them is the value of the profile.
 func switches(cached: bool) -> void:

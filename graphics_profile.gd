@@ -33,7 +33,11 @@ const GRASS_TO_ULTRA_M := 60.0
 # Low haze (atmosphere_fx.gd): none, the engine's height fog, or that and soft layers over the water.
 enum {HAZE_NONE,HAZE_FOG,HAZE_LAYERS}
 
-## `--gfx-profile=mobile` on a PC is not the preview of a phone: the phone's settings come with --mobile-quality.
+## The one place where the device limits a choice. `handheld`: a phone, a tablet or a touch browser. A name that is
+## not known is Auto.
+## A phone that asks for more than «mobile» gets the whole resolution, a longer shadow, more grass, more dust and
+## the water of a PC. The rest of a PC stays there: its trees and its ground are not in the Android and web
+## packages (exclude_filter of Android, Web, Web Offline), and halos, beams and sheets of haze cost a phone the most.
 static func resolve(requested: StringName, handheld: bool, web: bool) -> Dictionary:
     var id := requested
     if id not in [&"mobile",&"balanced",&"ultra"]:
@@ -48,10 +52,10 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     # The halos stay off in a browser: nobody has measured them there, and speed must not suffer. So do the beams
     # of the lamps in the air (light_beams.gd).
     # "ground_detail" is the full ground shader; nobody has measured it in a browser.
-    # Its two 1024 maps are not in the Android and web packages (exclude_filter of Android, Web, Web Offline).
     # A browser has the trees, the water and the haze of a phone, for the same reasons.
-    return {"id":id,"ssao":false,"glow":not web,"beams":not web,"van_shade":true,"ground_detail":not web,"water_detail":not web,
-        "haze":HAZE_FOG if web else HAZE_LAYERS,"shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}.merged(_forest(not web)).merged(_grass(id,web)).merged(_puffs(not web))
+    var pc := not handheld and not web
+    return {"id":id,"ssao":false,"glow":pc,"beams":pc,"van_shade":not handheld,"ground_detail":pc,"water_detail":not web,
+        "haze":HAZE_LAYERS if pc else HAZE_FOG,"shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}.merged(_forest(pc)).merged(_grass(id,web)).merged(_puffs(not web))
 
 ## "forest_detail" is the trees of cards near the camera. Their meshes and atlas are not in the Android and
 ## web packages either: without it only the two opaque levels are there, handed over at "lod_near_m".

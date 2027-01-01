@@ -45,12 +45,13 @@ func _profile_defaults() -> void:
     var pc := GraphicsProfile.resolve(&"auto",false,false)
     check(pc.id==&"balanced" and not pc.ssao and pc.glow and is_equal_approx(pc.shadow_m,55.0) and is_equal_approx(pc.scale_3d,1.0),
         "a PC gets the balanced profile: %s" % pc)
-    var ultra := GraphicsProfile.resolve(&"ultra",true,false)
+    var ultra := GraphicsProfile.resolve(&"ultra",false,false)
     check(ultra.id==&"ultra" and not ultra.ssao and ultra.glow and is_equal_approx(ultra.shadow_m,90.0) and is_equal_approx(ultra.scale_3d,1.0),
         "a named profile is taken as asked: %s" % ultra)
     check(pc.van_shade and ultra.van_shade,"a PC keeps the van shade")
     check(GraphicsProfile.resolve(&"mobile",false,false)==phone,"mobile can be asked for on a PC")
-    check(GraphicsProfile.resolve(&"balanced",true,false)==pc,"balanced can be asked for on a phone")
+    var asked_for := GraphicsProfile.resolve(&"balanced",true,false)
+    check(asked_for.id==&"balanced" and not asked_for.glow and not asked_for.van_shade and is_equal_approx(asked_for.shadow_m,55.0),"balanced can be asked for on a phone, without the halos and the van shade: %s" % asked_for)
     check(GraphicsProfile.resolve(&"best",true,false)==phone and GraphicsProfile.resolve(&"",false,false)==pc,"an unknown name is auto")
     for asked: StringName in [&"auto",&"balanced",&"ultra"]:
         var web := GraphicsProfile.resolve(asked,false,true)
