@@ -55,17 +55,18 @@ func build(course: Node3D) -> void:
     for s: float in [-1.0,1.0]:
         _bollard(Vector3(s*7.29,0,1.94))
         for i: int in range(3):
-            _box_part("HazardStripe",Vector3(s*7.38,.42+.14*i,.874),Vector3(.54,.075,.026),"yellow")
+            _box_part("HazardStripe",Vector3(s*7.41,.09+.14*i,1.103),Vector3(.54,.075,.026),"yellow") # on the face of the plinth
     for z: float in [-3.6,-9.6,-15.6,-21.6]:
         for x: float in [-4.25,4.25]:
             _box_part("LampHousing",Vector3(x,5.55,z),Vector3(.34,.18,.98),"metal")
             _box_part("LampLens",Vector3(x,5.446,z),Vector3(.229,.03,.87),"lantern")
         _lamp(Vector3(0,5.22,z),7.3,1.14,Color("#ffe1a0"))
     _lamp(Vector3(0,5.45,.75),8.2,.72,Color("#e9e9d8"))
-    _box_part("EntrancePlaque",Vector3(0,7.37,.78),Vector3(5.25,.78,.18),"blue")
-    _label("ГОРНЫЙ АНГАР",Vector3(0,7.39,.89),112,.011,Color("#f4efe1"),0.0)
+    # Between the edge of the opening, 6.88 m high, and the outline of the portal over its ends, 7.86 m.
+    _box_part("EntrancePlaque",Vector3(0,7.37,.76),Vector3(6.6,.90,.18),"blue")
+    _label("ГОРНЫЙ АНГАР",Vector3(0,7.33,.87),112,.0072,Color("#f4efe1"),0.0)
     _box_part("Instructions",Vector3(7.72,1.57,.73),Vector3(1.52,.83,.112),"blue") # on the face of the portal
-    _label("U · СМЕНА\nОСТАНОВИСЬ",Vector3(7.72,1.59,.795),53,.0042,Color("#f5eede"),0.0)
+    _label("U · СМЕНА\nОСТАНОВИСЬ",Vector3(7.72,1.59,.795),53,.0038,Color("#f5eede"),0.0)
     _restrained_props()
     _wayfinding(course)
     _flush_parts()
@@ -295,4 +296,4 @@ func _wayfinding(course: Node3D) -> void:
     var p: Vector3=tr*wp
     _box_part("RoadsidePost",p+Vector3.UP*.92,Vector3(.14,1.84,.14),"metal")
     _box_part("RoadsideSign",p+Vector3.UP*1.85,Vector3(.18,.67,2.73),"blue")
-    _label("ГОРНЫЙ АНГАР →",p+Vector3(.105,1.87,0),64,.005,Color("#faf1d7"),PI/2.0)
+    _label("ГОРНЫЙ АНГАР →",p+Vector3(.105,1.87,0),64,.0044,Color("#faf1d7"),PI/2.0)

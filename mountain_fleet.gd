@@ -36,7 +36,7 @@ func setup() -> void:
         sign.outline_size = 12
         sign.modulate = Color("#dbe5d2") if variant == 0 else Color("#f3ddae")
         sign.no_depth_test = false
-        sign.rotation.y = PI
+        sign.double_sided = false # for the driver who looks in through the gate; from behind it would be mirrored
         pad.add_child(sign)
         sign.position = Vector3(0,2.52,0.0)
 

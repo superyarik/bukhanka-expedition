@@ -1,6 +1,14 @@
 extends SceneTree
 const L = preload("res://mountain_hangar_layout.gd")
 const TUNNEL_BACK_LOCAL := -26.0
+
+# The same hangar once more, out of the world, with its small boxes still at hand: no window, no MultiMesh data.
+class Plan extends "res://mountain_hangar.gd":
+    var boxes:={} # colour -> [middle, size]
+    func _flush_parts() -> void:
+        for k: String in _parts:
+            boxes[k]=_parts[k].map(func(at: Transform3D) -> Array: return [at.origin,at.basis.get_scale()])
+
 var lab: Node3D
 var errors := 0
 
@@ -212,6 +220,43 @@ func probe_front() -> void:
     check(soft.is_empty(),"the face stops a body where it stops the eye; not at: %s" % size.call(soft))
     check(inside.size()>2000 and lost.is_empty(),"through the opening one sees only the vault; past it: %s" % size.call(lost))
 
+func on_plate(text: AABB,plate: Array) -> bool:
+    var middle: Vector3=text.get_center()-plate[0]
+    for axis: int in [0 if plate[1].x>plate[1].z else 2,1]:
+        if absf(middle[axis])+text.size[axis]*.5>plate[1][axis]*.5: return false
+    return middle.length()<.3
+
+func probe_signs() -> void:
+    var plan:=Plan.new()
+    plan.build(lab.course)
+    var boxes:=plan.boxes
+    plan.free()
+    var plates: Array=boxes["blue"]
+    var loose: Array[String]=[]
+    var read:=0
+    for label: Node in lab.course.get_node("MountainHangar").get_children():
+        if not label is Label3D or label.text.length()<3: continue # the numbers of the bays are painted on the wall
+        read+=1
+        var text: AABB=label.get_aabb()
+        var em: float=label.font_size*label.pixel_size
+        text.position.y+=.29*em # the line is higher than its capitals with the breve of an «Й»
+        text.size.y-=.45*em
+        text=label.transform*text
+        if not plates.any(func(plate: Array) -> bool: return on_plate(text,plate)):
+            loose.append("%s %s" % [label.text.replace("\n"," "),text])
+    check(read==3 and loose.is_empty(),"every text of the hangar lies on its plate (%d): %s" % [read,loose])
+    var plaque: Array=plates.filter(func(plate: Array) -> bool: return plate[0].x==0.0)[0]
+    var end: Vector3=plaque[0]+plaque[1]*.5
+    var low: float=plaque[0].y-plaque[1].y*.5
+    var portal:=1.54+6.86*sqrt(1.0-pow(end.x/8.48,2.0))
+    check(low>6.88 and end.y<portal and plaque[0].z-plaque[1].z*.5<.69,"the name is on the portal, over the opening: %.2f..%.2f m, the portal there from 6.88 to %.2f" % [low,end.y,portal])
+    var bars: Array=boxes["yellow"].filter(func(bar: Array) -> bool: return is_equal_approx(bar[1].x,.54))
+    var plinth:=AABB(Vector3(6.97,0,1.09),Vector3(.88,.49,.03)) # the face of the one on the right
+    var adrift:=bars.filter(func(bar: Array) -> bool:
+        var at:=Vector3(absf(bar[0].x),bar[0].y,bar[0].z)
+        return not plinth.encloses(AABB(at-bar[1]*Vector3(.5,.5,0),bar[1]*Vector3(1,1,0))))
+    check(bars.size()==6 and adrift.is_empty(),"the yellow bars are on the plinths of the gate: %d of %d are not" % [adrift.size(),bars.size()])
+
 func _probe() -> void:
     lab=load("res://lab.tscn").instantiate()
     root.add_child(lab);current_scene=lab
@@ -225,6 +270,7 @@ func _probe() -> void:
         check(clearance(pose.origin,pose.basis),"7.6 m van has clearance at transform %d" % i)
     probe_shell_and_walls()
     probe_front()
+    probe_signs()
     var previous := NAN
     var grade := 0.0
     var support_found := true
