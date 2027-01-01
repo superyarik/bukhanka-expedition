@@ -33,6 +33,7 @@ func _run() -> void:
     bus_way()
     wipers_sweep()
     await cabin_cameras()
+    cabin_light_is_soft()
     mint_meets()
     kit_on_the_body()
     cabin_keeps_its_colours()
@@ -382,10 +383,26 @@ func cabin_cameras() -> void:
             if not hit.is_empty() and hit.at.y > 1.2 and hit.at.z > eye.z-0.25:
                 own.append("%d,%d %.2v" % [yaw,pitch,hit.at])
     check(own.is_empty(),"cabin_cameras: driver: the back of the own seat is not in the picture: %s" % [own])
-    var lamp: Vector3 = body.to_local((body.find_child("CabinBounce",true,false) as Node3D).global_position)
-    var over := meets([all],Vector3(lamp.x,1.2,lamp.z),Vector3.UP)
-    check(lamp.y > over.at.y and lamp.y < over.at.y+0.03,"cabin_cameras: the light of the cabin burns no spot into the ceiling: it is %.0f mm over it" % ((lamp.y-over.at.y)*1000.0))
     game.camera_mode = 0
+
+## The light of the cabin has no shadow, so it reaches through the roof: it burns no spot into the ceiling, and none
+## into the ribs of the roof, whose sides look at a light close under them.
+func cabin_light_is_soft() -> void:
+    var light := body.find_child("CabinBounce",true,false) as OmniLight3D
+    var at := body.to_local(light.global_position)
+    var brightest := {"cabin":0.0,"olive":0.0}
+    for name: String in brightest:
+        var way := Vector3.UP if name == "cabin" else Vector3.DOWN
+        for x in range(-28,29,2):
+            for z in range(-120,161):
+                var from := Vector3(x*0.025,1.2 if name == "cabin" else 2.0,z*0.01)
+                var hit := meets([{name:skin[name]}],from,way)
+                if hit.is_empty() or hit.at.y < 1.5:
+                    continue
+                var gap: Vector3 = at-hit.at
+                var reach := pow(maxf(1.0-pow(gap.length()/light.omni_range,4.0),0.0),2.0)*pow(gap.length(),-light.omni_attenuation)
+                brightest[name] = maxf(brightest[name],light.light_energy*reach*maxf(shading(skin[name],from,way).dot(gap.normalized()),0.0))
+    check(brightest.cabin < 0.6 and brightest.olive < 0.03,"cabin_light_is_soft: at most %.2f on the ceiling and %.3f on the roof" % [brightest.cabin,brightest.olive])
 
 ## The two colours of Mint are a picture over the height: body and door show the same one at the same height.
 func mint_meets() -> void:

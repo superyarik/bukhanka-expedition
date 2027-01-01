@@ -560,11 +560,12 @@ func _make_car() -> void:
             plush.reset_motion()
         var cabin_light := OmniLight3D.new()
         cabin_light.name = "CabinBounce"
-        cabin_light.position = Vector3(0,1.675,.19) # just over the headliner: under it, it burns a spot into it
+        # Well under the headliner, and it fades slowly: no spot on it, nor through it on the ribs of the roof.
+        cabin_light.position = Vector3(0,1.30,.19)
         cabin_light.light_color = Color("#dce8f0")
-        cabin_light.light_energy = .41
+        cabin_light.light_energy = .30
         cabin_light.omni_range = 2.25
-        cabin_light.omni_attenuation = 1.52
+        cabin_light.omni_attenuation = .5
         cabin_light.shadow_enabled = false
         graphic.add_child(cabin_light)
     else:
