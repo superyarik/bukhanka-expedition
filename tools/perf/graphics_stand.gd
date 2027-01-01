@@ -9,6 +9,7 @@ const OPTIONS_PATH := "res://tools/perf/graphics_options.json"
 const HEADER := "version,sha,device,os,renderer,resolution,profile,scene,run,frames,p50_ms,p95_ms,p99_ms,over_33_pct,over_50_pct,draw_calls_p95,primitives_p95,memory_mb,first_drive_ms,notes,max_ms,build_world_ms,battery_c,mean_ms"
 const CAMERAS := {"chase":0,"far":1,"hood":2,"orbit":3,"driver":4,"cabin_rear":5}
 const LOG_PIECE := 120 # intervals in one log line: logcat cuts a line at 1 KB, "123.45 " takes 7 bytes
+const PARTS := ["all","scale_0.5","no_hud","no_shadow","no_scripts","nothing_drawn","all"]
 const SETTLE_FRAMES := 20 # a settle lasts at least this many frames: a first-use hitch is one long frame
 
 var lab: Node3D
@@ -21,9 +22,34 @@ var first_drive_ms := 0
 var invalid := 0
 var held: Array[Array] = [] # [body, where it came to rest]
 var sway := {} # a view that drives: speed, half of its way, where it is now
+var spent := PackedFloat64Array([0,0,0,0]) # microseconds: scripts of the physics, the engine's physics, scripts of the frame, the rest
+var steps := 0 # of the physics, in the same time
+var lap := [3,0] # which of the four runs now, since when
 var ride := {} # mode `ride`: the road, how far along it, how long it has been stuck, how often it was put back
 
+## One of these runs before every other node and one after them: between them are the scripts.
+class Clock extends Node:
+    var turn: Callable
+    var last := false
+    func _init(stand_turn: Callable, is_last: bool) -> void:
+        turn = stand_turn
+        last = is_last
+        process_priority = 10000 if last else -10000
+        process_physics_priority = process_priority
+    func _physics_process(_dt: float) -> void:
+        turn.call(1 if last else 0)
+    func _process(_dt: float) -> void:
+        turn.call(3 if last else 2)
+
+func _turn(next: int) -> void:
+    var now := Time.get_ticks_usec()
+    spent[lap[0]] += now-lap[1]
+    steps += int(next==0)
+    lap = [next,now]
+
 func _ready() -> void:
+    for last: bool in [false,true]:
+        add_child(Clock.new(_turn,last))
     # Only as the main scene of a phone build: on a PC the route calls run() itself.
     if get_tree().current_scene == self:
         var file: Variant = JSON.parse_string(FileAccess.get_file_as_string(OPTIONS_PATH))
@@ -44,13 +70,19 @@ func run(run_options: Dictionary) -> void:
     var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(VIEWS_PATH))
     var wanted: String = options.get("views","all")
     var views: Array = data.views.filter(func(v: Dictionary) -> bool: return wanted=="all" or v.id in wanted.split(","))
+    for id in wanted.split(","):
+        if id.begins_with("R") and id.substr(1).is_valid_int():
+            views.append({"id":id,"route":id.to_int(),"camera":"chase"})
     if views.is_empty():
         _fail("no such view: "+wanted)
         return
     if not OS.has_feature("mobile"):
         # A covered window stops drawing and freezes the counters.
         DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP,true)
-        DisplayServer.window_move_to_foreground()
+        if options.has("background"): # pictures and counts, no timing: the window leaves the keyboard to others
+            DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS,true)
+        else:
+            DisplayServer.window_move_to_foreground()
     var start := Time.get_ticks_msec()
     lab = load("res://lab.tscn").instantiate()
     get_tree().root.add_child(lab)
@@ -155,6 +187,11 @@ func _trim(wanted: int) -> void:
 
 ## Sets the whole state of a view, so that the views do not depend on their order.
 func _place(view: Dictionary) -> void:
+    if view.has("route"): # R540 stands 540 m along the first bus route, where `ride` passes
+        var road := _road(1)
+        var at := road.sample_baked(float(view.route))
+        var way := road.sample_baked(fposmod(float(view.route)+4.0,road.get_baked_length()))-at
+        view.merge({"x":at.x,"z":at.y,"yaw":rad_to_deg(atan2(-way.x,-way.y))})
     held.clear()
     sway.clear()
     Input.action_release("Throttle")
@@ -223,6 +260,8 @@ func _sample(span: float, over := Callable()) -> Dictionary:
     var start := Time.get_ticks_usec()
     var last := start
     var states: Array[Dictionary] = []
+    spent.fill(0.0)
+    steps = 0
     while last-start < span*1e6 and not (over.is_valid() and over.call()):
         await get_tree().process_frame
         var now := Time.get_ticks_usec()
@@ -237,7 +276,8 @@ func _sample(span: float, over := Callable()) -> Dictionary:
         calls.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
         prims.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
         caps.append(Engine.max_fps)
-    return {"gaps":gaps,"calls":calls,"prims":prims,"caps":caps,"drawn":Engine.get_frames_drawn()-drawn}
+    return {"gaps":gaps,"calls":calls,"prims":prims,"caps":caps,"drawn":Engine.get_frames_drawn()-drawn,
+        "cpu":"cpu=%s;steps=%.1f" % ["/".join(Array(spent).map(func(us: float) -> String: return "%.1f" % (us/1000.0/gaps.size()))),float(steps)/gaps.size()]}
 
 ## What a cold start may draw for the first time.
 func _state() -> Dictionary:
@@ -322,6 +362,8 @@ func _row(scene: String, number: int, sample: Dictionary, note: String, limit :=
     if not caps.is_empty():
         caps.sort()
         notes.append("max_fps=%d" % caps[0] if caps[0]==caps[-1] else "max_fps=%d..%d" % [caps[0],caps[-1]])
+    if sample.has("cpu"): # ms a frame of the processor: see `spent`
+        notes.append(sample.cpu)
     notes.append("tex_mb=%.1f" % (Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)/1048576.0))
     notes.append("nodes=%d" % Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
     if options.has("stand"):
@@ -404,37 +446,91 @@ func _still(scene: String) -> void:
     lab.process_mode = Node.PROCESS_MODE_INHERIT
 
 ## What a frame is spent on: one part after the other is left out, in one process and at one heat. The first look and
-## the last are the whole picture: what differs between them is the phone.
+## the last are the whole picture: what differs between them is the phone. The option `parts` gives another list: words
+## of _leave_out(), several at once with a plus.
 func _parts(scene: String) -> void:
-    var view := get_viewport()
-    var scale := view.scaling_3d_scale
-    var layers: Array = lab.find_children("*","CanvasLayer",true,false).filter(func(layer: CanvasLayer) -> bool: return layer.visible)
-    var sun: DirectionalLight3D = lab.find_children("*","DirectionalLight3D",true,false)[0]
     var limit := Engine.max_fps
     Engine.max_fps = 0
+    var list: PackedStringArray = str(options.get("parts","")).split(",",false)
     var number := 0
-    for part: String in ["all","scale_0.5","no_hud","no_shadow","no_scripts","nothing_drawn","all"]:
+    for part: String in list if not list.is_empty() else PARTS:
         number += 1
-        view.scaling_3d_scale = 0.5 if part=="scale_0.5" else scale
-        for layer: CanvasLayer in layers:
-            layer.visible = part!="no_hud"
-        sun.shadow_enabled = part!="no_shadow"
-        lab.process_mode = Node.PROCESS_MODE_DISABLED if part=="no_scripts" else Node.PROCESS_MODE_INHERIT
-        view.disable_3d = part=="nothing_drawn"
+        var back: Array[Callable] = []
+        for word in part.split("+"):
+            back.append_array(_leave_out(word))
         await _point(scene,1.0,5.0,number,part)
-    view.disable_3d = false
+        back.reverse()
+        for undo in back:
+            undo.call()
     Engine.max_fps = limit
+
+## Takes one thing out of the picture, or makes it cheaper, and returns what puts it back.
+func _leave_out(word: String) -> Array[Callable]:
+    var view := get_viewport()
+    var sun: DirectionalLight3D = lab.find_children("*","DirectionalLight3D",true,false)[0]
+    var env: Environment = (lab.find_children("*","WorldEnvironment",true,false)[0] as WorldEnvironment).environment
+    var value := word.get_slice("_",1)
+    match word.get_slice("_",0):
+        "lod":
+            return [_swap(view,&"mesh_lod_threshold",value.to_float())]
+        "scale":
+            return [_swap(view,&"scaling_3d_scale",value.to_float())]
+        "no":
+            match value:
+                "hud":
+                    var layers := lab.find_children("*","CanvasLayer",true,false).filter(func(layer: CanvasLayer) -> bool: return layer.visible)
+                    var back: Array[Callable] = []
+                    for layer: CanvasLayer in layers:
+                        back.append(_swap(layer,&"visible",false))
+                    return back
+                "shadow": return [_swap(sun,&"shadow_enabled",false)]
+                "scripts": return [_swap(lab,&"process_mode",Node.PROCESS_MODE_DISABLED)]
+                "fog": # the ground of a phone lays it over itself since 0.46
+                    var again := func() -> void:
+                        if lab.ground_visuals.has_method("set_fog"):
+                            lab.ground_visuals.set_fog(env)
+                    var fog := _swap(env,&"fog_enabled",false)
+                    again.call()
+                    return [again,fog] # put back from the last to the first
+                "reflection": return [_swap(env,&"reflected_light_source",Environment.REFLECTION_SOURCE_DISABLED)]
+        "nothing": return [_swap(view,&"disable_3d",true)]
+        "casters": return [_swap(sun,&"shadow_caster_mask",value.to_int())]
+        "reach": return [_swap(sun,&"directional_shadow_max_distance",value.to_float())]
+        "splits": return [_swap(sun,&"directional_shadow_mode",value.to_int()-1)] # 1 or 2
+        "atlas":
+            RenderingServer.directional_shadow_atlas_set_size(value.to_int(),true)
+            return [RenderingServer.directional_shadow_atlas_set_size.bind(2048,true)]
+        "filter":
+            RenderingServer.directional_soft_shadow_filter_set_quality(value.to_int() as RenderingServer.ShadowQuality)
+            return [RenderingServer.directional_soft_shadow_filter_set_quality.bind(load("res://mobile_quality.gd").SHADOW_FILTER)]
+    # hide:Name leaves out a branch of the scene, flat:Name only its shadow.
+    if word.begins_with("hide:") or word.begins_with("flat:"):
+        var back: Array[Callable] = []
+        for node in lab.find_children(word.get_slice(":",1),"",true,false):
+            if word.begins_with("hide:"):
+                # lab.gd shows some of its HUD again every frame: nothing drawn is as good as hidden.
+                back.append(_swap(node,&"modulate",Color.TRANSPARENT) if node is CanvasItem else _swap(node,&"visible",false))
+                continue
+            for part: GeometryInstance3D in node.find_children("*","GeometryInstance3D",true,false)+([node] if node is GeometryInstance3D else []):
+                back.append(_swap(part,&"cast_shadow",GeometryInstance3D.SHADOW_CASTING_SETTING_OFF))
+        if not back.is_empty():
+            return back
+    if word!="all":
+        _fail("no such part: "+word)
+    return []
+
+static func _swap(what: Object, property: StringName, value: Variant) -> Callable:
+    var was: Variant = what.get(property)
+    what.set(property,value)
+    return func() -> void: what.set(property,was)
 
 ## Drives a bus route round and round with the pedals and the wheel, a row for every `span` seconds (60), `minutes` in
 ## all (15). A van that is stuck or has left the road is put back on it; the rows count that.
 func _ride() -> void:
-    var line: PackedVector2Array = load("res://bus_routes.gd").line(int(str(options.get("route","1"))),lab.course)
     var span := maxf(str(options.get("span","")).to_float(),0.0)
     span = span if span>0.0 else 60.0
     var minutes := str(options.get("minutes","")).to_float()
-    var road := Curve2D.new()
-    for point in line:
-        road.add_point(point)
+    var road := _road(int(str(options.get("route","1"))))
     _weather(false,false)
     lab.camera_mode = CAMERAS.chase
     lab.set_mode(2,false)
@@ -451,6 +547,12 @@ func _ride() -> void:
     ride.clear()
     for action: String in ["Throttle","Brakes","Steer Left","Steer Right"]:
         Input.action_release(action)
+
+func _road(route: int) -> Curve2D:
+    var road := Curve2D.new()
+    for point: Vector2 in load("res://bus_routes.gd").line(route,lab.course):
+        road.add_point(point)
+    return road
 
 func _back_on_road() -> void:
     var at: Vector2 = ride.road.sample_baked(ride.at)
