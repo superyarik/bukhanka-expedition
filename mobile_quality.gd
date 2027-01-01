@@ -19,6 +19,7 @@ const FLIGHT_FAR := 300.0        # instead of 560 m; ground camera keeps 140 m
 const SMALL_PROP := 3.0          # metres: props below this cast no shadow
 const HUGE := 60.0               # terrain strips, MultiMesh sectors, water keep drawing at any range
 
+const OUTDOORS := 2              # the visual layer of the course, which the lamp in the cabin leaves out on a phone
 const SEEN_AS := &"_seen_as"     # what is mounted on something larger has the size of that here
 
 ## True while the limits of `apply` are in force: on a PC with «Экономный», on a phone always. What the game puts
@@ -48,6 +49,12 @@ static func fit_device(game: Node3D) -> void:
     # The specular of bare earth under the headlights costs a fifth of a night frame. Lambert instead of Burley
     # gained nothing measurable and darkened the road. A PC keeps it: it would be one shader more at each switch.
     game.course.ground_material().specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    # The lamp under the roof of the van has no shadow, so each strip of the ground and each batch of trees and boxes
+    # around the van reckoned it at all its pixels, for a light that nobody sees there: 4.7 ms of 40 on a hot weak phone.
+    for part: GeometryInstance3D in game.course.find_children("*","GeometryInstance3D",true,false):
+        part.layers = OUTDOORS
+    for lamp: OmniLight3D in game.car.find_children("CabinBounce","OmniLight3D",true,false):
+        lamp.light_cull_mask &= ~OUTDOORS
     # The clear glass of the vans fills two fifths of the driver's picture, and the sun's shadow costs five samples in
     # each pixel of it. A PC keeps that with any graphics, for the same reason.
     for root: Node in [game.car,game.garage,game.mountain_fleet]:

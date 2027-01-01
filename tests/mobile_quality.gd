@@ -39,6 +39,10 @@ func shaders_of(materials: Dictionary) -> Dictionary:
         shaders[ShaderWarmup._shader_of(material)] = true
     return shaders
 
+## What the lamp under the roof of the van may light in a branch of the scene.
+func lit_by(lamp: Light3D, branch: Node) -> Array:
+    return branch.find_children("*","GeometryInstance3D",true,false).filter(func(g: GeometryInstance3D) -> bool: return g.layers&lamp.light_cull_mask)
+
 func _run() -> void:
     var game: Node3D = load("res://lab.tscn").instantiate()
     root.add_child(game)
@@ -63,6 +67,10 @@ func _run() -> void:
     check(panes.size()>=6 and panes.keys().all(func(glass: StandardMaterial3D) -> bool: return not glass.disable_receive_shadows),
         "desktop: the glass of the vans takes the sun's shadow: %d materials" % panes.size())
     var looks := shaders_of(panes)
+    var lamp: OmniLight3D = game.car.find_child("CabinBounce",true,false)
+    var outside: int = game.course.find_children("*","GeometryInstance3D",true,false).size()
+    var inside: int = game.car.find_children("*","GeometryInstance3D",true,false).size()
+    check(outside>500 and lit_by(lamp,game.course).size()==outside,"desktop: the lamp of the cabin reaches the ground as well")
     var changed := MobileQuality.apply(game)
     # As the game goes on: the owner of the lighting puts the phone's profile over its limits.
     var env: Environment = (game.find_children("*","WorldEnvironment",true,false)[0] as WorldEnvironment).environment
@@ -76,6 +84,12 @@ func _run() -> void:
     check(ground.specular_mode==BaseMaterial3D.SPECULAR_DISABLED and ground.diffuse_mode==BaseMaterial3D.DIFFUSE_BURLEY,
         "phone ground: no specular, the Burley diffuse stays")
     check(Engine.max_fps==60,"phone caps the frame rate at 60")
+    check(lit_by(lamp,game.course).is_empty() and lit_by(lamp,game.car).size()==inside and inside>20,
+        "phone: the lamp of the cabin lights the van and nothing of the world: %d and %d" % [lit_by(lamp,game.car).size(),lit_by(lamp,game.course).size()])
+    var undergrowth: Node3D = game.course.get_node("Undergrowth")
+    undergrowth.apply_profile(GraphicsProfile.resolve(&"balanced",true,false))
+    check(lit_by(lamp,undergrowth).is_empty() and undergrowth.get_child_count()>0,"phone: nor the grass that other graphics plant")
+    undergrowth.apply_profile(GraphicsProfile.resolve(&"mobile",true,false))
     for variant: int in [0,1,-1]: # the 8x8 that is driven is built at the first change to it
         game._set_eight_variant(variant)
         panes = van_glass(game)
