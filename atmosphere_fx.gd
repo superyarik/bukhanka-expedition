@@ -10,6 +10,7 @@ extends Node3D
 ## day_night.gd. A PC (HAZE_LAYERS) also gets soft patches that drift over four low places, one draw call
 ## while the camera is near one of them. --gfx-disable=haze: there is no such node.
 const GraphicsProfile = preload("res://graphics_profile.gd")
+const ShaderWarmup = preload("res://shader_warmup.gd")
 const Terrain = preload("res://expedition_terrain.gd")
 const LAYER := "res://haze_layer.gdshader" # loaded when needed: a phone never builds it
 
@@ -102,19 +103,7 @@ func apply_profile(profile: Dictionary,van_body: Node3D,trailer_rig: Node3D) -> 
         patch.visible = false
         add_child(patch)
         layers[id] = patch
-    if DisplayServer.get_name()!="headless":
-        _draw_once()
-
-## A PC has no warm-up, so the shader of the patches would be compiled at the first ford. Drawn in the first
-## picture, with nothing to see, it is compiled behind the splash.
-func _draw_once() -> void:
-    var speck := MeshInstance3D.new()
-    speck.name = "FirstDraw"
-    speck.mesh = QuadMesh.new()
-    speck.material_override = mist # `thick` is 0 in it now
-    speck.custom_aabb = AABB(Vector3.ONE*-2000.0,Vector3.ONE*4000.0) # wherever the camera looks
-    add_child(speck)
-    RenderingServer.frame_post_draw.connect(speck.queue_free,CONNECT_ONE_SHOT)
+    ShaderWarmup.draw_once(self,mist,QuadMesh.new()) # or it would be compiled at the first ford; `thick` is 0 in it now
 
 ## The share of the haze for a night of 0..1 (after the interpolation of day_night.gd): none by day.
 static func share_of(night: float) -> float:
