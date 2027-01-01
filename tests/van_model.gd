@@ -14,6 +14,7 @@ const WIPERS := "res://art/van_wipers.glb"
 const FORMER := ["res://art/bukhanka_body.glb","res://art/bukhanka_taxi_door.glb","res://art/bukhanka_stock_wipers.glb"]
 const BODY_SURFACES := ["olive","bumper","underside","steel","Clear glazing","cabin","vanlamp_head","vanlamp_reverse","vanlamp_tail","vanlamp_stop","vanlamp_corner_l","vanlamp_corner_r","vanlamp_blinker_l","vanlamp_blinker_r"]
 const DOOR_SURFACES := ["olive","Clear glazing","cabin"]
+const CABIN_COLOURS := ["dashboard","seat vinyl","Interior warm gray","Bench charcoal blue","Cabin rubber floor"] # of the former body
 const MOST_TRIANGLES := 16200 # body, door and wipers
 const MOST_SURFACES := 28 # with the four wheels
 const AXLE_Z := 1.15 # half the wheelbase
@@ -248,12 +249,14 @@ func wiper_triangles() -> int:
 func body_materials() -> void:
     var known := {}
     var formats := {}
+    var former := {}
     for path: String in FORMER:
         for mesh in meshes(path):
             for i in mesh.get_surface_count():
                 var stock := mesh.surface_get_material(i)
                 known[[ShaderWarmup._shader_of(stock),stock.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED]] = true
                 formats[mesh.surface_get_format(i)] = true
+                former[stock.resource_name] = stock.albedo_color
     var batch: StandardMaterial3D = PropBatch.new().matte_skin
     for path: String in [BODY,DOOR]:
         var all := meshes(path)
@@ -271,6 +274,9 @@ func body_materials() -> void:
                 for tint: Color in mesh.surface_get_arrays(i)[Mesh.ARRAY_COLOR]:
                     tints[tint] = true
                 check(path == DOOR or tints.size() >= 10,"body_materials: %d colours in the cabin" % tints.size())
+                # The renderer of the game takes the colour of a vertex as it takes albedo_color.
+                var missed := CABIN_COLOURS.filter(func(name: String) -> bool: return not tints.keys().any(func(tint: Color) -> bool: return absf(tint.r-former[name].r)+absf(tint.g-former[name].g)+absf(tint.b-former[name].b) < 0.01))
+                check(path == DOOR or missed.is_empty(),"body_materials: the cabin keeps the colours of the former one, all but %s" % [missed])
             else:
                 check(known.has([ShaderWarmup._shader_of(material),names[i] == "Clear glazing"]),"body_materials: %s needs no shader of its own" % names[i])
             check(formats.has(mesh.surface_get_format(i)),"body_materials: %s has a vertex format of the former van" % names[i])

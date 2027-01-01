@@ -36,7 +36,7 @@ Points for the game code, in metres (every run of `body` prints those with a ran
     its hinge line           upright at x 0.950, z -0.268; open at +1.24 rad about +Y
     glass of the windscreen  z = 0.1189 x2 + 0.4920 y - 2.3703
     pivots of the wipers     -+0.524, 1.040, -1.872, their -Z looks out of the glass
-    roof                     flat top 1.687, ribs 1.695; ceiling inside 1.66, at its edge 1.541
+    roof                     flat top 1.687, ribs 1.695; ceiling inside 1.66, its edge 1.541 at the ends, 1.514 at the sides
     bumpers                  z -2.127..2.219; hitch as before: -0.104..0.104, 0.057..0.186, z 2.108..2.269
     steering wheel, mirror   hub at -0.490, 0.997, -1.499, radius 0.215; mirror 0.0, 1.365..1.449, z -1.606..-1.533
 """
@@ -92,6 +92,11 @@ BAR_STEP, BAR_WIDE = 0.055, 0.0085
 ARCH = [(-0.429, 0.100), (-0.429, 0.1685), (-0.387, 0.338), (-0.335, 0.4135), (-0.2945, 0.4238),
         (0.2945, 0.4238), (0.335, 0.4135), (0.387, 0.338), (0.429, 0.1685), (0.429, 0.100)]  # z from the axle, height
 ARCH_INNER = (0.415, 0.547)  # the inner walls of the front and the rear arches; a wheel at full lock reaches to 0.42
+PILLAR_SEAM = [(0.165, -1.816), (0.391, -1.812), (0.541, -1.806), (0.651, -1.802), (0.731, -1.797), (0.821, -1.786), (0.891, -1.769),
+               (0.941, -1.751), (0.970, -1.738), (0.996, -1.722), (1.016, -1.705), (1.031, -1.695), (1.091, -1.664), (1.251, -1.579),
+               (1.411, -1.494), (1.525, -1.434)]  # y and z: before the front doors
+CORNER_SEAM = [(0.915, 0.194, 1.929), (0.932, 0.391, 1.947), (0.939, 0.651, 1.950), (0.931, 0.869, 1.938),
+               (0.923, 0.941, 1.929), (0.884, 1.016, 1.945), (0.823, 1.501, 1.884), (0.813, 1.545, 1.881)]  # of side and rear
 PAN = 0.232  # the floor from below
 PAN_FRONT = [(0.0, 0.235, -2.016), (0.438, 0.235, -2.006), (0.710, 0.235, -1.985), (0.772, 0.234, -1.967), (0.836, 0.190, -1.920), (0.870, 0.146, -1.867)]
 PAN_REAR = [(0.0, 0.286, 2.072), (0.691, 0.286, 2.070), (0.759, 0.285, 2.069), (0.839, 0.231, 2.035), (0.883, 0.199, 1.970)]  # x, y, z
@@ -104,7 +109,7 @@ EMBLEM_SHIFT = np.array([0.0, 0.030, 0.010])
 GAUGES = [(-0.555, 0.052, 7, -40.0), (-0.440, 0.042, 5, -70.0), (-0.350, 0.034, 5, -60.0)]  # x, radius, marks, angle of the hand
 WIPER, BLADE_X = (0.524, 1.040, -1.872), 0.26  # the left pivot, on the right; the middle of the sweep
 
-# Colours of the vertices of `cabin`, linear, from the materials of the former body.
+# Colours of the vertices of `cabin`, linear like those of the materials, from the former body.
 TINTS = {
     "seal": [0.016, 0.017, 0.016], "seam": [0.012, 0.014, 0.010], "case": [0.018, 0.020, 0.019], "black": [0.008, 0.010, 0.008],
     "handle": [0.024, 0.027, 0.025], "backs": [0.040, 0.043, 0.041], "grille": [0.075, 0.082, 0.075], "plate": [0.65, 0.665, 0.61],
@@ -119,7 +124,8 @@ TINTS = {
 REPLACED = [([-0.846, 0.238, -0.643], [0.846, 0.754, -0.637]), ([-0.772, 0.696, -1.943], [0.772, 0.950, -1.703]),
             ([-0.741, 0.913, -1.872], [0.741, 0.973, -1.761])]
 HATCH = ([-0.223, 0.652, -2.067], [0.223, 0.770, -2.021])  # the flap in the front
-GAPS = {"Door_FL": 0.003, "Door_FR": 0.003, "Door_RL": 0.003, "Door_RR": 0.003}  # how much wider the seams of the doors get
+# How much wider the seams of the doors get: a finer line falls apart into dots on a small screen.
+GAPS = {"Door_FL": 0.007, "Door_FR": 0.007, "Door_RL": 0.005, "Door_RR": 0.005}
 # What comes from the coarser source: a box, how many parts it holds, the surface (none: laid anew or not taken), the
 # colour, and how many parts the box holds that is its mirror image. What a row has found is gone for the next ones.
 SMALL = [
@@ -131,7 +137,7 @@ SMALL = [
     ([-0.780, 1.022, -1.884], [0.780, 1.500, -1.595], 1, "cabin", "seal", 0),
     ([0.808, 1.069, -1.551], [0.890, 1.493, 1.577], 9, "cabin", "seal", 9),
     ([0.051, 1.089, 1.969], [0.629, 1.461, 2.054], 1, "cabin", "seal", 1),
-    ([0.790, 0.125, -1.826], [0.935, 1.547, -1.413], 1, "cabin", "seam", 1),  # behind the front pillar
+    ([0.790, 0.125, -1.826], [0.935, 1.547, -1.413], 1, None, None, 1),  # the cord behind the front pillar
     ([0.921, 0.349, -1.886], [0.954, 0.926, -1.676], 8, "cabin", "handle", 8),  # hinges
     ([0.938, 0.887, -1.050], [0.971, 0.915, 0.620], 2, "cabin", "handle", 1),
     ([-0.338, 0.670, 2.119], [-0.224, 0.712, 2.171], 1, "cabin", "handle", 0),
@@ -361,7 +367,10 @@ class Mesh:
         place = points[:, 1:] + points[:, :1] * [0.37, 0.53] + 0.5
         rows = np.round(np.concatenate([points, normals, place], 1), 6) + 0.0
         if self.tint is not None:
-            rows = np.concatenate([rows, np.round(np.array(self.tints, float) * 255.0)], 1)
+            # The renderer of the game takes the colour of a vertex as it is on the screen, not as linear.
+            tints = np.array(self.tints, float)
+            tints = np.where(tints <= 0.0031308, tints * 12.92, 1.055 * tints ** (1.0 / 2.4) - 0.055)
+            rows = np.concatenate([rows, np.round(tints * 255.0)], 1)
         rows, back = np.unique(rows, axis=0, return_inverse=True)
         return rows, back.ravel()[np.array(self.index)]
 
@@ -777,36 +786,47 @@ def roof(paint, part, walls):
 
 
 def seams(paint, dull, walls):
-    """What closes the shell behind its seams: dark round the doors, painted where the panels are welded."""
+    """What closes the seams of the shell: dark just behind those round the doors, so that they show from the side
+    too, and painted over those where the panels are welded."""
     skin = Skin(walls)
 
-    def upright(mesh, side, z, low, half, deep, aside):
-        """Behind a seam of a side wall; `aside` is the way along the van to where the wall is measured."""
+    def along(mesh, side, seam, half, deep, aside):
+        """Along a seam of a side wall through (y, z); `aside` are the ways along the van to where the wall is measured."""
         line = []
-        for y in [low] + [y for y in BELT if y > low] + [1.54]:
-            x = abs(skin.reach([side * 1.5, np.clip(y, low + 0.02, 1.52), z + aside], [-side, 0.0, 0.0])[0])
+        for y, z in seam:
+            x = min(abs(skin.reach([side * 1.5, np.clip(y, seam[0][0] + 0.02, 1.52), z + way], [-side, 0.0, 0.0])[0]) for way in aside)
             line.append([side * (x - deep), y, z])
         strip(mesh, line, np.array([0.0, 0.0, half]), [side, 0.0, 0.0])
 
+    def upright(mesh, side, z, low, half, deep, aside):
+        along(mesh, side, [(y, z) for y in [low] + [y for y in BELT if y > low] + [1.54]], half, deep, [aside])
+
     def rear(line, half):
         """Behind a seam of the rear wall through points (x, y, where the wall is measured)."""
-        spots = [[x, y, skin.reach([aside[0], aside[1], 1.5], [0.0, 0.0, 1.0])[2] - 0.006] for x, y, aside in line]
+        spots = [[x, y, skin.reach([aside[0], aside[1], 1.5], [0.0, 0.0, 1.0])[2] - 0.002] for x, y, aside in line]
         strip(dull, spots, np.array(half), [0.0, 0.0, 1.0])
 
     heights = (0.322,) + BELT[1:] + (1.522,)
     dull.tint = TINTS["seam"]
     for side in (-1.0, 1.0):
-        upright(dull, side, -0.8185, 0.431, 0.011, 0.005, 0.02)
-        upright(paint, side, 1.621, 0.147, 0.008, 0.003, -0.02)
+        upright(dull, side, -0.8240, 0.431, 0.009, 0.0015, 0.02)
+        along(dull, side, [(y, z + 0.003) for y, z in PILLAR_SEAM], 0.010, 0.0015, [0.014, -0.014])
+        upright(paint, side, 1.621, 0.147, 0.006, -0.0006, -0.02)
         rear([(side * 0.712, y, (side * 0.735, np.clip(y, 0.35, 1.50))) for y in heights], [0.016, 0.0, 0.0])
-    upright(dull, 1.0, -0.268, 0.102, 0.013, 0.005, -0.02)
-    upright(dull, 1.0, 0.664, 0.102, 0.013, 0.005, 0.02)
-    upright(paint, -1.0, -0.272, 0.102, 0.008, 0.003, -0.02)
-    upright(paint, -1.0, 0.668, 0.102, 0.008, 0.003, 0.02)
+        # Over the seam of side and rear, with the normals that the shell has there.
+        out, line = np.array([side * 0.93, 0.0, 0.37]), np.array(CORNER_SEAM) * [side, 1.0, 1.0]
+        points, normals = (np.concatenate([getattr(part, what).reshape(-1, 3) for part in walls]) for what in ("points", "normals"))
+        near = [normals[(np.linalg.norm(points - p, axis=1) < 0.006) & (normals.dot(out) > 0.7)].mean(0) for p in line]
+        aside = np.array([-side * 0.37, 0.0, 0.93]) * 0.009
+        sheet(paint, [[p + out * 0.0012 - aside, p + out * 0.0012 + aside] for p in line], out, [[n, n] for n in near])
+    upright(dull, 1.0, -0.268, 0.102, 0.010, 0.0015, -0.02)
+    upright(dull, 1.0, 0.664, 0.102, 0.010, 0.0015, 0.02)
+    upright(paint, -1.0, -0.272, 0.102, 0.006, -0.0006, -0.02)
+    upright(paint, -1.0, 0.668, 0.102, 0.006, -0.0006, 0.02)
     rear([(0.0, y, (0.03, np.clip(y, 0.36, 1.49))) for y in heights], [0.016, 0.0, 0.0])
     for y, aside in ((0.334, 0.312), (1.510, 1.530)):
         rear([(x, y, (x, aside)) for x in (-0.72, -0.36, 0.0, 0.36, 0.72)], [0.0, 0.014, 0.0])
-    line = [skin.reach([x, 0.711, -3.0], [0.0, 0.0, 1.0]) + [0.0, 0.0, 0.010] for x in (-0.236, -0.12, 0.0, 0.12, 0.236)]
+    line = [skin.reach([x, 0.711, -3.0], [0.0, 0.0, 1.0]) + [0.0, 0.0, 0.005] for x in (-0.236, -0.12, 0.0, 0.12, 0.236)]
     sheet(dull, [[p + [0.0, up, 0.16 * up] for p in line] for up in (-0.069, 0.069)], [0.0, 0.0, -1.0])  # the flap
     # Over the side door and under it.
     for low, high in (((0.806, 1.530), (0.786, 1.556)), ((0.900, 0.150), (0.900, 0.185))):
@@ -947,7 +967,7 @@ def louvres(dull, walls):
     skin = Skin(walls)
     dull.tint = TINTS["black"]
     for y in 0.745 + 0.0215 * np.arange(7):
-        rows = [[skin.reach([1.5, h, z], [-1.0, 0.0, 0.0]) + [0.0012, 0.0, 0.0] for z in (-0.566, -0.474)] for h in (y - 0.0032, y + 0.0032)]
+        rows = [[skin.reach([1.5, h, z], [-1.0, 0.0, 0.0]) + [0.0012, 0.0, 0.0] for z in (-0.566, -0.474)] for h in (y - 0.0055, y + 0.0055)]
         sheet(dull, rows, [1.0, 0.0, 0.0])
 
 
@@ -963,7 +983,7 @@ def outside(body, door, fine, coarse):
         return door if part.node == SIDE_DOOR else body
 
     for part in walls:
-        put(home(part)["olive"], shrunk(hollows(part), GAPS.get(part.node, 0.005 if part.within(*HATCH) else 0.0)))
+        put(home(part)["olive"], shrunk(hollows(part), GAPS.get(part.node, 0.008 if part.within(*HATCH) else 0.0)))
     for part in coarse:
         if part.glass:
             put(home(part)["Clear glazing"], part)
@@ -1030,7 +1050,8 @@ def liner(dull, fine_roof, walls):
             # Measured a little further out: the roof is hollow between there and its rim.
             outer = np.clip(x * 1.09, -0.80, 0.80), z + np.sign(t - 0.5) * (0.07 if abs(t - 0.5) > 0.3 else 0.0)
             inside = over and 0 < i < len(columns) - 1
-            row.append([x, top.above(*outer)[0][1] - 0.022 if inside else 1.541, z])
+            edge = 1.541 if 0 < i < len(columns) - 1 else 1.514  # on the sides down to the rubber of the windows
+            row.append([x, top.above(*outer)[0][1] - 0.022 if inside else edge, z])
         rows.append(row)
     dull.tint = TINTS["liner"]
     sheet(dull, rows, [0.0, -1.0, 0.0])
