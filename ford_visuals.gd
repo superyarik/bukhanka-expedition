@@ -1,7 +1,7 @@
 extends Node3D
 ## The look of the water at the two fords: one material per ford and profile, the same code for both.
 ## The meshes and what the wheels feel belong to the course (expedition_terrain.gd) and do not change here.
-## The pond stands still and has no part in this. --gfx-disable=water: there is no such node.
+## The pond keeps its still water and gets no waves. --gfx-disable=water: there is no such node.
 const GraphicsProfile = preload("res://graphics_profile.gd")
 ## `water_detail` of the profile chooses; loaded when needed, so that a phone never builds the other one.
 const SIMPLE := "res://ford_water_simple.gdshader" # phones and browsers: opaque, no lights of its own
@@ -44,6 +44,7 @@ var beams: Array[SpotLight3D] = []
 class Ford:
     var mesh: MeshInstance3D
     var length_m: float
+    var speed: float     # of the stream
     var full: bool
     var beaming := false # its material shows a beam
     var box: AABB
@@ -107,6 +108,7 @@ func bind_ford(id: StringName,mesh: MeshInstance3D,length_m: float,profile: Dict
     bound.banks = _banks_of(mesh.mesh)
     _bound[id] = bound
     var ford: Dictionary = FORDS[id]
+    bound.speed = ford.speed
     var material := ShaderMaterial.new()
     material.shader = load(FULL if bound.full else SIMPLE)
     material.set_shader_parameter("bed",load(ART+"%s.png" % id))
@@ -188,9 +190,10 @@ static func along(line: PackedVector2Array) -> PackedFloat32Array:
 ## A wheel stands or rolls in the water at p, which lies on its surface, with that velocity over the ground.
 ## wheel_wet_spray.gd tells it once a frame for every contact it has. A ring comes at once, the next after
 ## WAVE_STEP of way and WAVE_PAUSE. Nobody has to tell that a contact is lost: see WAVE_GAP.
+## Only at the fords: on the pale water of the pond a wave would look like dirt.
 ## By night a wave on the water of a phone costs more than one sees of it.
 func push_contact(wheel_id: int,p: Vector3,velocity: Vector3,dt: float) -> void:
-    if _dark and _births.size() == WAVES:
+    if _ford_at(p) == null or (_dark and _births.size() == WAVES):
         return
     var track := _tracks[wheel_id]
     if _time-track.seen > WAVE_GAP:
@@ -249,7 +252,7 @@ func _ring_near(p: Vector3,way: Vector3,reach: float,own: Vector3) -> int:
     var found := -1
     for i in _waves.multimesh.visible_instance_count:
         var age := _clock-_births[i]
-        if _places[i] == own or age <= 0.0 or age >= WAVE_LIFE:
+        if _places[i] == own or age < 0.001 or age >= WAVE_LIFE: # _births is less exact than _clock
             continue
         var off := _places[i]-p
         var along := off.dot(way)
@@ -272,21 +275,24 @@ func _leave_ring(p: Vector3,velocity: Vector3) -> void:
     _next = (_next+1)%_births.size()
     _waves.show()
 
-## The river at p. x: 0 and the metres from there to both banks. z: the way of the stream in x and z, and
-## its metres a second.
-func _river_at(p: Vector3) -> Basis:
+## null: p lies at neither ford.
+func _ford_at(p: Vector3) -> Ford:
     for id: StringName in _bound:
-        var ford: Ford = _bound[id]
-        if ford.box.grow(0.1).has_point(p):
-            var sections := ford.banks.size()-1
-            var at := clampf((p.x-ford.box.position.x)/ford.box.size.x,0.0,0.9999)*sections
-            var from := ford.banks[int(at)]
-            var to := ford.banks[int(at)+1]
-            var way := Vector2(ford.box.size.x/sections,(to.x+to.y-from.x-from.y)*0.5).normalized()
-            var here := from.lerp(to,at-int(at))
-            return Basis(Vector3(0.0,p.z-here.x,here.y-p.z)*way.x,Vector3.ZERO,Vector3(way.x,way.y,FORDS[id].speed))
-    # The pond stands still, and its shore rises out of it.
-    return Basis(Vector3(0.0,100.0,100.0),Vector3.ZERO,Vector3.ZERO)
+        if _bound[id].box.grow(0.1).has_point(p):
+            return _bound[id]
+    return null
+
+## The river at p, which lies at a ford. x: 0 and the metres from there to both banks. z: the way of the
+## stream in x and z, and its metres a second.
+func _river_at(p: Vector3) -> Basis:
+    var ford := _ford_at(p)
+    var sections := ford.banks.size()-1
+    var at := clampf((p.x-ford.box.position.x)/ford.box.size.x,0.0,0.9999)*sections
+    var from := ford.banks[int(at)]
+    var to := ford.banks[int(at)+1]
+    var way := Vector2(ford.box.size.x/sections,(to.x+to.y-from.x-from.y)*0.5).normalized()
+    var here := from.lerp(to,at-int(at))
+    return Basis(Vector3(0.0,p.z-here.x,here.y-p.z)*way.x,Vector3.ZERO,Vector3(way.x,way.y,ford.speed))
 
 ## z of both banks at every cross section of the drawn water: each lies on one x, at equal steps.
 static func _banks_of(mesh: Mesh) -> PackedVector2Array:

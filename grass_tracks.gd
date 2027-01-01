@@ -88,7 +88,7 @@ func _section(hit: Vector3, normal: Vector3, side: Vector3, width: float, tone: 
         "line": PackedVector3Array([a,a.lerp(b,0.19),a.lerp(b,0.81),b])
     }
 
-## No snow lies on the bed of a ford, and a rut there would be drawn over the clear water of a PC.
+## The bed of a ford takes no ruts: they would be drawn over the clear water of a PC, which hides the snow there.
 func _wet(row: Dictionary) -> bool:
     for j in [1,2]: # the edges of what is seen; the ribbon lies 0.058 m over the ground
         if is_finite(course.water_y_at_contact(row["line"][j]-Vector3.UP*0.058)):
