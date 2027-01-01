@@ -59,6 +59,9 @@ func _model(label: String, mesh: Mesh, surfaces: int, shaded: Array) -> void:
     check(upper>0.95,"%s: nothing is shaded above the sills: %.2f" % [label,upper])
     var walls := _darkest_of_the_walls(mesh)
     check(walls[0]>0.9 and walls[1]>50,"%s: no dark patch on the large panels of the sides: %.2f on %d triangles, at %.2v" % [label,walls[0],walls[1],walls[2]])
+    # Two panels meet with a gap of 2 mm: dark walls in it would show as dashes on the clean paint.
+    var cracks := _darkest_of_the_cracks(mesh)
+    check(cracks[0]>0.9,"%s: no dark walls in the cracks between two panels: %.2f on %d corners, at %.2v" % [label,cracks[0],cracks[1],cracks[2]])
 
 ## What belongs to the body alone.
 func _ends_and_sides(mesh: Mesh) -> void:
@@ -67,6 +70,50 @@ func _ends_and_sides(mesh: Mesh) -> void:
     check(ends[0]>0.98 and ends[1]>0,"painted panels that face back or front are clean: %.2f on %d triangles" % [ends[0],ends[1]])
     var sides := _darkest_of_the_sides(mesh)
     check(sides<0.6,"arches and sills keep their shade: %.2f" % sides)
+    var arches := _lightest_of_the_arches(mesh)
+    check(arches[0]<0.6 and arches[1]>=8,"the inner walls of the arches are dark at the top: %.2f on %d corners" % arches)
+
+## The darkest corner of painted panels that look at each other across less than 4 mm, how many they are and where it is.
+func _darkest_of_the_cracks(mesh: Mesh) -> Array:
+    var darkest := 1.0
+    var count := 0
+    var at := Vector3.ZERO
+    for i in mesh.get_surface_count():
+        var colours := _colours(mesh,i)
+        if colours.is_empty() or not mesh.surface_get_material(i).resource_name in PAINTED:
+            continue
+        var points: PackedVector3Array = mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+        var normals: PackedVector3Array = mesh.surface_get_arrays(i)[Mesh.ARRAY_NORMAL]
+        var near := {}
+        for v in points.size():
+            var cell := Vector3i((points[v]/0.004).round())
+            near[cell] = near.get(cell,[])+[v]
+        for v in points.size():
+            for n in 27:
+                for other: int in near.get(Vector3i((points[v]/0.004).round())+Vector3i(n%3-1,floori(n/3.0)%3-1,floori(n/9.0)-1),[]):
+                    var way := points[other]-points[v]
+                    if normals[v].dot(normals[other])<-0.9 and way.dot(normals[v])>0.0005 and way.length()<0.004:
+                        count += 1
+                        if colours[v].r<darkest:
+                            darkest = colours[v].r
+                            at = points[v]
+    return [darkest,count,at]
+
+## The lightest corner at the top of the inner walls of the arches, and how many corners there are.
+func _lightest_of_the_arches(mesh: Mesh) -> Array:
+    var lightest := 0.0
+    var count := 0
+    for i in mesh.get_surface_count():
+        var colours := _colours(mesh,i)
+        if colours.is_empty() or mesh.surface_get_material(i).resource_name!="underside":
+            continue
+        var points: PackedVector3Array = mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+        var normals: PackedVector3Array = mesh.surface_get_arrays(i)[Mesh.ARRAY_NORMAL]
+        for v in points.size():
+            if absf(normals[v].x)>0.7 and points[v].y>0.35 and absf(absf(points[v].z)-1.15)<0.45:
+                count += 1
+                lightest = maxf(lightest,colours[v].r)
+    return [lightest,count]
 
 ## The darkest corner of the large painted triangles that look to the side, over the bumpers, how many they are and
 ## where it is. A hinge or a lamp beside them must not smear a shade over them.
@@ -86,7 +133,7 @@ func _darkest_of_the_walls(mesh: Mesh) -> Array:
             var b := points[index[k+1]]
             var c := points[index[k+2]]
             var face := (b-a).cross(c-a).normalized()
-            if absf(face.x)<0.7 or absf(a.x+b.x+c.x)/3.0<0.89 or minf(a.y,minf(b.y,c.y))<BUMPER_TOP or maxf(a.distance_to(b),maxf(b.distance_to(c),c.distance_to(a)))<0.15:
+            if absf(face.x)<0.7 or absf(a.x+b.x+c.x)/3.0<0.89 or minf(a.y,minf(b.y,c.y))<BUMPER_TOP or (b-a).cross(c-a).length()/2.0<0.002:
                 continue
             count += 1
             for n in 3:

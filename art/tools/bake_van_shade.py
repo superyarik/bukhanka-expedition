@@ -29,6 +29,8 @@ DEPTH = 0.65          # the darkest shade is 1 - DEPTH, a share of the screen va
 OPEN, CLOSED = 0.10, 0.70   # share of blocked rays where the shade begins and where it is full
 INSET = 0.02          # metres from the vertex towards its faces, off the shared edge
 LIFT = 0.012          # metres a ray starts above the surface
+# Two painted panels meet with a gap of 2 mm: dark, its walls would show as dashes on the clean paint.
+CRACK = 0.004
 # Paint that faces back or front at the ends has too few vertices for a shade: one dark corner
 # smears over a whole door and reads as dirt. The arches end before END_Z.
 PAINTED = {'olive'}
@@ -87,6 +89,12 @@ def shade(tree, point, normal):
     return 1.0 - DEPTH * (1.0 - high * high * (3.0 - 2.0 * high)) * t * t * (3.0 - 2.0 * t)
 
 
+def in_a_crack(tree, point, normal):
+    """Does another wall look back at this one from less than CRACK away?"""
+    hit = tree.ray_cast(point + normal * 0.0005, normal, CRACK)
+    return hit[0] is not None and hit[1].dot(normal) < -0.9
+
+
 def bake(doc, blob):
     """One colour list per POSITION accessor of the shaded surfaces."""
     points, faces, shaded = [], [], {}
@@ -103,6 +111,7 @@ def bake(doc, blob):
                 faces += [[base + i for i in t] for t in triangles]
             if name in SHADED:
                 entry = shaded.setdefault(position, {'points': own, 'triangles': [], 'clean': set(),
+                                                     'painted': name in PAINTED,
                                                      'normals': values(doc, blob, part['attributes']['NORMAL'], 3)})
                 assert entry['normals'] and len(entry['points']) == len(own)
                 entry['triangles'] += triangles
@@ -131,7 +140,8 @@ def bake(doc, blob):
             step = inward[i] - normal * inward[i].dot(normal)
             if step.length > INSET:
                 step *= INSET / step.length
-            row.append(1.0 if i in entry['clean'] else shade(tree, point + step, normal))
+            clean = i in entry['clean'] or entry['painted'] and in_a_crack(tree, point + step, normal)
+            row.append(1.0 if clean else shade(tree, point + step, normal))
         colours[position] = row
     return colours
 
