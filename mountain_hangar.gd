@@ -64,8 +64,8 @@ func build(course: Node3D) -> void:
     _lamp(Vector3(0,5.45,.75),8.2,.72,Color("#e9e9d8"))
     _box_part("EntrancePlaque",Vector3(0,7.37,.78),Vector3(5.25,.78,.18),"blue")
     _label("ГОРНЫЙ АНГАР",Vector3(0,7.39,.89),112,.011,Color("#f4efe1"),0.0)
-    _box_part("Instructions",Vector3(7.99,1.57,1.51),Vector3(1.52,.83,.112),"blue")
-    _label("U · СМЕНА\nОСТАНОВИСЬ",Vector3(7.99,1.59,1.575),53,.0045,Color("#f5eede"),0.0)
+    _box_part("Instructions",Vector3(7.72,1.57,.73),Vector3(1.52,.83,.112),"blue") # on the face of the portal
+    _label("U · СМЕНА\nОСТАНОВИСЬ",Vector3(7.72,1.59,.795),53,.0042,Color("#f5eede"),0.0)
     _restrained_props()
     _wayfinding(course)
     _flush_parts()
@@ -237,12 +237,15 @@ func _mountain(course: Node3D) -> void:
     for i: int in range(N):
         var a: Vector3=g[0][i]
         var b: Vector3=g[0][i+1]
-        var c:=Vector3(clampf(b.x,-8.25,8.25),_rim_y(b.x,1.25),-.355)
-        var d:=Vector3(clampf(a.x,-8.25,8.25),_rim_y(a.x,1.25),-.355)
-        if absf(a.x)>8.95 and absf(b.x)>8.95: continue
-        if minf(a.y,b.y)<minf(c.y,d.y)-.1: continue
+        var c:=_portal_edge(b)
+        var d:=_portal_edge(a)
         _quad(st,a,b,c,d,Vector3.BACK,Color("#787361").darkened(.10+.11*sin(i*1.3)))
     _solid_mesh("RockOverburden",st.commit(),"ridge")
+
+## Where the infill meets the portal: behind its outline. Beside the gate it goes down as far as the rock does.
+func _portal_edge(rock: Vector3) -> Vector3:
+    if absf(rock.x)<8.25: return Vector3(rock.x,_rim_y(rock.x,1.25),-.355)
+    return Vector3(signf(rock.x)*8.25,minf(rock.y,START_Y),-.355)
 
 func _rim_y(x: float, offset: float) -> float:
     return START_Y+(RISE+offset)*sqrt(maxf(0.0,1.0-pow(x/(WIDTH+offset),2.0)))
