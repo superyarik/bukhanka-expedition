@@ -50,6 +50,7 @@ func _run() -> void:
     await ticks(120)
     var viewport := root.get_viewport()
     var env: Environment = (game.find_children("*","WorldEnvironment",true,false)[0] as WorldEnvironment).environment
+    check(env.background_mode==Environment.BG_SKY,"desktop draws its sky")
     check(not MobileQuality.wanted() and is_equal_approx(viewport.scaling_3d_scale,1.0) and Engine.max_fps==0,
         "desktop keeps full 3D resolution and no FPS cap")
     var sun: DirectionalLight3D = game.find_children("*","DirectionalLight3D",true,false)[0]
@@ -109,6 +110,18 @@ func _run() -> void:
     GraphicsLighting.new().apply(env,sun,GraphicsProfile.resolve(&"ultra",true,false))
     check(is_equal_approx(sun.directional_shadow_max_distance,35.0),"and no more of them when it changes the graphics in the game")
     GraphicsLighting.new().apply(env,sun,GraphicsProfile.resolve(&"mobile",true,false))
+    check(env.background_mode==Environment.BG_COLOR and env.ambient_light_source==Environment.AMBIENT_SOURCE_COLOR
+        and env.fog_enabled and env.fog_sky_affect==1.0 and env.fog_aerial_perspective==0.0,"phone: the sky that the fog hides altogether is not reckoned")
+    check(env.reflected_light_source==Environment.REFLECTION_SOURCE_SKY,"and is mirrored while the shaders are made")
+    game.warmup.finished.emit()
+    await ticks(20)
+    var by_day := env.background_color
+    check(env.reflected_light_source==Environment.REFLECTION_SOURCE_BG and by_day.get_luminance()>0.4,"then one tone of it is: %s" % by_day)
+    game.day_night.toggle()
+    await ticks(200)
+    check(env.background_color.get_luminance()<by_day.get_luminance()*0.5,"which follows the light: %s at night" % env.background_color)
+    game.day_night.toggle()
+    await ticks(200)
     check(MobileQuality.SHADOW_FILTER==RenderingServer.SHADOW_QUALITY_SOFT_LOW,"phone shadows are filtered, not hard-edged")
     check(game.lamps.beams.size()>0 and game.lamps.beams.all(func(b: SpotLight3D) -> bool: return not b.shadow_enabled and b.spot_range<=70.0),
         "headlights cast no shadow and reach 70 m on phones")

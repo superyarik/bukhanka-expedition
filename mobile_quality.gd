@@ -20,6 +20,7 @@ const SMALL_PROP := 3.0          # metres: props below this cast no shadow
 const HUGE := 60.0               # terrain strips, MultiMesh sectors, water keep drawing at any range
 
 const OUTDOORS := 2              # the visual layer of the course, which the lamp in the cabin leaves out on a phone
+const MIRRORED := 0.75           # of the way from the top of the sky to its edge: the tone that a phone mirrors
 const SEEN_AS := &"_seen_as"     # what is mounted on something larger has the size of that here
 
 ## True while the limits of `apply` are in force: on a PC with «Экономный», on a phone always. What the game puts
@@ -55,6 +56,10 @@ static func fit_device(game: Node3D) -> void:
         part.layers = OUTDOORS
     for lamp: OmniLight3D in game.car.find_children("CabinBounce","OmniLight3D",true,false):
         lamp.light_cull_mask &= ~OUTDOORS
+    # The fog covers the whole sky, which was still reckoned at each pixel: 0.9 ms of 40 on a hot weak phone.
+    for world: WorldEnvironment in game.find_children("*","WorldEnvironment",true,false):
+        world.environment.background_mode = Environment.BG_COLOR
+        _mirror_one_tone(game,world.environment)
     # The clear glass of the vans fills two fifths of the driver's picture, and the sun's shadow costs five samples in
     # each pixel of it. A PC keeps that with any graphics, for the same reason.
     for root: Node in [game.car,game.garage,game.mountain_fleet]:
@@ -70,6 +75,21 @@ static func fit_device(game: Node3D) -> void:
     if game.graphics.profile.id==&"mobile":
         for sun: DirectionalLight3D in game.find_children("*","DirectionalLight3D",true,false):
             _put(sun,&"directional_shadow_mode",DirectionalLight3D.SHADOW_ORTHOGONAL)
+
+## What shines mirrors one tone of the sky, and no pixel reads the picture of it: 1 ms of 36 on a hot weak phone.
+static func _mirror_one_tone(game: Node3D, env: Environment) -> void:
+    var paint := func() -> void:
+        var sky := env.sky.sky_material as ProceduralSkyMaterial
+        env.background_color = sky.sky_top_color.lerp(sky.sky_horizon_color,MIRRORED)
+    paint.call()
+    game.day_night.repainted.connect(paint)
+    # The picture has to be there first: without it all shaders would be others, and the phone has made these.
+    env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+    var tree := game.get_tree()
+    await game.warmup.finished
+    for i in 3: # a browser has drawn nothing yet
+        await tree.process_frame
+    env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
 
 ## What a phone changes with the graphics too: the 3D scale, and the near split of the sun, which is a share of the
 ## whole reach of its shadow.
