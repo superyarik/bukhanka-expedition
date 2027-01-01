@@ -1,10 +1,12 @@
 #!/bin/bash
-# Measures commits on every attached phone at once: phone.sh <quick|full|cold|still> <sha>...
+# Measures commits on every attached phone at once: phone.sh <quick|full|cold|still|ride> <sha>...
 # Each commit is built from `git archive` with the stand of the current tree on top, under the
 # package com.superyarik.bukhankalab.perf, installed, run and removed again. CSV and logs go to
 # ../gfx-runs/ beside the repository. PHONE=<model> picks one phone; PERF_VIEWS=A,F the views;
 # PERF_LIMITS=60,30,60 makes a quick run measure every view at each of these frame limits;
 # PERF_SETTLE and PERF_SPAN are the seconds before and of a quick measurement (0 and 3).
+# PERF_PROFILE=balanced changes the graphics of the running game first. `ride` drives the bus route PERF_ROUTE (1)
+# for PERF_MINUTES (15), a row for every PERF_SPAN seconds (60).
 # A phone that is off or locked ends the run with code 2: the script never unlocks it.
 set -u
 ADB="${ADB:-$HOME/Library/Android/sdk/platform-tools/adb}"
@@ -15,9 +17,9 @@ WARM_LIMIT=360 # tenths of a degree: a run starts at or below this battery tempe
 WARM_WAIT=${WARM_WAIT:-300} # seconds to wait for it, then the run starts anyway
 
 die() { echo "phone.sh: $*" >&2; exit "${CODE:-1}"; }
-[ $# -ge 2 ] || die "usage: phone.sh <quick|full|cold|still> <sha>..."
+[ $# -ge 2 ] || die "usage: phone.sh <quick|full|cold|still|ride> <sha>..."
 MODE=$1; shift
-case "$MODE" in quick|full|cold|still) ;; *) die "unknown mode $MODE";; esac
+case "$MODE" in quick|full|cold|still|ride) ;; *) die "unknown mode $MODE";; esac
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=$(dirname "$REPO")
 BUILD_HOME="${BUILD_HOME:-$WORK/build-home}"
@@ -95,7 +97,7 @@ build() {
     local stand
     stand=$(cd "$copy/tools/perf" && cat graphics_route.gd graphics_stand.gd graphics_stand.tscn graphics_views.json | shasum -a 256 | cut -c1-8)
     echo "stand $stand"
-    printf '{"mode":"%s","sha":"%s","stand":"%s","views":"%s","limits":"%s","settle":"%s","span":"%s"}\n' "$MODE" "$sha" "$stand" "${PERF_VIEWS:-all}" "${PERF_LIMITS:-}" "${PERF_SETTLE:-}" "${PERF_SPAN:-}" > "$copy/tools/perf/graphics_options.json"
+    printf '{"mode":"%s","sha":"%s","stand":"%s","views":"%s","limits":"%s","settle":"%s","span":"%s","profile":"%s","route":"%s","minutes":"%s"}\n' "$MODE" "$sha" "$stand" "${PERF_VIEWS:-all}" "${PERF_LIMITS:-}" "${PERF_SETTLE:-}" "${PERF_SPAN:-}" "${PERF_PROFILE:-}" "${PERF_ROUTE:-1}" "${PERF_MINUTES:-}" > "$copy/tools/perf/graphics_options.json"
     python3 - "$copy" "$PKG" <<'PY' || return 1
 import pathlib, re, sys
 root, package = pathlib.Path(sys.argv[1]), sys.argv[2]

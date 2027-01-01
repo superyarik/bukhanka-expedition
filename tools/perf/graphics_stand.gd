@@ -21,6 +21,7 @@ var first_drive_ms := 0
 var invalid := 0
 var held: Array[Array] = [] # [body, where it came to rest]
 var sway := {} # a view that drives: speed, half of its way, where it is now
+var ride := {} # mode `ride`: the road, how far along it, how long it has been stuck, how often it was put back
 
 func _ready() -> void:
     # Only as the main scene of a phone build: on a PC the route calls run() itself.
@@ -32,7 +33,7 @@ func run(run_options: Dictionary) -> void:
     options = run_options
     mode = options.get("mode","quick")
     out = options.get("out","")
-    if mode not in ["capture","quick","full","still","cold"]:
+    if mode not in ["capture","quick","full","still","cold","ride"]:
         _fail("unknown mode "+mode)
         return
     if mode=="capture" and out.is_empty():
@@ -63,8 +64,11 @@ func run(run_options: Dictionary) -> void:
     first_drive_ms = Time.get_ticks_msec()
     print("GFX_INFO,build_world_ms=%d,first_drive_ms=%d" % [build_world_ms,first_drive_ms])
     print("GFX_HEADER,"+HEADER)
+    await _choose(StringName(str(options.get("profile",""))))
     if mode=="cold":
         await _cold()
+    elif mode=="ride":
+        await _ride()
     else:
         await _secs(8.0 if OS.has_feature("mobile") else 3.0)
         for view: Dictionary in views:
@@ -86,6 +90,8 @@ func run(run_options: Dictionary) -> void:
 ## A view holds still for the whole measurement: without this the van rolls down a slope.
 ## The vehicle solver keeps running, so its price stays in the frame.
 func _physics_process(dt: float) -> void:
+    if not ride.is_empty():
+        _steer(dt)
     for pair in held:
         var body: RigidBody3D = pair[0]
         body.global_transform = pair[1]
@@ -242,8 +248,26 @@ func _print_long(frame: int, gap: float, states: Array[Dictionary]) -> void:
     print("GFX_LONG,frame=%d,ms=%.0f,at=%.1f %.1f %.1f,before=%s,then=%s,now=%s" % [frame,gap,at.x,at.y,at.z,
         str(states[0]).replace(",",""),str(states[-2] if states.size()>1 else {}).replace(",",""),str(states[-1]).replace(",","")])
 
+## Other graphics than the game started with, for this run only, as a player would choose them: the frames of the
+## switch are a row of their own. A game that cannot switch, or that runs them already, stays as it is.
+func _choose(wanted: StringName) -> void:
+    if wanted.is_empty() or _profile()==wanted:
+        return
+    if lab.get("graphics")==null:
+        _fail("this game cannot change its graphics")
+        return
+    await _secs(8.0 if OS.has_feature("mobile") else 3.0)
+    lab.graphics.request(wanted,false)
+    var sample := await _sample(20.0,func() -> bool: return not lab.graphics.busy)
+    _row("switch",1,sample,"to="+str(wanted))
+    _print_gaps("switch",1,sample.gaps)
+    if _profile()!=str(wanted):
+        _fail("still %s, not %s" % [_profile(),wanted])
+
 ## The graphics profile the game really runs; a commit from before the profiles only knows of phones.
 func _profile() -> String:
+    if lab.get("graphics")!=null:
+        return str(lab.graphics.profile.id)
     if load("res://mobile_quality.gd").wanted():
         return "mobile"
     return str(lab._graphics_profile().id) if lab.has_method("_graphics_profile") else "desktop"
@@ -374,6 +398,69 @@ func _still(scene: String) -> void:
     DisplayServer.window_set_vsync_mode(vsync)
     Engine.max_fps = limit
     lab.process_mode = Node.PROCESS_MODE_INHERIT
+
+## Drives a bus route round and round with the pedals and the wheel, a row for every `span` seconds (60), `minutes` in
+## all (15). A van that is stuck or has left the road is put back on it; the rows count that.
+func _ride() -> void:
+    var line: PackedVector2Array = load("res://bus_routes.gd").line(int(str(options.get("route","1"))),lab.course)
+    var span := maxf(str(options.get("span","")).to_float(),0.0)
+    span = span if span>0.0 else 60.0
+    var minutes := str(options.get("minutes","")).to_float()
+    var road := Curve2D.new()
+    for point in line:
+        road.add_point(point)
+    _weather(false,false)
+    lab.camera_mode = CAMERAS.chase
+    lab.set_mode(2,false)
+    ride = {"road":road,"at":0.0,"slow":0.0,"back":0}
+    _back_on_road()
+    for number in ceili((minutes if minutes>0.0 else 15.0)*60.0/span):
+        var from := [ride.at,ride.back]
+        var sample := await _window("ride",number+1,span)
+        _row("ride",number+1,sample,"metres=%.0f;put_back=%d;ram_mb=%.0f" % [fposmod(ride.at-from[0],road.get_baked_length()),ride.back-from[1],OS.get_static_memory_usage()/1048576.0])
+        _print_gaps("ride",number+1,sample.gaps)
+    ride.clear()
+    for action: String in ["Throttle","Brakes","Steer Left","Steer Right"]:
+        Input.action_release(action)
+
+func _back_on_road() -> void:
+    var at: Vector2 = ride.road.sample_baked(ride.at)
+    var way: Vector2 = (ride.road.sample_baked(fposmod(ride.at+4.0,ride.road.get_baked_length()))-at).normalized()
+    lab._teleport(Vector3(at.x,_ground_y(at.x,at.y)+0.9,at.y),atan2(-way.x,-way.y))
+    ride.slow = -3.0
+
+func _steer(dt: float) -> void:
+    var road: Curve2D = ride.road
+    var whole := road.get_baked_length()
+    var place := Vector2(lab.car.global_position.x,lab.car.global_position.z)
+    var nose := -Vector2(lab.car.global_basis.z.x,lab.car.global_basis.z.z).normalized()
+    var speed: float = lab.car.linear_velocity.length()
+    # The nearest place only a little ahead: where the road crosses itself the whole of it has two.
+    var best := INF
+    var from: float = ride.at
+    for i in 13:
+        var d := place.distance_to(road.sample_baked(fposmod(from+i*0.5,whole)))
+        if d<best:
+            best = d
+            ride.at = fposmod(from+i*0.5,whole)
+    var guide := road.sample_baked(fposmod(ride.at+5.0+speed*0.6,whole))-place
+    var turn := nose.angle_to(guide) # right is positive: z looks down on the map
+    var wheel := clampf(atan(5.0*sin(turn)/maxf(guide.length(),1.0))/0.6,-1.0,1.0)
+    Input.action_release("Steer Left" if wheel>0.0 else "Steer Right")
+    Input.action_press("Steer Right" if wheel>0.0 else "Steer Left",absf(wheel))
+    var bend := absf(nose.angle_to(road.sample_baked(fposmod(ride.at+16.0,whole))-road.sample_baked(fposmod(ride.at+12.0,whole))))
+    var goal := lerpf(8.5,4.0,clampf(bend/0.8,0.0,1.0))
+    if speed>goal+1.0:
+        Input.action_release("Throttle")
+        Input.action_press("Brakes",0.35)
+    else:
+        Input.action_release("Brakes")
+        Input.action_press("Throttle",clampf((goal-speed)*0.4+0.3,0.0,1.0))
+    ride.slow = ride.slow+dt if speed<0.6 or best>9.0 else minf(ride.slow,0.0)
+    if ride.slow>5.0:
+        ride.back += 1
+        ride.at = fposmod(ride.at+15.0,whole) # past what has stopped it
+        _back_on_road()
 
 ## The first seconds of a new process: start, first drive, first night, first winter, first tracks in
 ## grass and snow, first water and wet clay, first tyre smoke, first drive of a snowy night.
