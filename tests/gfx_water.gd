@@ -51,6 +51,7 @@ func _run() -> void:
             contact_once(wheels)
             pool_bounded(wheels)
             teleport_resets(wheels)
+        an_entry_waits_for_a_ring()
     course.free()
     flow_does_not_jump()
     shaders_are_cheap()
@@ -234,7 +235,7 @@ func profiles_give_their_material() -> void:
         "water_detail: the full water on a PC, the simple one on phones and in every browser")
     check(shader_of(mill())==Fords.SIMPLE and shader_of(stone())==Fords.SIMPLE,"without a profile the water is the simple one")
     var fords: Node3D = course.fords
-    fords.set_light({&"daylight":Vector3(0.1,0.2,0.3)})
+    fords.set_light({&"daylight":Vector3(1.1,1.2,1.3)})
     var nodes := Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
     var gone: Array[WeakRef] = []
     for profile: Dictionary in [phone,pc,phone]:
@@ -242,7 +243,7 @@ func profiles_give_their_material() -> void:
             gone.append(weakref(fords.mesh_of(id).material_override))
             fords.bind_ford(id,fords.mesh_of(id),fords.length_of(id),profile)
             var material: ShaderMaterial = fords.mesh_of(id).material_override
-            check(shader_of(fords.mesh_of(id))==(Fords.FULL if profile.water_detail else Fords.SIMPLE) and material.get_shader_parameter("daylight")==Vector3(0.1,0.2,0.3),
+            check(shader_of(fords.mesh_of(id))==(Fords.FULL if profile.water_detail else Fords.SIMPLE) and material.get_shader_parameter("daylight")==Vector3(1.1,1.2,1.3),
                 "the %s profile: the %s ford has its shader and the light that shines" % [profile.id,id])
             check(fords.is_processing()!=profile.water_detail,"the %s profile %s the lamps of the van" % [profile.id,"leaves the engine" if profile.water_detail else "follows"])
             check((material.get_shader_parameter("current")!=null)==profile.water_detail,"the %s profile %s the map of the stream" % [profile.id,"loads" if profile.water_detail else "does not load"])
@@ -360,6 +361,31 @@ func teleport_resets(wheels: PackedVector2Array) -> void:
     roll(fords,wheels,there+Vector3(0.1,0,0.3),3.0)
     check(at_wheels.call(there+Vector3(0.1,0,0.1)),"teleport_resets: a wheel that bounces does not enter anew (%d)" % rings(fords).size())
     fords.clear_waves()
+
+## A wheel that comes back slowly while every ring still shows: it waits for one, and then enters with a whole circle.
+func an_entry_waits_for_a_ring() -> void:
+    var place := Vector3(468,STONE_Y+0.02,65)
+    var water := MeshInstance3D.new()
+    water.mesh = stone().mesh
+    var waves := Watched.new()
+    waves.car = RigidBody3D.new()
+    waves.bind_ford(&"stone",water,course.fords.length_of(&"stone"),{})
+    waves.push_contact(5,place,Vector3(0,0,1),FRAME)
+    for i in 30: waves.advance(FRAME)
+    for i in 4:
+        for wheel in 4: waves.push_contact(wheel,place+Vector3(3+wheel*3,0,i*2),Vector3.ZERO,0.1)
+        for k in 4: waves.advance(FRAME)
+    waves.left = 0
+    waves.circles = 0
+    var waited := -1
+    for i in 24:
+        waves.push_contact(5,place+Vector3(0,0,0.05+i*FRAME),Vector3(0,0,1),FRAME)
+        if waves.left>0 and waited<0: waited = i
+        waves.advance(FRAME)
+    check(waited>0 and waves.left==1 and waves.circles==1,"an_entry_waits_for_a_ring: served after %d frames, %d ring, %d whole circle" % [waited,waves.left,waves.circles])
+    waves.car.free()
+    waves.free()
+    water.free()
 
 ## The number of a ring that the shader needs: where the banks are and how the stream runs.
 func waves_know_the_river() -> void:
@@ -515,6 +541,7 @@ func in_the_game() -> void:
         check(of.call(&"snow")==1.0,"the water hides the snow of the bed")
     game.winter.toggle()
     game.winter.advance(25.0,false)
+    await the_waves_sleep_by_night(game,simple)
     await the_wake_holds_over_stones(game)
     await the_wheels_make_waves(game,simple)
 
@@ -603,6 +630,33 @@ func the_wheels_make_waves(game: Node3D,simple: bool) -> void:
         for i in 30: game._update_mud(0.05); await physics_frame
         check(rings(fords).is_empty() and not waves.visible,"no_wave_on_the_wash_pad: nor on the %s" % place[0])
     the_spray_is_the_old_one(fords)
+
+## With the water of a phone no ring is born by night: it costs more than one sees of it. On a PC they go on.
+func the_waves_sleep_by_night(game: Node3D,simple: bool) -> void:
+    var fords: Node3D = course.fords
+    var waves: Node3D = fords.get_node("WheelWaves")
+    game._teleport(Vector3(468,ground(468,60)+0.64,60),PI)
+    for i in 30: await physics_frame
+    for night: bool in [false,true,false]:
+        if night!=game.day_night.enabled: game.day_night.toggle()
+        game.day_night.advance(2.0,0.0)
+        var alive := 0
+        for i in int(1.5*Engine.physics_ticks_per_second):
+            await physics_frame
+            var ahead: Vector3 = -game.car.global_basis.z
+            game.car.linear_velocity += ahead*(2.0-game.car.linear_velocity.dot(ahead))
+            if i==2: alive = rings(fords).size()
+        var label := "the_waves_sleep_by_night: by %s, %d wheels in the water" % ["night" if night else "day",game.wet_fx.water_sources]
+        if night and simple:
+            check(game.wet_fx.water_sources==4 and alive>3 and rings(fords).is_empty() and not waves.visible,"%s: %d rings live out their time, %d are born, and the node is hidden" % [label,alive,rings(fords).size()])
+        else: check(game.wet_fx.water_sources==4 and rings(fords).size()>3 and waves.visible,"%s: %d rings" % [label,rings(fords).size()])
+    if simple:
+        # Between day and night: about in the middle.
+        game.day_night.toggle()
+        while not fords._dark and game.day_night.blend<1.0: game.day_night.advance(0.01,0.0)
+        check(absf(game.day_night.blend-0.5)<0.15,"the_waves_sleep_by_night: from a night that is %.2f in" % game.day_night.blend)
+        game.day_night.toggle()
+        game.day_night.advance(2.0,0.0)
 
 ## The waves of the game, but what they are told and what they leave is written down.
 class Watched extends Fords:

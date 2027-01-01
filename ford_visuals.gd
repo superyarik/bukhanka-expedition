@@ -31,9 +31,11 @@ const WAVE_FRESH := 0.6  # seconds: where a ring younger than this lies, another
 const WAVE_SEEN := 1.0   # seconds: a ring younger than this still shows and gives way to none
 const WAVE_GAP := 0.3    # seconds: a wheel that is back sooner has only bounced and goes on
 const WAVE_SLOW := 2.0   # metres a second: a slower wheel enters the water with a whole circle
+const WAVE_DARK := 0.75  # green of `daylight`, half way into the night: below it the water of a phone gets no waves
 
 var _bound := {} # id -> Ford
 var _light := {} # the uniforms of the last set_light
+var _dark := false
 var _snow := 0.0
 ## Headlight and fog lamp of one side, if the game has a van: the beam of the first that shines is drawn
 ## on the water that takes no lights. The water shows one beam: with both on, the fog lamp adds nothing to it.
@@ -49,7 +51,7 @@ class Ford:
 
 ## The way of one wheel through the water.
 class Track:
-    var from := Vector3.ZERO # where its last ring was left
+    var from := Vector3.INF  # where its last ring was left. INF: it enters and waits for its first one
     var leads := false       # by this wheel, not by one in front of it
     var pause := 0.0         # seconds until the next may come
     var seen := -INF         # when it last touched the water, on _time
@@ -154,6 +156,7 @@ func _shine(material: ShaderMaterial,beam: SpotLight3D) -> void:
 ## The light of the scene, for the water that has no lights: graphics_lighting.gd hands it over when it changes.
 func set_light(light: Dictionary) -> void:
     _light = light
+    _dark = light.daylight.y < WAVE_DARK
     for id: StringName in _bound:
         for name: StringName in light:
             _bound[id].mesh.material_override.set_shader_parameter(name,light[name])
@@ -185,9 +188,14 @@ static func along(line: PackedVector2Array) -> PackedFloat32Array:
 ## A wheel stands or rolls in the water at p, which lies on its surface, with that velocity over the ground.
 ## wheel_wet_spray.gd tells it once a frame for every contact it has. A ring comes at once, the next after
 ## WAVE_STEP of way and WAVE_PAUSE. Nobody has to tell that a contact is lost: see WAVE_GAP.
+## By night a wave on the water of a phone costs more than one sees of it.
 func push_contact(wheel_id: int,p: Vector3,velocity: Vector3,dt: float) -> void:
+    if _dark and _births.size() == WAVES:
+        return
     var track := _tracks[wheel_id]
-    var enters := _time-track.seen > WAVE_GAP
+    if _time-track.seen > WAVE_GAP:
+        track.from = Vector3.INF
+    var enters := track.from == Vector3.INF
     track.seen = _time
     track.pause = 0.0 if enters else track.pause-dt
     # So far apart that no ring has to give way while it lives: then the wake is whole at any speed.
@@ -195,7 +203,7 @@ func push_contact(wheel_id: int,p: Vector3,velocity: Vector3,dt: float) -> void:
     if not enters and (track.pause > 0.0 or p.distance_squared_to(track.from) < step*step):
         return
     # A wheel that runs in the wake of another one leaves none and goes on from the ring it finds there.
-    var near := _ring_near(p,velocity.normalized(),step*0.75,Vector3.INF if enters else track.from)
+    var near := _ring_near(p,velocity.normalized(),step*0.75,track.from)
     track.leads = near < 0
     _leading = 0
     for other in _tracks:
