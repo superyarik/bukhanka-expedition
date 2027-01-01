@@ -55,6 +55,7 @@ func _run() -> void:
         seen_from()
         await length_by_the_obstacle()
         await weaker_under_a_roof()
+        await no_flash_after_a_pause()
         rays_are_few()
         await nothing_old_after_a_jump()
         await twenty_rounds()
@@ -411,6 +412,32 @@ func weaker_under_a_roof() -> void:
     check(is_equal_approx(fx.strength("head"),open[0]),"weaker_under_a_roof: a roof behind the lamps does not count")
     behind.free()
     await ticks(2)
+
+## Nobody looks for the roof while no lamp burns or no snow falls. What was over the lamps before must not count then:
+## lamps that are switched on again in the garage would flash as in the blizzard outside.
+func no_flash_after_a_pause() -> void:
+    side = aside()
+    for pause: Array in [["the lamps were off",false,1.0],["it did not snow",true,0.0]]:
+        set_lamps(true,true,1.0)
+        rest()
+        var clear: float = fx.strength("head")
+        set_lamps(true,true,1.0,1.0)
+        rest(1.0,1.0)
+        var open: float = fx.strength("head")
+        set_lamps(pause[1],pause[1],1.0,pause[2]) # in the open
+        var roof := wall_at(0.0,Vector3(12,0.4,14))
+        roof.position += Vector3(0,4,0)
+        await ticks(2)
+        rest(1.0,pause[2])
+        set_lamps(true,true,1.0,1.0)
+        check(is_equal_approx(fx.strength("head"),clear),"no_flash_after_a_pause: %s: under the roof %.3f at once, in the open %.3f" % [pause[0],fx.strength("head"),open])
+        # And the other way: in the garage the lamps go out, outside they are as in the blizzard at once.
+        set_lamps(pause[1],pause[1],1.0,pause[2])
+        roof.free()
+        await ticks(2)
+        rest(1.0,pause[2])
+        set_lamps(true,true,1.0,1.0)
+        check(is_equal_approx(fx.strength("head"),open),"no_flash_after_a_pause: %s: out again %.3f at once" % [pause[0],fx.strength("head")])
 
 func rays_are_few() -> void:
     var count := func(night: float, seconds: float, step: float, snow := 0.0) -> int:

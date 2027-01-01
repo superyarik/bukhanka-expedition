@@ -133,6 +133,8 @@ func update(dt: float, night: float, snow: float, eye: Vector3) -> void:
         on.append(id)
     if snow>0.0 and not on.is_empty():
         snow *= _sky(dt,tick,pairs[on[0]])
+    else: # nobody looks up: a roof may come before the lamps burn or the snow falls again
+        open_sky = -1.0
     for id: String in on:
         var pair: Pair = pairs[id]
         var longest := reach(id,snow)
