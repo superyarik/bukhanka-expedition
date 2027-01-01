@@ -29,6 +29,7 @@ const GraphicsProfile = preload("res://graphics_profile.gd")
 const GraphicsSettings = preload("res://graphics_settings.gd")
 const GraphicsSwitch = preload("res://graphics_switch.gd")
 const GraphicsMenu = preload("res://graphics_menu.gd")
+const GraphicsGuard = preload("res://graphics_guard.gd")
 const GroundVisuals = preload("res://ground_visuals.gd")
 const GraphicsLighting = preload("res://graphics_lighting.gd")
 const LampHalos = preload("res://lamp_halos.gd")
@@ -470,6 +471,15 @@ func _start_graphics(env: Environment, sun: DirectionalLight3D) -> void:
     if course.fords != null:
         course.fords.beams.assign([lamps.beams[0],lamps.fog_beams[0]])
     graphics.start(self,env,sun)
+    if GraphicsGuard.wanted():
+        _guard_graphics()
+
+## «Авто» steps down on a slow PC.
+func _guard_graphics() -> void:
+    var guard := GraphicsGuard.new()
+    guard.name = "GraphicsGuard"
+    guard.setup(graphics,_notify)
+    add_child(guard)
 
 func _warm_shaders() -> void:
     # What shows up later: the snow, the spray of the ford and the tyre smoke.

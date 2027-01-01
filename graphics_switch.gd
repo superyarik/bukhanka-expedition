@@ -8,6 +8,7 @@ extends Node
 ## Once for the last of quick requests, always after `request` has returned: ask first or connect first, both are safe.
 ## With an error the graphics before it are back.
 signal settled(choice: StringName, error: Error)
+signal started # `busy` is true from now on, until `settled`
 
 const Settings = preload("res://graphics_settings.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
@@ -27,6 +28,7 @@ var settings: Settings
 var choice := &"auto"   # of the player or of the command line: one of Settings.CHOICES
 var profile: Dictionary # in force, of graphics_profile.gd
 var busy := false
+var slow := false # graphics_guard.gd has measured this computer: for the rest of the run «Авто» is «Экономный»
 ## Each takes the new profile and the former one, and returns an Error. To take it back it is called the other way round.
 var steps: Array[Callable] = [_shaders,_props,_ground,_van,_water,_air,_halos,_beams,_dust,_grass,_trees]
 var _game: Node3D # lab.gd
@@ -59,6 +61,10 @@ static func first_choice(args: PackedStringArray, saved: StringName) -> StringNa
 static func resolve(asked: StringName) -> Dictionary:
     return GraphicsProfile.resolve(asked,MobileQuality.wanted(),OS.has_feature("web"))
 
+## What it means in this run.
+func meant(asked: StringName) -> Dictionary:
+    return resolve(&"mobile" if slow and asked == &"auto" else asked)
+
 ## The files of a profile that are not in the memory of every game.
 static func files(wanted: Dictionary) -> PackedStringArray:
     var list := GroundVisuals.files(wanted)+Forest.files(wanted)+Fords.files(wanted)
@@ -83,22 +89,24 @@ func start(game: Node3D, env: Environment, sun: DirectionalLight3D) -> void:
         step.call(profile,{})
 
 ## The last of quick requests wins. A name that is not one of Settings.CHOICES asks for nothing. Without `keep` it is
-## for this run only: `choice` and the file stay what the player has chosen.
+## for this run only: `choice` and the file stay what the player has chosen, and it never pushes out a request of the
+## player that still waits.
 func request(wanted: StringName, keep := true) -> void:
-    if wanted not in Settings.CHOICES:
+    if wanted not in Settings.CHOICES or (not keep and _keep and _next != &""):
         return
     _next = wanted
     _keep = keep
     if busy:
         return
     busy = true
+    started.emit()
     var chosen := false
     while true:
         await _frame()
         var asked := _next
         var kept := _keep
         _next = &""
-        var error := await _change(resolve(asked))
+        var error := await _change(meant(asked))
         if error == OK and kept:
             choice = asked
             chosen = true

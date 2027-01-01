@@ -8,6 +8,7 @@ const Settings = preload("res://graphics_settings.gd")
 const Switch = preload("res://graphics_switch.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
 const Menu = preload("res://graphics_menu.gd")
+const Guard = preload("res://graphics_guard.gd")
 const TEST_FILE := "user://graphics-test.cfg" # of every game that a test starts
 const OTHERS := ["user://settings.cfg","user://logbook.cfg","user://expedition-best-v2.cfg"]
 const BOAT := 2 # a trailer
@@ -121,13 +122,45 @@ func package_has_the_files() -> void:
     for file: String in filters["Android"].filter(func(filter: String) -> bool: return filter.begins_with("art/")):
         check("res://"+file in of_pc,"package_has_the_files: the list of a PC knows of %s" % file)
 
+# ---------------------------------------------------------------------------- the guard of «Авто», by its numbers
+
+func guard_decides() -> void:
+    for case: Array in [[23.0,&"balanced",&"mobile"],[22.1,&"balanced",&"mobile"],[22.0,&"balanced",&"balanced"],[21.0,&"balanced",&"balanced"],[8.3,&"mobile",&"mobile"],
+        [23.0,&"ultra",&"ultra"],[500.0,&"ultra",&"ultra"],[500.0,&"mobile",&"mobile"]]: # «Высокий» is always the player's own
+        var got := GraphicsProfile.guard(case[0],case[1])
+        check(got==case[2],"guard: %.1f ms with %s: %s" % [case[0],case[1],got])
+
+## A frame that waits for a slow screen is long, and the computer is idle. [Hz of the screen, cap of the engine, period]
+func guard_and_slow_screens() -> void:
+    for screen: Array in [[24.0,0,41.7],[30.0,0,33.3],[40.0,0,25.0],[48.0,0,20.8],[50.0,0,20.0],[59.94,0,16.7],[144.0,30,33.3],[144.0,48,20.8]]:
+        var period: float = screen[2]
+        var idle := GraphicsProfile.guard(Guard.at_60_hz(period*1.1,screen[0],screen[1]),&"balanced")
+        var late := GraphicsProfile.guard(Guard.at_60_hz(period*2.0,screen[0],screen[1]),&"balanced")
+        check(idle==&"balanced" and late==&"mobile","guard: %.0f Hz, cap %d: %.1f ms is a computer that waits, %.1f ms one that comes late" % [screen[0],screen[1],period*1.1,period*2.0])
+    for screen: Array in [[60.0,0],[75.0,0],[120.0,0],[144.0,0],[0.0,0],[-1.0,0],[144.0,90]]: # 0 and -1: the system does not know
+        var at := func(ms: float) -> StringName: return GraphicsProfile.guard(Guard.at_60_hz(ms,screen[0],screen[1]),&"balanced")
+        check(at.call(21.9)==&"balanced" and at.call(22.1)==&"mobile","guard: %.0f Hz, cap %d: the limit is 22 ms" % screen)
+
+func guard_has_its_place() -> void:
+    var none := PackedStringArray()
+    check(Guard.wanted(none,none,false) and Guard.wanted(PackedStringArray(["--path","."]),PackedStringArray(["--touch","--gfx-disable=haze"]),false),"guard: it watches a PC")
+    check(not Guard.wanted(none,none,true),"guard: not a phone, a tablet or a browser")
+    for arg in ["--script","-s"]:
+        check(not Guard.wanted(PackedStringArray([arg,"res://tools/perf/graphics_route.gd"]),none,false),"guard: not a test and not the stand of tools/perf (%s)" % arg)
+    for arg in ["--gfx-profile=balanced","--gfx-profile=auto","--mobile-quality"]:
+        check(not Guard.wanted(none,PackedStringArray([arg]),false),"guard: not with %s" % arg)
+
 # ---------------------------------------------------------------------------- the running game
+
+## Does not hang when nothing is on its way.
+func settled() -> void:
+    if game.graphics.busy:
+        await game.graphics.settled
 
 ## The last request is in place, and a few frames more: what is freed with queue_free is gone.
 func change(choice: StringName) -> void:
     game.apply_graphics(choice)
-    if game.graphics.busy:
-        await game.graphics.settled
+    await settled()
     await ticks(4)
 
 ## Everything that a profile may change, by node: shadow and range of what is drawn, lamps, sun, the view.
@@ -496,10 +529,170 @@ func a_request_that_is_not_kept() -> void:
     var saved := bytes(TEST_FILE)
     var auto: StringName = game.graphics.profile.id
     game.graphics.request(&"ultra",false)
-    await game.graphics.settled
+    await settled()
     check(game.graphics.profile.id==&"ultra" and game.graphics.choice==&"auto" and bytes(TEST_FILE)==saved,"a_request_that_is_not_kept: in force %s, chosen %s, the file as it was" % [game.graphics.profile.id,game.graphics.choice])
     await change(&"auto")
     check(game.graphics.profile.id==auto,"a_request_that_is_not_kept: «Авто» asked again is %s" % auto)
+
+## The player's own request waits for its turn: nobody who asks for this run only may push it out.
+func the_players_request_is_kept() -> void:
+    await change(&"balanced")
+    game.apply_graphics(&"ultra")
+    game.graphics.request(&"mobile",false)
+    await settled()
+    check(game.graphics.choice==&"ultra" and game.graphics.profile.id==&"ultra" and Settings.new(TEST_FILE).load_choice()==&"ultra","the_players_request_is_kept: «Высокий» is in force and in the file, not %s" % game.graphics.profile.id)
+    game.graphics.request(&"mobile",false) # the kept one has been served: it stands in nobody's way
+    game.graphics.request(&"balanced",false)
+    await settled()
+    check(game.graphics.profile.id==&"balanced" and game.graphics.choice==&"ultra","the_players_request_is_kept: later requests for this run are served, the last one wins")
+
+# ---------------------------------------------------------------------------- the guard of «Авто» at work
+
+var clock := 0 # of the frames that the guard is fed with, in microseconds, long before those that the test itself has
+var drawn := 0
+
+## Seconds of such frames, all within one frame of the test. Stops when the guard asks. Returns the seconds it took.
+func drive(guard: Node, seconds: float, frame_ms: float, seen := true) -> float:
+    var from := clock
+    while clock-from<seconds*1e6 and not game.graphics.busy:
+        clock += int(frame_ms*1000.0)
+        drawn += int(seen)
+        guard.take(clock,drawn)
+    return (clock-from)/1e6
+
+## A guard as the game makes it, in «Авто» and with the window in front. Feed it in the same frame.
+func new_guard() -> Node:
+    var former := game.get_node_or_null("GraphicsGuard")
+    if former!=null:
+        former.free()
+    game.graphics.slow = false
+    await change(&"auto")
+    game._guard_graphics()
+    var guard: Node = game.get_node("GraphicsGuard")
+    guard.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+    clock = -2000000000
+    return guard
+
+func guard_steps_down() -> void:
+    check(game.get_node_or_null("GraphicsGuard")==null,"guard: a game that a test starts has none")
+    if phone:
+        return
+    var saved := PackedByteArray()
+    var guard := await new_guard()
+    saved = bytes(TEST_FILE)
+    check(guard.is_processing(),"guard: in «Авто» it watches")
+    drive(guard,60.0,16.7)
+    check(not game.graphics.busy and guard.is_processing(),"guard: a minute at 60 Hz: it goes on watching and does nothing")
+    # Warm-up: 15 s that were really drawn, then 10 s.
+    guard = await new_guard()
+    drive(guard,40.0,30.0,false)
+    check(not game.graphics.busy,"guard: what is not drawn is no warm-up")
+    var took := drive(guard,60.0,30.0)
+    check(game.graphics.busy and took>24.9 and took<25.3,"guard: 30 ms: it asks after 15 s and 10 s (%.1f)" % took)
+    check(not guard.is_processing(),"guard: and then it has done its work")
+    game._notify("-")
+    await settled()
+    check(game.graphics.choice==&"auto" and wears(GraphicsProfile.resolve(&"mobile",false,false)).is_empty() and bytes(TEST_FILE)==saved,"guard: «Экономный» is in force, the choice is «Авто», the file is as it was")
+    check(game.message.text==Guard.WORDS and "Экономный" in Guard.WORDS,"guard: it says so: %s" % game.message.text)
+    await key(KEY_COMMA)
+    check("сейчас: Экономный" in game.graphics_menu.note(0),"guard: and so does the menu: %s" % game.graphics_menu.note(0))
+    await key(KEY_ESCAPE)
+    # The same run: what the player chooses holds, and «Авто» has learned.
+    game._notify("-")
+    for choice: StringName in [&"auto",&"ultra",&"balanced",&"auto"]:
+        await change(choice)
+        check(game.graphics.choice==choice and game.graphics.profile.id==(&"mobile" if choice==&"auto" else choice) and not guard.is_processing(),"guard: afterwards %s is %s" % [choice,game.graphics.profile.id])
+        if choice==&"ultra":
+            await key(KEY_COMMA)
+            check("будет: Экономный" in game.graphics_menu.note(0),"guard: the menu tells what «Авто» would be now: %s" % game.graphics_menu.note(0))
+            await key(KEY_ESCAPE)
+    check(game.message.text=="-","guard: one notice in a run")
+
+func guard_looks_again() -> void:
+    var breaks := {"the window out of focus":func(guard: Node) -> void:
+            guard.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+            check(not guard.is_processing(),"guard: it rests while the window is not in front")
+            guard.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN),
+        "a pause":func(guard: Node) -> void:
+            guard.notification(Node.NOTIFICATION_PAUSED)
+            guard.notification(Node.NOTIFICATION_UNPAUSED),
+        "a hidden window":func(guard: Node) -> void: drive(guard,0.1,30.0,false),
+        "another graphics":func(_guard: Node) -> void: game.graphics.settled.emit(&"auto",OK)}
+    for what: String in breaks:
+        var guard := await new_guard()
+        drive(guard,24.0,30.0)
+        breaks[what].call(guard)
+        check(guard.is_processing(),"guard: %s is over, it watches again" % what)
+        drive(guard,9.5,30.0)
+        check(not game.graphics.busy,"guard: after %s it looks for 10 s anew" % what)
+        drive(guard,1.0,30.0)
+        check(game.graphics.busy,"guard: and then it asks")
+        await settled()
+    # One long frame is a load; a computer that has only such frames needs help more than any other.
+    var guard := await new_guard()
+    drive(guard,20.0,16.7)
+    drive(guard,3.0,3000.0)
+    drive(guard,20.0,16.7)
+    check(not game.graphics.busy,"guard: one frame of 3 s among fast ones does nothing")
+    drive(guard,40.0,300.0)
+    check(game.graphics.busy,"guard: frames of 300 ms all the time do")
+    await settled()
+
+func guard_and_the_player() -> void:
+    var guard := await new_guard()
+    await change(&"ultra")
+    check(not guard.is_processing(),"guard: nothing runs in a frame while the player's own choice is in force")
+    await change(&"auto")
+    check(guard.is_processing(),"guard: with «Авто» it watches again")
+    # The player asks in the same frame, after the guard and before it.
+    for choice: StringName in [&"balanced",&"mobile",&"auto"]:
+        guard = await new_guard()
+        game._notify("-")
+        drive(guard,30.0,30.0)
+        game.apply_graphics(choice)
+        await settled()
+        check(game.graphics.choice==choice and Settings.new(TEST_FILE).load_choice()==choice and game.graphics.profile.id==(&"balanced" if choice==&"balanced" else &"mobile"),"guard: in the same frame the player chooses %s after it: %s is in force" % [choice,game.graphics.profile.id])
+        check((game.message.text==Guard.WORDS)==(choice==&"auto"),"guard: it speaks of its own work only (%s: %s)" % [choice,game.message.text])
+    guard = await new_guard()
+    drive(guard,24.0,30.0)
+    game.apply_graphics(&"ultra")
+    for i in 400:
+        clock += 30000
+        drawn += 1
+        guard.take(clock,drawn)
+    await settled()
+    check(game.graphics.choice==&"ultra" and game.graphics.profile.id==&"ultra" and not game.graphics.slow,"guard: a switch of the player is on its way: it does not ask")
+    # A step fails: the former graphics stay, and it does not try again.
+    guard = await new_guard()
+    game._notify("-")
+    var fail := func(to: Dictionary,_from: Dictionary) -> Error: return ERR_BUG if to.id==&"mobile" else OK
+    game.graphics.steps.append(fail)
+    drive(guard,30.0,30.0)
+    await settled()
+    game.graphics.steps.erase(fail)
+    check(game.graphics.profile.id==&"balanced" and game.graphics.choice==&"auto" and game.message.text=="-" and not guard.is_processing(),"guard: a switch that fails: «Сбалансированный» stays, no notice, no second try")
+    # It steps down while the player reads the menu: the menu says why it does not answer.
+    guard = await new_guard()
+    await key(KEY_COMMA)
+    var shown: Control = game.graphics_menu
+    var said: Array[String] = []
+    var look := func() -> void: said.append(shown.words())
+    shown.draw.connect(look)
+    await process_frame
+    said.clear()
+    guard.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+    drive(guard,30.0,30.0)
+    await process_frame
+    await process_frame
+    check(game.graphics.busy and "Меняю графику…" in said,"guard: the open menu is drawn anew when it begins: %s" % [said])
+    await settled()
+    await process_frame
+    check(open() and said[-1]!="Меняю графику…" and "сейчас: Экономный" in shown.note(0),"guard: and when it is done; it stays open")
+    shown.draw.disconnect(look)
+    await key(KEY_ESCAPE)
+    guard.free()
+    game.graphics.slow = false
+    await change(&"auto")
 
 # ---------------------------------------------------------------------------- the menu «Графика»
 
@@ -881,8 +1074,13 @@ func in_the_game() -> void:
     await the_answer_comes_later()
     await wrong_names_do_nothing()
     await a_request_that_is_not_kept()
+    await the_players_request_is_kept()
     await error_gives_back()
     await menu()
+    await guard_steps_down()
+    if not phone:
+        await guard_looks_again()
+        await guard_and_the_player()
     await labels_fit()
     await failed_save()
     if phone:
@@ -903,6 +1101,9 @@ func _run() -> void:
         roundtrip_settings()
         package_has_the_files()
         menu_words_fit()
+        guard_decides()
+        guard_and_slow_screens()
+        guard_has_its_place()
     await in_the_game()
     print("GFX_PROFILES failures=",failures)
     quit(1 if failures else 0)

@@ -47,6 +47,7 @@ func setup(switch: GraphicsSwitch, ask: Callable, notify: Callable, touch: bool)
     _frame.bg_color = Color(0.04,0.10,0.095,0.98)
     _frame.set_corner_radius_all(10)
     graphics.settled.connect(_on_settled)
+    graphics.started.connect(queue_redraw) # also by graphics_guard.gd, while the player reads
 
 func open() -> void:
     picked = graphics.choice if _asked == &"" else _asked
@@ -84,7 +85,7 @@ func note(index: int) -> String:
         return words
     if graphics.choice == &"auto":
         return words+NOW+NAMES[graphics.profile.id]
-    return words+LATER+NAMES[GraphicsSwitch.resolve(&"auto").id]
+    return words+LATER+NAMES[graphics.meant(&"auto").id]
 
 ## The line over the buttons.
 func words() -> String:

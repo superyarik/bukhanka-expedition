@@ -30,6 +30,8 @@ const GRASS_RATIO_BALANCED := 0.6
 const GRASS_TO_M := 25.0
 const GRASS_TO_BALANCED_M := 45.0
 const GRASS_TO_ULTRA_M := 60.0
+# A PC that needs more for one frame in twenty gets «Экономный» from «Авто» (graphics_guard.gd).
+const SLOW_MS := 22.0
 # Low haze (atmosphere_fx.gd): none, the engine's height fog, or that and soft layers over the water.
 enum {HAZE_NONE,HAZE_FOG,HAZE_LAYERS}
 
@@ -60,6 +62,11 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     # A browser has the trees, the water and the haze of a phone, for the same reasons.
     return {"id":id,"ssao":false,"glow":not web,"beams":not web,"van_shade":true,"ground_detail":not web,"water_detail":not web,
         "haze":HAZE_FOG if web else HAZE_LAYERS,"shadow_m":shadow_m,"scale_3d":1.0,"in_post":false}.merged(_forest(not web)).merged(_grass(id,web)).merged(_puffs(not web))
+
+## What «Авто» should be on a PC whose frames take `p95_ms`, when it is `current` now: one step down, never up.
+## «Высокий» is never Auto's own.
+static func guard(p95_ms: float, current: StringName) -> StringName:
+    return &"mobile" if current == &"balanced" and p95_ms > SLOW_MS else current
 
 ## "forest_detail" is the trees of cards near the camera. Their meshes and atlas are not in the Android and
 ## web packages either: without it only the two opaque levels are there, handed over at "lod_near_m".
