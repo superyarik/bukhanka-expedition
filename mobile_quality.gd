@@ -64,6 +64,12 @@ static func fit_device(game: Node3D) -> void:
                 if glass!=null and glass.resource_name.begins_with("Clear glazing"):
                     glass.disable_receive_shadows = true
     apply(game)
+    # One map for the whole reach of the sun's shadow. With two the shader reads both at every pixel, ten samples for
+    # five, and the van is drawn into both: 4 to 5 ms of 40 on a hot weak phone. The edges are a little softer. Who has
+    # chosen other graphics for his phone keeps two: one is too coarse for their reach.
+    if game.graphics.profile.id==&"mobile":
+        for sun: DirectionalLight3D in game.find_children("*","DirectionalLight3D",true,false):
+            _put(sun,&"directional_shadow_mode",DirectionalLight3D.SHADOW_ORTHOGONAL)
 
 ## What a phone changes with the graphics too: the 3D scale, and the near split of the sun, which is a share of the
 ## whole reach of its shadow.

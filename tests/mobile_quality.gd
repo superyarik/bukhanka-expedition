@@ -49,6 +49,7 @@ func _run() -> void:
     current_scene = game
     await ticks(120)
     var viewport := root.get_viewport()
+    var env: Environment = (game.find_children("*","WorldEnvironment",true,false)[0] as WorldEnvironment).environment
     check(not MobileQuality.wanted() and is_equal_approx(viewport.scaling_3d_scale,1.0) and Engine.max_fps==0,
         "desktop keeps full 3D resolution and no FPS cap")
     var sun: DirectionalLight3D = game.find_children("*","DirectionalLight3D",true,false)[0]
@@ -73,13 +74,20 @@ func _run() -> void:
     check(outside>500 and lit_by(lamp,game.course).size()==outside,"desktop: the lamp of the cabin reaches the ground as well")
     var changed := MobileQuality.apply(game)
     # As the game goes on: the owner of the lighting puts the phone's profile over its limits.
-    var env: Environment = (game.find_children("*","WorldEnvironment",true,false)[0] as WorldEnvironment).environment
     GraphicsLighting.new().apply(env,sun,GraphicsProfile.resolve(&"mobile",true,false))
     check(not env.ssao_enabled and not env.glow_enabled,"phone: no SSAO, no glow")
     check(is_equal_approx(viewport.scaling_3d_scale,MobileQuality.SCALE_3D) and viewport.scaling_3d_mode==Viewport.SCALING_3D_MODE_BILINEAR,
         "phone renders 3D at 0.7 scale")
+    # The sharp near split must hold the van and its trailer at the default orbit zoom
+    # (7.9 m plus half the van, with margin), otherwise their shadows fall into the coarse far split.
+    var farthest_van: float = game.ORBIT_DEFAULT_DISTANCE+2.3+1.5
+    check(sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS and sun.directional_shadow_split_1*sun.directional_shadow_max_distance>=farthest_van,
+        "«Экономный» on a PC: 2 splits of the sun shadow, the near one covers the van and trailer: %.1f m >= %.1f m" % [sun.directional_shadow_split_1*sun.directional_shadow_max_distance,farthest_van])
     check(Engine.max_fps==0 and ground.specular_mode==BaseMaterial3D.SPECULAR_SCHLICK_GGX and panes.keys().all(func(glass: StandardMaterial3D) -> bool: return not glass.disable_receive_shadows),
         "«Экономный» on a PC does not bring the frame cap of a phone, nor another shader of the earth and of the glass")
+    MobileQuality.fit_device(game) # its own graphics are «Сбалансированный»
+    check(sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,"a phone that starts with other graphics: 2 splits for their longer shadow")
+    game.graphics.profile = GraphicsProfile.resolve(&"mobile",true,false)
     MobileQuality.fit_device(game)
     check(ground.specular_mode==BaseMaterial3D.SPECULAR_DISABLED and ground.diffuse_mode==BaseMaterial3D.DIFFUSE_BURLEY,
         "phone ground: no specular, the Burley diffuse stays")
@@ -96,13 +104,11 @@ func _run() -> void:
         var lit := panes.keys().filter(func(glass: StandardMaterial3D) -> bool: return not glass.disable_receive_shadows)
         check(panes.size()>=6 and lit.is_empty(),"phone: no glass of a van takes a shadow, vehicle %d: %s" % [variant,lit.map(func(glass: StandardMaterial3D) -> String: return str(panes[glass]))])
     check(shaders_of(panes).size()==looks.size(),"phone: the glass has as many shaders as on a desktop: %d" % looks.size())
-    check(sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS and is_equal_approx(sun.directional_shadow_max_distance,35.0),
-        "phone sun shadow: 2 splits, 35 m")
-    # The sharp near split must hold the van and its trailer at the default orbit zoom
-    # (7.9 m plus half the van, with margin), otherwise their shadows fall into the coarse far split.
-    var farthest_van: float = game.ORBIT_DEFAULT_DISTANCE+2.3+1.5
-    check(sun.directional_shadow_split_1*sun.directional_shadow_max_distance>=farthest_van,
-        "near shadow split covers the van and trailer: %.1f m >= %.1f m" % [sun.directional_shadow_split_1*sun.directional_shadow_max_distance,farthest_van])
+    check(sun.directional_shadow_mode==DirectionalLight3D.SHADOW_ORTHOGONAL and is_equal_approx(sun.directional_shadow_max_distance,35.0),
+        "phone sun shadow: one map for all of its 35 m")
+    GraphicsLighting.new().apply(env,sun,GraphicsProfile.resolve(&"ultra",true,false))
+    check(is_equal_approx(sun.directional_shadow_max_distance,35.0),"and no more of them when it changes the graphics in the game")
+    GraphicsLighting.new().apply(env,sun,GraphicsProfile.resolve(&"mobile",true,false))
     check(MobileQuality.SHADOW_FILTER==RenderingServer.SHADOW_QUALITY_SOFT_LOW,"phone shadows are filtered, not hard-edged")
     check(game.lamps.beams.size()>0 and game.lamps.beams.all(func(b: SpotLight3D) -> bool: return not b.shadow_enabled and b.spot_range<=70.0),
         "headlights cast no shadow and reach 70 m on phones")

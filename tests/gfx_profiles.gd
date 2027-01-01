@@ -250,12 +250,12 @@ func wears(want: Dictionary) -> Array:
             if material!=null and part.mesh.surface_get_format(i)&Mesh.ARRAY_FORMAT_COLOR and material.vertex_color_use_as_albedo!=(want.van_shade or paint):
                 shaded += 1
     say.call(shaded==0,"van shade or paint wrong on %d surfaces" % shaded)
-    say.call(is_equal_approx(root.scaling_3d_scale,want.scale_3d) and is_equal_approx(game.day_night.sun.directional_shadow_max_distance,want.shadow_m),"scale or shadow")
+    say.call(is_equal_approx(root.scaling_3d_scale,want.scale_3d) and is_equal_approx(game.day_night.sun.directional_shadow_max_distance,minf(want.shadow_m,35.0) if phone else want.shadow_m),"scale or shadow")
     say.call(root.msaa_3d==edges(want),"smooth edges")
     # A phone keeps these with every profile: another value is another shader of everything in sight.
     var spare: bool = phone or want.id==&"mobile"
     var beams: Array = game.lamps.beams+game.lamps.fog_beams
-    say.call((game.day_night.sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)==spare and beams.any(func(b: SpotLight3D) -> bool: return b.shadow_enabled)!=spare,"splits of the sun or shadow of the headlamps")
+    say.call(game.day_night.sun.directional_shadow_mode==splits(want) and beams.any(func(b: SpotLight3D) -> bool: return b.shadow_enabled)!=spare,"splits of the sun or shadow of the headlamps")
     say.call((game.course.ground_material().specular_mode==BaseMaterial3D.SPECULAR_DISABLED)==phone,"specular of the earth")
     var panes := {}
     for van: Node in [game.car,game.garage,game.mountain_fleet]:
@@ -369,9 +369,13 @@ func settle_in(place: String) -> void:
                 if i>10 and not game.bus.locked(): break
     await ticks(150)
 
+## How many maps the shadow of the sun has: one on a phone that has started with «Экономный», with any graphics then.
+func splits(of: Dictionary) -> DirectionalLight3D.ShadowMode:
+    return DirectionalLight3D.SHADOW_ORTHOGONAL if phone else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if of.id==&"mobile" else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+
 ## What decides together which shaders the whole picture needs.
 func pipeline(of: Dictionary) -> Array:
-    return [of.scale_3d<1.0,phone or of.id==&"mobile",edges(of)]
+    return [of.scale_3d<1.0,splits(of),edges(of)]
 
 ## Five places, four switches in each. A picture without trees or grass would be seen by `watch`, and so would one that
 ## has something of the old graphics and something of the new: nobody has drawn its shaders beforehand.
@@ -382,7 +386,7 @@ func switch_twenty_times() -> void:
     var whole := [[],[]] # of the graphics before the switch and after it
     var watch := func() -> void:
         torn[0] += int(phone and is_equal_approx(root.scaling_3d_scale,1.0) and not game.day_night.env.adjustment_enabled)
-        torn[0] += int([root.scaling_3d_scale<1.0,game.day_night.sun.directional_shadow_mode==DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,root.msaa_3d] not in whole)
+        torn[0] += int([root.scaling_3d_scale<1.0,game.day_night.sun.directional_shadow_mode,root.msaa_3d] not in whole)
         bare[0] += int(game.course.get_node("Forest").get_child_count()==0 or game.course.get_node("Undergrowth").get_child_count()==0)
     whole.assign([pipeline(game.graphics.profile)])
     process_frame.connect(watch)
