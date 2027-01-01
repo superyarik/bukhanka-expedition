@@ -6,6 +6,7 @@ extends Node
 const GraphicsSwitch = preload("res://graphics_switch.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
+const Rehearsal = preload("res://graphics_rehearsal.gd")
 const WARM_UP := 15000000 # microseconds in which the game was really drawn: new places and shaders come then
 const LOOK := 10000000    # of the frames that one answer is made from
 const BAD_LOOKS := 2      # in a row: the shaders of a first night or another program spoil one, a slow PC all of them
@@ -86,9 +87,10 @@ func _begin() -> void:
 func _judge() -> void:
     var hz := _screen_hz()
     var p95 := at_60_hz(_rank(0.95),hz,Engine.max_fps)
+    var beside := Rehearsal.latest > _last-_span and Rehearsal.latest <= _last # the hidden night made frames longer
     _begin()
     var fitting := GraphicsProfile.guard(p95,_graphics.profile.id)
-    if hz != _hz or fitting == _graphics.profile.id or _graphics.busy: # another rate: the window has changed its screen
+    if hz != _hz or beside or fitting == _graphics.profile.id or _graphics.busy: # another rate: the window has changed its screen
         _hz = hz
         _bad = 0
         return

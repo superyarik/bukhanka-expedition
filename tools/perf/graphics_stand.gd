@@ -65,6 +65,8 @@ func run(run_options: Dictionary) -> void:
     print("GFX_INFO,build_world_ms=%d,first_drive_ms=%d" % [build_world_ms,first_drive_ms])
     print("GFX_HEADER,"+HEADER)
     await _choose(StringName(str(options.get("profile",""))))
+    if mode!="cold": # which shows a first start as it is
+        await _rehearsed()
     if mode=="cold":
         await _cold()
     elif mode=="ride":
@@ -248,6 +250,15 @@ func _print_long(frame: int, gap: float, states: Array[Dictionary]) -> void:
     print("GFX_LONG,frame=%d,ms=%.0f,at=%.1f %.1f %.1f,before=%s,then=%s,now=%s" % [frame,gap,at.x,at.y,at.z,
         str(states[0]).replace(",",""),str(states[-2] if states.size()>1 else {}).replace(",",""),str(states[-1]).replace(",","")])
 
+## A PC draws the night beforehand, for 6-11 s after the start and after other graphics (graphics_rehearsal.gd): nothing is
+## measured beside it.
+func _rehearsed() -> void:
+    await _frames(3) # it begins after the next picture
+    var start := Time.get_ticks_msec()
+    while get_tree().root.has_node("Rehearsal") and Time.get_ticks_msec()-start<60000:
+        await get_tree().process_frame
+    print("GFX_INFO,rehearsal_ms=%d%s" % [Time.get_ticks_msec()-start,",still running" if get_tree().root.has_node("Rehearsal") else ""])
+
 ## Other graphics than the game started with, for this run only, as a player would choose them: the frames of the
 ## switch are a row of their own. A game that cannot switch, or that runs them already, stays as it is.
 func _choose(wanted: StringName) -> void:
@@ -257,6 +268,7 @@ func _choose(wanted: StringName) -> void:
         _fail("this game cannot change its graphics")
         return
     await _secs(8.0 if OS.has_feature("mobile") else 3.0)
+    await _rehearsed()
     lab.graphics.request(wanted,false)
     var sample := await _sample(20.0,func() -> bool: return not lab.graphics.busy)
     _row("switch",1,sample,"to="+str(wanted))

@@ -517,14 +517,18 @@ func _warm_shaders() -> void:
     else:
         warmup.let_go()
         _rehearse_night()
+        graphics.started.connect(func() -> void: Rehearsal.give_way(get_viewport()))
+        graphics.settled.connect(func(_choice: StringName, _error: Error) -> void: _rehearse_night())
 
 ## A PC has no warm-up, and the first night of each start would hold the picture for a second and more: with the headlamps
 ## all in sight asks for another shader. They are made now, a thing at a time, in a small picture that nobody sees, while
-## the game goes on.
+## the game goes on, and once more for other graphics.
 func _rehearse_night() -> void:
-    if DisplayServer.get_name()=="headless":
+    if not Rehearsal.draws:
         return
     await RenderingServer.frame_post_draw
+    if graphics.busy or lamps.beams[0].visible:
+        return
     Rehearsal.run(get_viewport().get_camera_3d(),_night_settings(),get_viewport().scaling_3d_scale,get_viewport().msaa_3d,day_night.sun)
 
 ## What the night changes in the shaders, as [object, property, value]: how strong the lamps are does not matter.

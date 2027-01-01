@@ -37,6 +37,87 @@ func rehearse(ended: Array, title: String, gentle: bool) -> void:
 func clean() -> bool:
     return views()==0 and not lamp.visible and sun.layers==1 and lamp.layers==1 and things.all(func(thing: Node) -> bool: return thing.layers==1)
 
+func box_at(parent: Node3D, at: Vector3) -> Node3D:
+    var box := MeshInstance3D.new()
+    box.mesh = BoxMesh.new()
+    box.custom_aabb = AABB(-Vector3.ONE*0.5,Vector3.ONE) # without a renderer a mesh has none, and would be out of view
+    parent.add_child(box)
+    box.position = at
+    return box
+
+## Who drives off at once takes the camera and the lamps along: what they reach then is drawn, whenever it has come.
+func drive_off(drawn: Callable) -> void:
+    things.append(box_at(world,Vector3(14,0,-8))) # not in sight yet
+    await process_frame
+    pictures.clear()
+    slow = true
+    var ended := []
+    rehearse(ended,"night",true)
+    while drawn.call().size()<13 and ended.is_empty(): # all that the start has in sight, but for the last rest
+        await process_frame
+    check(views()==1 and not drawn.call().any(func(p: Array) -> bool: return things[7] in p[0]),"drive_off: one thing is out of sight at the start")
+    pictures.clear()
+    camera.position.x = 5.0
+    lamp.position.x = 5.0
+    while views()>0:
+        await process_frame
+    slow = false
+    var parts := things.map(func(thing: Node) -> Array: return drawn.call().filter(func(p: Array) -> bool: return thing in p[0]).map(func(p: Array) -> bool: return p[1]))
+    check(parts[7]==[true],"drive_off: what comes into sight is drawn too: %s" % [parts[7]])
+    check(parts[6]==[false,true],"drive_off: and once more what comes into the light of the lamp: %s" % [parts[6]])
+    await process_frame
+    check(clean(),"drive_off: and nothing of it is left")
+
+## In the game: other graphics stop the hidden night, and it comes once more when they are in place.
+func in_the_game() -> void:
+    var game: Node3D = load("res://lab.tscn").instantiate()
+    root.add_child(game)
+    current_scene = game
+    for i in 20:
+        box_at(game.chase,Vector3((i%5)-2.0,floorf(i/5.0)-2.0,-9))
+    var log: Array = [] # a picture of each: [view, during a change of graphics]
+    var hear := func() -> void:
+        var view := root.get_node_or_null("Rehearsal")
+        if view!=null: log.append([view.get_instance_id(),game.graphics.busy])
+        if slow: OS.delay_msec(20)
+    RenderingServer.frame_pre_draw.connect(hear)
+    var beat := func() -> void: RenderingServer.frame_post_draw.emit() # there is no renderer that tells of a picture
+    process_frame.connect(beat)
+    slow = true
+    var former := []
+    for choice: StringName in [&"ultra",&"mobile",&"balanced"]:
+        for i in 600:
+            await process_frame
+            if log.size()>2: break
+        var night: int = log[-1][0] if not log.is_empty() else 0
+        check(night!=0 and not log[-1][1] and night not in former,"in_the_game: before %s: a hidden night is at work, and not the former one" % choice)
+        former.append(night)
+        log.clear()
+        game.apply_graphics(choice)
+        while game.graphics.busy:
+            await process_frame
+        check(not log.any(func(one: Array) -> bool: return one[0]==night),"in_the_game: %s: the night gives way at once, %d pictures of it" % [choice,log.filter(func(one: Array) -> bool: return one[0]==night).size()])
+        log.clear()
+    for i in 600:
+        await process_frame
+        if log.size()>2: break
+    check(log.size()>2 and log[-1][0] not in former,"in_the_game: and comes once more")
+    slow = false
+    while root.has_node("Rehearsal"):
+        await process_frame
+    game.day_night.toggle()
+    await create_timer(2.0).timeout
+    log.clear()
+    game.apply_graphics(&"ultra")
+    while game.graphics.busy:
+        await process_frame
+    for i in 30:
+        await process_frame
+    check(log.is_empty() and game.lamps.beams[0].visible,"in_the_game: at night there is nothing to rehearse")
+    process_frame.disconnect(beat)
+    RenderingServer.frame_pre_draw.disconnect(hear)
+    game.queue_free()
+
 func _run() -> void:
     Rehearsal.draws = true
     root.add_child(world)
@@ -47,12 +128,7 @@ func _run() -> void:
     lamp.spot_range = 20.0
     lamp.spot_angle = 10.0
     for i in 7: # the last one stands out of its light
-        var box := MeshInstance3D.new()
-        box.mesh = BoxMesh.new()
-        box.custom_aabb = AABB(-Vector3.ONE*0.5,Vector3.ONE) # without a renderer a mesh has none, and would be out of view
-        box.position = Vector3(i-3.0 if i<6 else 5.0,0,-8)
-        world.add_child(box)
-        things.append(box)
+        things.append(box_at(world,Vector3(i-3.0 if i<6 else 5.0,0,-8)))
     await process_frame
     await process_frame
     RenderingServer.frame_pre_draw.connect(note)
@@ -107,7 +183,11 @@ func _run() -> void:
     all = drawn.call()
     check(all.filter(func(p: Array) -> bool: return p[0].size()==1).size()<=4+2 and all.filter(func(p: Array) -> bool: return p[0].size()==3).size()==4,
         "the night gives way: other graphics need other shaders: %s" % [all.map(func(p: Array) -> int: return p[0].size())])
+    await drive_off(drawn)
+    RenderingServer.frame_pre_draw.disconnect(note)
     world.queue_free()
+    await process_frame
+    await in_the_game()
     await process_frame
     print("GFX_REHEARSAL failures=",failures)
     quit(int(failures>0))
