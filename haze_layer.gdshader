@@ -11,7 +11,7 @@ uniform vec3 tow = vec3(0.0);      // and round its trailer
 
 const float TURN = 6.2831853 / 3600.0; // TIME starts anew after an hour: whole turns until then
 const float SINK = 0.55;           // metres over the ground within which a sheet fades away
-const float MOST = 0.45;           // no sheet hides more than this
+const float MOST = 0.35;           // no sheet hides more than this
 
 varying float cloud;               // 0..1, how much lies here
 varying float over;                // metres over the ground

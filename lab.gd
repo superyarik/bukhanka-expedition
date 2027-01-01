@@ -357,7 +357,7 @@ func _ready() -> void:
         atmosphere = AtmosphereFx.new()
         atmosphere.name = "Atmosphere"
         add_child(atmosphere)
-        atmosphere.setup(world_env.environment)
+        atmosphere.setup(world_env.environment,course)
     lamps = VehicleLamps.new()
     lamps.name = "VehicleLamps"
     car.add_child(lamps)
@@ -886,6 +886,7 @@ func _physics_process(dt: float) -> void:
     if atmosphere != null:
         var eye := chase.global_position
         var roofed := eye.y<TempleLayout.LEVEL+TempleLayout.CHAMBER_HEIGHT and TempleLayout.indoors(Vector2(eye.x,eye.z))
+        atmosphere.flying = flight.active
         atmosphere.update_weather(day_night.blend,winter.haze,eye,roofed)
     if Input.is_action_just_pressed("switch_mode"):
         if free_mode:
