@@ -345,6 +345,39 @@ func in_the_game() -> void:
     game.day_night.toggle()
     game.day_night.advance(2.0,1.0)
     check(of.call(&"snow")==1.0 and of.call(&"sky_low")!=sky,"the winter reaches the water")
+    await no_ruts_under_water(game)
+
+## The full water is clear and is drawn before the ruts in the snow: a rut on the bed would lie over it.
+## No grass grows on the bed, so the summer leaves no ribbon there.
+func no_ruts_under_water(game: Node3D) -> void:
+    var x := -5.0
+    var middle: float = course._stream_z(x)
+    var tracks: Node3D = game.winter.tracks
+    game.winter.toggle()
+    game.winter.advance(25.0,false)
+    game._teleport(Vector3(x,ground(x,middle-9.0)+0.64,middle-9.0),PI)
+    for i in 60:
+        await physics_frame
+    game.set_mode(2,false)
+    Input.action_press("Throttle")
+    for i in 1500:
+        await physics_frame
+        if game.car.position.z>middle+9.0: break
+    Input.action_release("Throttle")
+    var points: PackedVector3Array = tracks.vertices.duplicate()
+    var tints: PackedColorArray = tracks.colors.duplicate()
+    for part: MeshInstance3D in tracks.baked:
+        points.append_array(part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+        tints.append_array(part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR])
+    var banks := [0,0]
+    var wet := 0
+    var deepest := 0.0
+    for i in points.size():
+        if absf(points[i].z-middle)>3.4: banks[int(points[i].z>middle)] += 1
+        if tints[i].a>0.0 and is_finite(course.water_y_at_contact(points[i]-Vector3.UP*SINK)):
+            wet += 1
+            deepest = maxf(deepest,MILL_Y-points[i].y)
+    check(banks.min()>40 and wet==0,"no_ruts_under_water: ruts in the snow of both banks (%s points), %d of them in the mill ford, down to %.2f m" % [banks,wet,deepest])
 
 func the_old_look_is_back_in(game: Node3D) -> void:
     check(course.fords==null and mill().material_override==course.ground_material(),"--gfx-disable=water: the same in the game")

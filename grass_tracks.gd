@@ -88,6 +88,13 @@ func _section(hit: Vector3, normal: Vector3, side: Vector3, width: float, tone: 
         "line": PackedVector3Array([a,a.lerp(b,0.19),a.lerp(b,0.81),b])
     }
 
+## No snow lies on the bed of a ford, and a rut there would be drawn over the clear water of a PC.
+func _wet(row: Dictionary) -> bool:
+    for j in [1,2]: # the edges of what is seen; the ribbon lies 0.058 m over the ground
+        if is_finite(course.water_y_at_contact(row["line"][j]-Vector3.UP*0.058)):
+            return true
+    return false
+
 func _start_chunk() -> void:
     working = MeshInstance3D.new()
     working.name = "TireTracksChunk"
@@ -173,6 +180,9 @@ func sample_wheels(dt: float) -> void:
             shade = clampf(0.59+weight*0.20+0.12*smoothstep(0.4,4.0,slip),0.60,0.91)
         var width := clampf(wheel.tire_width*(1.34 if snow_mode else 1.12),0.22,0.74 if vehicle.eight_by_eight_variant>=0 else (0.34 if snow_mode else 0.32))
         var row := _section(hit,normal,wheel.global_basis.x,width,tint,shade)
+        if snow_mode and _wet(row):
+            heads.erase(i)
+            continue
         heads[i] = row
         if not prev.is_empty() and (prev["p"] as Vector3).distance_squared_to(hit) <= 3.4 and (prev["normal"] as Vector3).dot(normal)>0.72:
             _store(prev,row)
