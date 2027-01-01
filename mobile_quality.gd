@@ -25,6 +25,7 @@ const SEEN_AS := &"_seen_as"     # what is mounted on something larger has the s
 ## down later asks for it.
 static var light := false
 static var stays := false  # on a phone: there is no way back, and nothing to remember
+static var _swept := -1    # the frame in which freed props were last forgotten
 static var _props := {}  # id of a prop -> its shadow, range and margin before `apply`
 static var _others := {} # [id of a lamp, the sun, ..., property] -> its value before
 
@@ -117,6 +118,11 @@ static func _put(what: Object, property: StringName, value: Variant) -> void:
 static func _remember(g: GeometryInstance3D) -> void:
     if stays or _props.has(g.get_instance_id()):
         return
+    if _swept != Engine.get_process_frames(): # piles of gifts come and go: once in a frame, what is gone is forgotten
+        _swept = Engine.get_process_frames()
+        for id: int in _props.keys():
+            if not is_instance_id_valid(id):
+                _props.erase(id)
     _props[g.get_instance_id()] = Vector3(g.cast_shadow,g.visibility_range_end,g.visibility_range_end_margin)
 
 static func _no_shadow(g: GeometryInstance3D) -> void:

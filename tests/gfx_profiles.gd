@@ -247,6 +247,22 @@ func restore_original_ranges() -> void:
     late.mesh = BoxMesh.new()
     game.add_child(late)
     MobileQuality.limit(late)
+    # As the piles of gifts come and go.
+    var pile := MeshInstance3D.new()
+    pile.mesh = BoxMesh.new()
+    game.add_child(pile)
+    MobileQuality.limit_range(pile)
+    var id := pile.get_instance_id()
+    var known: bool = MobileQuality._props.has(id)
+    pile.free()
+    await process_frame
+    await process_frame
+    var next := MeshInstance3D.new()
+    next.mesh = BoxMesh.new()
+    game.add_child(next)
+    MobileQuality.limit_range(next)
+    check(known and not MobileQuality._props.has(id) and MobileQuality._props.has(next.get_instance_id()),"restore_original_ranges: a pile that is gone is forgotten when the next one comes")
+    next.free()
     var gone: Node = game.hauls.find_children("*","MeshInstance3D",true,false)[0]
     before.erase(gone.get_instance_id())
     gone.free()
