@@ -149,6 +149,10 @@ static func sample(x: float,z: float) -> float:
     if x<SummitLayout.BOUNDS.position.x: return land(x,z) # so are nearly all of the 260,000 calls at the start
     return SummitLayout.height(x,z,land(x,z))
 
+## The same under something at `p`, which may fly over the hall of the hangar.
+static func sample_under(p: Vector3) -> float:
+    return SummitLayout.height(p.x,p.z,land(p.x,p.z),p.y>SummitLayout.FLOOR+SummitLayout.HALL_HEIGHT+3.0)
+
 ## The height without the rock: of the ground that is drawn under it too.
 static func land(x: float,z: float) -> float:
     var d: float = _outer_distance(x,z)

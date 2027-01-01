@@ -695,7 +695,7 @@ func _step_drop(dt: float) -> int:
         var front:=-frame.z
         flat=flat.move_toward(front*clampf(flat.dot(front),ROLL_OUT.x,ROLL_OUT.y),28.0*dt)
         # Reject ledges/roofs instead of handing them off as a road surface.
-        if gap<2.8 and (surface.y-surface.x>0.50 or terrain_y-course.sample(p.x,p.z)>0.88):
+        if gap<2.8 and (surface.y-surface.x>0.50 or terrain_y-course.sample_under(p)>0.88):
             engine_cut=false
             drop_flare=false
             landing=false

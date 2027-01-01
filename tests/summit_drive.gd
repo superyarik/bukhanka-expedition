@@ -347,6 +347,12 @@ func seen() -> void:
     await ticks(240)
     check(far.get_shader_parameter("snow_cover")==0.0,"which melts again")
 
+## The rock over the hall of the hangar.
+func roof(x: float,z: float) -> float:
+    var ray := PhysicsRayQueryParameters3D.create(Vector3(x,L.TOP_Y+20.0,z),Vector3(x,L.FLOOR+8.0,z),1)
+    ray.exclude = [car.get_rid()]
+    return game.get_world_3d().direct_space_state.intersect_ray(ray).position.y
+
 func flown() -> void:
     game._teleport(ground(L.TOP,0.7),PI/2.0)
     await ticks(200)
@@ -364,6 +370,23 @@ func flown() -> void:
     await ticks(420)
     back = await land()
     check(back and stands() and L.road_gap(flat(car.global_position)).x<-1.0,"and lands on the road as well")
+    # With the engines out onto the level rock over the hall: there sample() is the floor of the hall, 28 m lower.
+    game._teleport(Vector3(488.5,roof(488.5,340)+0.7,340),-PI/2.0)
+    await ticks(120)
+    await press("toggle_flight")
+    Input.action_press("flight_up")
+    for t2 in 2400:
+        await physics_frame
+        if car.global_position.y>L.FLOOR+45.0: break
+    Input.action_release("flight_up")
+    await ticks(120)
+    await press("flight_cut_engines")
+    for t2 in 1800:
+        await physics_frame
+        if not game.flight.active: break
+    await ticks(120)
+    print("DROP over the hall: flies %s, at %s, the rock there at %.1f" % [game.flight.active,car.global_position,roof(car.global_position.x,car.global_position.z)])
+    check(not game.flight.active and stands() and absf(car.global_position.y-roof(car.global_position.x,car.global_position.z)-0.5)<0.5,"with the engines out it lands on the rock over the hall")
     # Low over the apron at full speed against the wall, beside the gate.
     for z: float in [326.0,356.0]:
         game._teleport(ground(Vector2(448,z),0.7),Hangar.YAW)

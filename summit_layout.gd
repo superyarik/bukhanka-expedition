@@ -18,12 +18,14 @@ const VIEW := 140.0                        # metres that one sees on the ground
 const CELL := 4                            # metres, side of the squares in the lists of the faces
 ## Under the rock: the hall of the hangar and the stone round it, as it was before there was a road over it.
 const HALL := Rect2(478.2,332.4,27.4,17.2)
+const HALL_HEIGHT := 6.9                   # metres, lower than its vault
 ## Where the eye may be while only the first chunk of the rock is drawn, and in the hall. Change it, bake again.
 const BEFORE_GATE := AABB(Vector3(400.0,20.0,318.0),Vector3(78.4,33.0,46.0))
 
-## The height of the world with the rock on it. `land` is the height without it.
-static func height(x: float,z: float,land: float) -> float:
-    if not BOUNDS.has_point(Vector2(x,z)) or HALL.has_point(Vector2(x,z)): return land
+## The height of the world with the rock on it. `land` is the height without it. Over the hall it is the floor of the
+## hall, unless one asks from above for the rock.
+static func height(x: float,z: float,land: float,from_above := false) -> float:
+    if not BOUNDS.has_point(Vector2(x,z)) or HALL.has_point(Vector2(x,z)) and not from_above: return land
     var column := floori((x-ROCK.corner.x)/CELL)
     var square := floori((z-ROCK.corner.y)/CELL)*ROCK.across+column
     if column<0 or column>=ROCK.across or square<0 or square>=ROCK.starts.size()-1: return land
@@ -108,7 +110,7 @@ static func view_far(eye: Vector3,farthest: float) -> float:
 
 ## From here the wall over the gate covers all of the rock but its first chunk.
 static func before_gate(eye: Vector3) -> bool:
-    return BEFORE_GATE.has_point(eye) or eye.y<FLOOR+6.9 and HALL.has_point(Vector2(eye.x,eye.z))
+    return BEFORE_GATE.has_point(eye) or eye.y<FLOOR+HALL_HEIGHT and HALL.has_point(Vector2(eye.x,eye.z))
 
 ## The line of the road for the map, from the fork before the hangar.
 static func path() -> PackedVector2Array:
