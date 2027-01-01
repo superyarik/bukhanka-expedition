@@ -501,8 +501,8 @@ func even_shading(body: Dictionary, door: Dictionary) -> void:
         ["nose",body,Vector3(-0.80,0,-2.7),Vector3(0.80,0,-2.7),0.64,1.00,Vector3.BACK,0.10,5.0],
         ["nose left of the grille",body,Vector3(-0.85,0,-2.7),Vector3(-0.49,0,-2.7),0.30,0.64,Vector3.BACK,0.10,5.0],
         ["nose right of the grille",body,Vector3(0.49,0,-2.7),Vector3(0.85,0,-2.7),0.30,0.64,Vector3.BACK,0.10,5.0],
-        ["left rear corner",body,Vector3(-0.90,0,2.7),Vector3(-0.76,0,2.7),0.30,1.48,Vector3.FORWARD,0.10,5.0],
-        ["right rear corner",body,Vector3(0.76,0,2.7),Vector3(0.90,0,2.7),0.30,1.48,Vector3.FORWARD,0.10,5.0]]:
+        ["left rear corner",body,Vector3(-0.90,0,2.7),Vector3(-0.76,0,2.7),0.30,1.48,Vector3.FORWARD,0.10,3.0],
+        ["right rear corner",body,Vector3(0.76,0,2.7),Vector3(0.90,0,2.7),0.30,1.48,Vector3.FORWARD,0.10,3.0]]:
         var worst := 0.0
         var where := Vector3.ZERO
         var start: Vector3 = wall[2]
