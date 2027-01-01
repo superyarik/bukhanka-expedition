@@ -1,9 +1,9 @@
-"""Take the fixed axles out of bukhanka_body.glb: the game now draws axles that follow the wheels
+"""Take the fixed axles out of the former body (old_van/bukhanka_body.glb): the game now draws axles that follow the wheels
 (`axle_art.gd`). The two beam tubes, the rear differential lump and the single propeller shaft are
 separate connected parts, found by size and place; their triangles are dropped from the index
 buffers. The front differential lump is kept, enlarged and moved to the middle of the van, where
 it serves as the transfer case that both new propeller shafts run into. Nothing else changes.
-Usage (plain Python, no numpy): python3 strip_static_axles.py bukhanka_body.glb"""
+Usage (plain Python, no numpy): python3 strip_static_axles.py old_van/bukhanka_body.glb"""
 import json
 from pathlib import Path
 import struct

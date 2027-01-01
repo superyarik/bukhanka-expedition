@@ -1,8 +1,8 @@
-"""Hang the two cab steps of bukhanka_body.glb on brackets. In the model the steps behind the front
+"""Hang the two cab steps of the former body (old_van/bukhanka_body.glb) on brackets. In the model the steps behind the front
 wheels float 6-12 cm under the sill. Each step gets two bracket plates that run from inside the step
 up into the body. The plates join the primitive of the steps (material 'bumper'), so the draw calls
 stay the same. Running the tool twice changes nothing.
-Usage (plain Python, no numpy): python3 hang_cab_steps.py bukhanka_body.glb"""
+Usage (plain Python, no numpy): python3 hang_cab_steps.py old_van/bukhanka_body.glb"""
 import json
 from pathlib import Path
 import struct

@@ -14,7 +14,7 @@ const SEAM := 0.012 # the flange of the housing halves stands this far out
 const AXLE_Z := 1.15
 ## Where the shafts enter the transfer case, in body coordinates. The case is part of
 ## `art/van_body.glb` (x 0.05..0.29, y -0.09..0.16, z -0.26..0.16), see
-## `art/tools/strip_static_axles.py`.
+## `art/tools/build_van.py`.
 const PINS: Array[Vector3] = [Vector3(DIFF_X,0.02,-0.22),Vector3(DIFF_X,0.02,0.12)]
 ## Shaft length from the beam axis; a little longer than the longest reach, so the far end stays
 ## inside the case over the whole suspension travel.

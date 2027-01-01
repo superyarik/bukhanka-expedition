@@ -1,5 +1,5 @@
 """Run from the editable bukhanka-cabin.blend, not from an imported GLB.
-blender -b bukhanka-cabin.blend --python split_stock_wipers.py -- /path/to/project/art
+blender -b bukhanka-cabin.blend --python split_stock_wipers.py -- /path/to/project/art/tools/old_van
 """
 import math
 from pathlib import Path
