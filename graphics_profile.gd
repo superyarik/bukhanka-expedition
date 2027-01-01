@@ -35,17 +35,22 @@ enum {HAZE_NONE,HAZE_FOG,HAZE_LAYERS}
 
 ## The one place where the device limits a choice. `handheld`: a phone, a tablet or a touch browser. A name that is
 ## not known is Auto.
-## A phone that asks for more than «mobile» gets the whole resolution, a longer shadow, more grass, more dust and
-## the water of a PC. The rest of a PC stays there: its trees and its ground are not in the Android and web
-## packages (exclude_filter of Android, Web, Web Offline), and halos, beams and sheets of haze cost a phone the most.
+## A phone that asks for more than «mobile» gets more of the same: the whole resolution, a longer shadow, more grass
+## and more dust. Nothing that needs another shader: one new lit shader holds the picture of a weak phone for more
+## than two seconds. The trees and the ground of a PC are not even in the Android and web packages (exclude_filter of
+## Android, Web, Web Offline).
 static func resolve(requested: StringName, handheld: bool, web: bool) -> Dictionary:
     var id := requested
     if id not in [&"mobile",&"balanced",&"ultra"]:
         id = &"mobile" if handheld else &"balanced"
-    if id == &"mobile":
+    var shadow_m := ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M
+    if id == &"mobile" or handheld:
         # No baked van shade on a phone: on a hot Galaxy M12 it cost 0.8-2.35 ms (views C, E, G, G_hall).
-        return {"id":id,"ssao":false,"glow":false,"beams":false,"van_shade":false,"ground_detail":false,"water_detail":false,
-            "haze":HAZE_FOG,"shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D}.merged(_forest(false)).merged(_grass(id,web)).merged(_puffs(false))
+        var light := {"id":id,"ssao":false,"glow":false,"beams":false,"van_shade":false,"ground_detail":false,"water_detail":false,
+            "haze":HAZE_FOG,"shadow_m":MobileQuality.SUN_SHADOW_DISTANCE,"scale_3d":MobileQuality.SCALE_3D,"in_post":false}.merged(_forest(false)).merged(_grass(id,web)).merged(_puffs(id != &"mobile" and not web))
+        if id != &"mobile":
+            light.merge({"shadow_m":shadow_m,"scale_3d":1.0,"in_post":true},true)
+        return light
     # "glow" is the halo of the lamps (lamp_halos.gd), not the engine's glow, which stays off.
     # SSAO is off everywhere: on snow it drew a grey fringe round fence posts and rails, and on the van
     # the baked shade does the visible work. --gfx-disable=ao and the constants wait for another try.
@@ -53,9 +58,8 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     # of the lamps in the air (light_beams.gd).
     # "ground_detail" is the full ground shader; nobody has measured it in a browser.
     # A browser has the trees, the water and the haze of a phone, for the same reasons.
-    var pc := not handheld and not web
-    return {"id":id,"ssao":false,"glow":pc,"beams":pc,"van_shade":not handheld,"ground_detail":pc,"water_detail":not web,
-        "haze":HAZE_LAYERS if pc else HAZE_FOG,"shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0,"in_post":handheld}.merged(_forest(pc)).merged(_grass(id,web)).merged(_puffs(not web))
+    return {"id":id,"ssao":false,"glow":not web,"beams":not web,"van_shade":true,"ground_detail":not web,"water_detail":not web,
+        "haze":HAZE_FOG if web else HAZE_LAYERS,"shadow_m":shadow_m,"scale_3d":1.0,"in_post":false}.merged(_forest(not web)).merged(_grass(id,web)).merged(_puffs(not web))
 
 ## "forest_detail" is the trees of cards near the camera. Their meshes and atlas are not in the Android and
 ## web packages either: without it only the two opaque levels are there, handed over at "lod_near_m".

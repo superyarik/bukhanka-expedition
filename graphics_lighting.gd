@@ -13,7 +13,7 @@ func apply(env: Environment, sun: DirectionalLight3D, profile: Dictionary) -> vo
     # Neutral: nothing grades the picture yet. On a phone with more than «Экономный» they are on for another reason:
     # they keep the tone curve out of the shaders, as the lower 3D scale does. Without them all shaders are others
     # with the whole resolution, and a switch stands still while a weak phone makes them.
-    env.adjustment_enabled = profile.get("in_post",false)
+    env.adjustment_enabled = profile.in_post
     env.adjustment_brightness = 1.0
     env.adjustment_contrast = 1.0
     env.adjustment_saturation = 1.0

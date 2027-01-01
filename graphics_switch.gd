@@ -18,7 +18,6 @@ const AtmosphereFx = preload("res://atmosphere_fx.gd")
 const VehicleFx = preload("res://vehicle_fx.gd")
 const LampHalos = preload("res://lamp_halos.gd")
 const LightBeams = preload("res://light_beams.gd")
-const ShaderWarmup = preload("res://shader_warmup.gd")
 const Rehearsal = preload("res://graphics_rehearsal.gd")
 const SLICE := 4000 # microseconds of a frame that the long steps may take
 
@@ -40,7 +39,8 @@ func begin(path: String) -> void:
     settings = Settings.new(path)
     choice = first_choice(OS.get_cmdline_user_args(),settings.load_choice())
     profile = resolve(choice)
-    MobileQuality.light = profile.id == &"mobile"
+    MobileQuality.stays = MobileQuality.wanted()
+    MobileQuality.light = profile.id == &"mobile" or MobileQuality.stays
 
 ## The command line is stronger than the file, and nothing of it is ever written. --mobile-quality is the
 ## preview of a phone, and the way to start when a saved choice will not.
@@ -146,7 +146,7 @@ func _pause() -> void:
 
 # ---------------------------------------------------------------------------- the steps
 
-## Between «Экономный» and the others, on a PC. On a phone none of this changes: see spare_lights and "in_post".
+## Between «Экономный» and the others, on a PC. On a phone none of this changes: see fit_device and "in_post".
 func _shaders(to: Dictionary, from: Dictionary) -> Error:
     if (to.id == &"mobile") != (from.id == &"mobile") and not MobileQuality.wanted():
         await Rehearsal.run(get_viewport().get_camera_3d(),MobileQuality.shader_settings(_game,to.id == &"mobile"),to.scale_3d)
@@ -155,12 +155,12 @@ func _shaders(to: Dictionary, from: Dictionary) -> Error:
 ## Props, lamps and shadows of «Экономный», or all of them back. The 3D scale and "in_post" change in one frame:
 ## a picture between them would make all shaders anew.
 func _props(to: Dictionary, _from: Dictionary) -> Error:
-    if to.id == &"mobile":
+    if MobileQuality.wanted():
+        MobileQuality.fit_picture(_game,to.scale_3d,to.shadow_m) # all else of it stays, see fit_device
+    elif to.id == &"mobile":
         MobileQuality.apply(_game)
     else:
         MobileQuality.restore()
-        if MobileQuality.wanted():
-            MobileQuality.spare_lights(_game,to.shadow_m)
     GraphicsLighting.new().apply(_env,_sun,to)
     return OK
 
@@ -182,9 +182,6 @@ func _water(to: Dictionary, from: Dictionary) -> Error:
         return OK
     for id: StringName in Fords.FORDS:
         fords.bind_ford(id,fords.mesh_of(id),fords.length_of(id),to)
-    if MobileQuality.wanted(): # its shader takes a weak phone seconds: now, not on the way into the water
-        var water := fords.mesh_of(&"stone")
-        ShaderWarmup.draw_once(water,water.material_override,water.mesh)
     return OK
 
 func _air(to: Dictionary, from: Dictionary) -> Error:

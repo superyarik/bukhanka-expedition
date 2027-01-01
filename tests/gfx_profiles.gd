@@ -6,6 +6,7 @@ const GraphicsProfile = preload("res://graphics_profile.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const Settings = preload("res://graphics_settings.gd")
 const Switch = preload("res://graphics_switch.gd")
+const ShaderWarmup = preload("res://shader_warmup.gd")
 const TEST_FILE := "user://graphics-test.cfg" # of every game that a test starts
 const OTHERS := ["user://settings.cfg","user://logbook.cfg","user://expedition-best-v2.cfg"]
 const BOAT := 2 # a trailer
@@ -52,9 +53,12 @@ func resolve_matrix() -> void:
             var has: Dictionary = got[id]
             var pc := device=="a PC"
             check([has.forest_detail,has.ground_detail,has.glow,has.beams,has.haze==GraphicsProfile.HAZE_LAYERS]==[pc,pc,pc,pc,pc],"resolve_matrix: trees of cards, the full ground, halos, beams and haze in layers for %s on a PC only, not on %s" % [id,device])
-            check(has.water_detail==not web and has.van_shade==not handheld,"resolve_matrix: %s on %s: full water %s, van shade %s" % [id,device,has.water_detail,has.van_shade])
+            check(has.water_detail==pc and has.van_shade==not handheld,"resolve_matrix: %s on %s: full water %s, van shade %s" % [id,device,has.water_detail,has.van_shade])
             check(is_equal_approx(has.scale_3d,1.0) and has.shadow_m==(55.0 if id==&"balanced" else 90.0),"resolve_matrix: %s on %s: full resolution, the sun's shadow to %.0f m" % [id,device,has.shadow_m])
-            check(has.in_post==handheld,"resolve_matrix: %s on %s: the tone curve stays out of the shaders, as with «mobile»: %s" % [id,device,has.in_post])
+            if handheld:
+                # What a phone may gain: numbers, and no other shader of anything.
+                var gains: Array = got[&"mobile"].keys().filter(func(key: String) -> bool: return has[key]!=got[&"mobile"][key])
+                check(has.in_post and gains==(["id","shadow_m","scale_3d","in_post"] if web else ["id","shadow_m","scale_3d","in_post","grass_ratio","grass_to_m","dust_cap","dust_life","exhaust_cap","puff_wide"]),"resolve_matrix: %s on %s changes %s" % [id,device,gains])
             var grass := [0.25,25.0] if web else [0.6,45.0] if id==&"balanced" else [1.0,60.0]
             check([has.grass_ratio,has.grass_to_m]==grass and has.dust_cap==(24 if web else 96),"resolve_matrix: %s on %s: grass %s, %d puffs of dust" % [id,device,[has.grass_ratio,has.grass_to_m],has.dust_cap])
 
@@ -216,7 +220,7 @@ func wears(want: Dictionary) -> Array:
                     panes[glass] = glass.disable_receive_shadows
     say.call(panes.size()>=6 and panes.values().all(func(unshaded: bool) -> bool: return unshaded==phone),"shadow on the glass of the vans, %d panes" % panes.size())
     say.call(game.day_night.env.adjustment_enabled==(phone and want.id!=&"mobile"),"tone curve")
-    say.call(MobileQuality.light==(want.id==&"mobile") and game.flight_far==(300.0 if want.id==&"mobile" else 560.0),"props")
+    say.call(MobileQuality.light==spare and game.flight_far==(300.0 if spare else 560.0),"props")
     say.call(Engine.max_fps==(60 if phone else 0),"frame cap %d" % Engine.max_fps)
     return wrong
 
@@ -408,6 +412,33 @@ func a_phone_loads_nothing_of_a_pc() -> void:
             if ResourceLoader.has_cached("res://"+file): loaded[file] = choice
     check(loaded.is_empty(),"package_has_the_files: with no choice a phone loads what its package lacks %s" % loaded)
 
+## The kinds of shader that the whole game would be drawn with, as the warm-up tells them apart.
+func variants() -> Array:
+    var count := ShaderWarmup.new()
+    count.add_tree(game)
+    var keys := count._keys.keys()
+    count.free()
+    return keys
+
+## A new lit shader holds the picture of a weak phone for more than two seconds. So no step between the graphics of a
+## phone may bring one, nor show far props of which the phone has drawn nothing yet.
+func a_phone_needs_no_new_shader() -> void:
+    await change(&"mobile")
+    for choice: StringName in [&"balanced",&"ultra",&"mobile",&"ultra",&"balanced",&"mobile"]:
+        var from := String(game.graphics.profile.id)
+        var known := variants()
+        var before := lasting()
+        await change(choice)
+        var new := variants().filter(func(key: Variant) -> bool: return key not in known)
+        check(known.size()>40 and new.is_empty(),"a_phone_needs_no_new_shader: %s -> %s: %d kinds of shader, new ones %d %s" % [from,choice,known.size(),new.size(),str(new.slice(0,2)).left(300)])
+        var after := lasting()
+        for free: String in ["sun","view"]: # the reach of the shadow and the 3D scale may change, and the tone curve with it
+            check(before[free][0]==after[free][0] or free=="view","a_phone_needs_no_new_shader: %s -> %s: as many splits of the sun" % [from,choice])
+            before.erase(free)
+        var other := differing(before,after)
+        check(other.is_empty(),"a_phone_needs_no_new_shader: %s -> %s: shadow, range and lamps of all %d as they were, other %d %s" % [from,choice,before.size(),other.size(),other.slice(0,2)])
+    check(MobileQuality._props.is_empty(),"a_phone_needs_no_new_shader: a phone never gives props back, and remembers none")
+
 func in_the_game() -> void:
     var words := {}
     for file: String in OTHERS:
@@ -431,6 +462,7 @@ func in_the_game() -> void:
     await failed_save()
     if phone:
         await a_phone_loads_nothing_of_a_pc()
+        await a_phone_needs_no_new_shader()
     for file: String in OTHERS:
         check(bytes(file)==words[file],"other_files_untouched: %s is the same byte for byte" % file)
     DirAccess.remove_absolute(TEST_FILE)

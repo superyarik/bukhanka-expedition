@@ -1,6 +1,6 @@
 extends RefCounted
-## Two things. What belongs to a phone whatever its graphics (`wanted`, `fit_device`, `spare_lights`), and what
-## belongs to «Экономный» on any device (`apply`), with the way back (`restore`).
+## Two things. What belongs to a phone whatever its graphics (`wanted`, `fit_device`), and what belongs to
+## «Экономный» (`apply`): a PC has a way back from it (`restore`), a phone keeps it but for `fit_picture`.
 ## Numbers come from measurements on the GL Compatibility renderer,
 ## see docs/performance-android.md.
 
@@ -21,8 +21,10 @@ const HUGE := 60.0               # terrain strips, MultiMesh sectors, water keep
 
 const SEEN_AS := &"_seen_as"     # what is mounted on something larger has the size of that here
 
-## True while «Экономный» is in force, on a PC too. What the game puts down later asks for it.
+## True while the limits of `apply` are in force: on a PC with «Экономный», on a phone always. What the game puts
+## down later asks for it.
 static var light := false
+static var stays := false  # on a phone: there is no way back, and nothing to remember
 static var _props := {}  # id of a prop -> its shadow, range and margin before `apply`
 static var _others := {} # [id of a lamp, the sun, ..., property] -> its value before
 
@@ -35,9 +37,12 @@ static func wanted() -> bool:
 static func handheld() -> bool:
     return OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available())
 
-## Once, at the start of a phone. The engine's own filter is hard there.
+## Once, at the start of a phone. What is set here and in `apply` stays with any graphics. Another number of splits or
+## a shadow of the headlamps would be another lit shader of everything in sight, and props seen from further away may
+## have one that the phone has never drawn: each is more than two seconds of a still picture on a weak phone.
 static func fit_device(game: Node3D) -> void:
     Engine.max_fps = MAX_FPS
+    # The engine's own filter is hard on a phone.
     RenderingServer.directional_soft_shadow_filter_set_quality(SHADOW_FILTER)
     # The specular of bare earth under the headlights costs a fifth of a night frame. Lambert instead of Burley
     # gained nothing measurable and darkened the road. A PC keeps it: it would be one shader more at each switch.
@@ -50,26 +55,26 @@ static func fit_device(game: Node3D) -> void:
                 var glass := part.get_active_material(i) as StandardMaterial3D
                 if glass!=null and glass.resource_name.begins_with("Clear glazing"):
                     glass.disable_receive_shadows = true
+    apply(game)
 
-## The lamps and the sun of a phone, and of «Экономный» on a PC. On a phone they stay so with any graphics: two
-## splits more or a shadow of the headlamps would be another shader of every lit material in sight, seconds of a
-## still picture on a weak phone.
-static func spare_lights(game: Node3D, shadow_m := SUN_SHADOW_DISTANCE) -> void:
+## What a phone changes with the graphics too: the 3D scale, and the near split of the sun, which is a share of the
+## whole reach of its shadow.
+static func fit_picture(game: Node3D, scale: float, shadow_m: float) -> void:
+    _put(game.get_viewport(),&"scaling_3d_mode",Viewport.SCALING_3D_MODE_BILINEAR)
+    _put(game.get_viewport(),&"scaling_3d_scale",scale)
     for sun: DirectionalLight3D in game.find_children("*","DirectionalLight3D",true,false):
-        _put(sun,&"directional_shadow_mode",DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)
         _put(sun,&"directional_shadow_split_1",SUN_SHADOW_NEAR_SPLIT*SUN_SHADOW_DISTANCE/shadow_m)
-    for beam: SpotLight3D in game.lamps.beams+game.lamps.fog_beams:
-        _put(beam,&"shadow_enabled",false)
-        _put(beam,&"spot_range",minf(beam.spot_range,HEADLIGHT_REACH))
-    _put(game.lamps,&"running_tail_pool",false)
-    _put(game.lamps,&"beam_energy",_before(game.lamps,&"beam_energy")*HEADLIGHT_GAIN)
 
 ## Brings the game to «Экономный» and remembers what was there. Safe to call again.
 static func apply(game: Node3D) -> int:
     light = true
-    spare_lights(game)
-    _put(game.get_viewport(),&"scaling_3d_mode",Viewport.SCALING_3D_MODE_BILINEAR)
-    _put(game.get_viewport(),&"scaling_3d_scale",SCALE_3D)
+    fit_picture(game,SCALE_3D,SUN_SHADOW_DISTANCE)
+    for s: Array in shader_settings(game,true):
+        _put(s[0],s[1],s[2])
+    for beam: SpotLight3D in game.lamps.beams+game.lamps.fog_beams:
+        _put(beam,&"spot_range",minf(beam.spot_range,HEADLIGHT_REACH))
+    _put(game.lamps,&"running_tail_pool",false)
+    _put(game.lamps,&"beam_energy",_before(game.lamps,&"beam_energy")*HEADLIGHT_GAIN)
     _put(game,&"flight_far",FLIGHT_FAR)
     for small: Node in [game.plush,game.axles]:
         if is_instance_valid(small):
@@ -110,8 +115,9 @@ static func _put(what: Object, property: StringName, value: Variant) -> void:
     what.set(property,value)
 
 static func _remember(g: GeometryInstance3D) -> void:
-    if not _props.has(g.get_instance_id()):
-        _props[g.get_instance_id()] = Vector3(g.cast_shadow,g.visibility_range_end,g.visibility_range_end_margin)
+    if stays or _props.has(g.get_instance_id()):
+        return
+    _props[g.get_instance_id()] = Vector3(g.cast_shadow,g.visibility_range_end,g.visibility_range_end_margin)
 
 static func _no_shadow(g: GeometryInstance3D) -> void:
     if g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
