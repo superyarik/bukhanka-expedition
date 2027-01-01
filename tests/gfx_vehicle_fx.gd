@@ -329,10 +329,15 @@ func trail_hangs_behind() -> void:
         ok = ok and absf(puff.tint.h-tint.h)<0.04
     check(ok and near<0.55,"trail_hangs_behind: puffs start at the contact (%.2f m), in the hue of the ground, and fall behind the van" % near)
     check(high>0.9 and high<1.9,"trail_hangs_behind: the dust stands higher than the bumper and below the roof: %.2f m" % high)
-    # Pale in the sun: lighter than the ground looks there, and that is lighter than its own colour.
-    var puff: Dictionary = fx.of(true)[0]
-    var sun: Vector3 = fx.dust.node.material_override.get_shader_parameter("day")
-    check(puff.tint.get_luminance()*sun.y>tint.get_luminance()*Fx.SUNLIT*1.2,"trail_hangs_behind: the dust is lighter than the ground in the sun: %.2f, the ground %.2f" % [puff.tint.get_luminance()*sun.y,tint.get_luminance()*Fx.SUNLIT])
+    # Pale in the sun, in the white quarry too: lighter than the ground looks there, and that is lighter than its own colour.
+    for place: Vector2 in [road(57),Vector2(-418,430)]:
+        await stand(place)
+        effects(12.0,0.0,0.6)
+        var puff: Dictionary = fx.of(true)[0]
+        var below: float = Terrain.dust_ground(puff.place.x,puff.place.z).get_luminance()*Fx.SUNLIT
+        var sun: Vector3 = fx.dust.node.material_override.get_shader_parameter("day")
+        var pale: float = (puff.tint*Color(sun.x,sun.y,sun.z)).clamp().get_luminance()
+        check(pale>below*1.15,"trail_hangs_behind: the dust is lighter than the ground in the sun: %.2f, the ground %.2f" % [pale,below])
 
 ## As high as a puff of dust ever gets over the ground.
 func top_of(puff: Dictionary) -> float:
