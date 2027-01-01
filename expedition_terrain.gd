@@ -612,7 +612,10 @@ func _cabin(p: Vector3, dims: Vector3, yaw: float, warm: bool, foot := 1.5) -> v
         _building_part(p,yaw,"box",Vector3(x,hy,-lz*0.5-0.148),Vector3(0.07,0.60,0.025),trim)
         _building_part(p,yaw,"box",Vector3(x,hy,-lz*0.5-0.149),Vector3(0.73,0.065,0.025),trim)
     _building_part(p,yaw,"box",Vector3(0,1.21,-lz*0.5-0.090),Vector3(0.87,1.76,0.14),trim)
-    _building_part(p,yaw,"box",Vector3(0,0.32-foot*0.5,-lz*0.5-0.40),Vector3(1.25,0.26+foot,0.81),Color("#8d826c"))
+    var step := Vector3(0,0.32-foot*0.5,-lz*0.5-0.40)
+    var step_size := Vector3(1.25,0.26+foot,0.81)
+    _building_part(p,yaw,"box",step,step_size,Color("#8d826c"))
+    _block(p+step.rotated(Vector3.UP,yaw),step_size,yaw) # on a slope it stands over a metre high
     _block(p+Vector3.UP*(ly*0.52),Vector3(lx,ly+0.44,lz),yaw)
 
 func _millwheel(x: float,z: float) -> void:

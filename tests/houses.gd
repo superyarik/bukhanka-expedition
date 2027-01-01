@@ -2,6 +2,7 @@ extends SceneTree
 ## Doors, windows and plinths of every house of the world, without the game: the real terrain builds them, the test
 ## reads the batched boxes. A house is a wall box with a gable roof over it; its openings are the flat boxes on its
 ## walls, its foot is the plinth and the step under them. The cardboard houses have nodes of their own.
+const Cardboard = preload("res://cardboard_town.gd")
 const AIR := 0.10 # m between two openings, and from an opening to the edge of its wall
 const HOUSES := 22 # 13 in the settlement, 2 at the station, 7 log cabins
 const MILL := Vector2(6,235) # stands over its stream, not on the ground
@@ -41,17 +42,31 @@ func _probe() -> void:
     var askew := PackedStringArray()
     var blind := PackedStringArray()
     var hover := [-INF,""] # the most air between a foot and the ground
+    var soft := PackedStringArray() # steps that a vehicle drives through
+    var flush := [INF,""] # how far a door stands before the plinth or the wall behind it, the least
+    var buried := PackedStringArray() # signs in a wall
+    var boards: Array[Node] = course.find_children("*","Label3D",true,false)
     for wall: Array in course.parts.box:
         var size: Vector3 = wall[1]
         var at: Transform3D = wall[0]
         if size.x<3.5 or size.y<2.2 or size.z<3.0 or not _roofed(at,course.parts.roof): continue
         found += 1
         var own_doors := 0
+        var plinth := size.z*0.5
+        for board: Label3D in boards:
+            for share: float in [-0.5,0.0,0.5]:
+                var inside: Vector3 = (at.affine_inverse()*(board.global_transform*Vector3(board.get_aabb().size.x*share,0,0))).abs()
+                if inside.x<size.x*0.5 and inside.y<size.y*0.5 and inside.z<size.z*0.5 and not board.text in buried: buried.append(board.text)
         for part: Array in course.parts.box:
             var box: Vector3 = part[1]
             var local: Vector3 = at.affine_inverse()*part[0].origin
-            if Vector2(at.origin.x,at.origin.z).distance_to(MILL)<1.0: break
             if absf(local.x)>0.01 or absf(local.z)>size.z*0.5+0.6 or box.z<0.5 or local.y-box.y*0.5>-size.y*0.5-0.05: continue
+            if absf(local.z)<0.01: plinth = box.z*0.5
+            else:
+                var point := PhysicsPointQueryParameters3D.new()
+                point.position = part[0].origin+Vector3.UP*(box.y*0.5-0.05)
+                if space.intersect_point(point).is_empty(): soft.append("%.0f %.0f" % [at.origin.x,at.origin.z])
+            if Vector2(at.origin.x,at.origin.z).distance_to(MILL)<1.0: continue
             for i in 25:
                 var low: Vector3 = part[0]*(Vector3(float(i%5)/4.0-0.5,-0.5,floorf(i/5.0)/4.0-0.5)*box)
                 var ray := PhysicsRayQueryParameters3D.create(Vector3(low.x,at.origin.y+9.0,low.z),Vector3(low.x,at.origin.y-9.0,low.z),1,walls)
@@ -66,6 +81,9 @@ func _probe() -> void:
                 if part[0].origin.distance_squared_to(at.origin)>100.0: continue
                 var local: Transform3D = at.affine_inverse()*part[0]
                 if absf(local.origin.z-side*size.z*0.5)>0.25 or not local.basis.is_equal_approx(Basis.IDENTITY): continue
+                if box.y>1.5:
+                    var before: float = absf(local.origin.z)+box.z*0.5-plinth
+                    if before<flush[0]: flush = [before,"%.0f %.0f" % [at.origin.x,at.origin.z]]
                 openings.append(Rect2(local.origin.x-box.x*0.5,local.origin.y-box.y*0.5,box.x,box.y))
             var here := "%.0f %.0f %s" % [at.origin.x,at.origin.z,"front" if side<0.0 else "back"]
             var low := INF
@@ -92,31 +110,55 @@ func _probe() -> void:
     check(edge[0]>=AIR,"they keep %.2f m to the edge of the wall: %.3f at %s" % [AIR,edge[0],edge[1]])
     check(askew.is_empty(),"the upper windows stand in line with the lower row: %s" % [askew])
     check(hover[0]<0.0,"every plinth and step goes down into the ground: %.2f m over it at %s" % hover)
+    check(soft.is_empty(),"every step stops a vehicle; not at: %s" % [soft])
+    check(flush[0]>=0.02,"the doors stand before the plinth, so that they do not flicker: %.3f m at %s" % flush)
+    check(boards.size()>50 and buried.is_empty(),"no sign is inside a wall (%d signs; %s)" % [boards.size(),buried])
     _cardboard(course.get_node("CardboardTown/Buildings"))
     quit(int(failures>0))
 
-## An awning hangs over the windows and the door and under the sign, not across them.
+## The same for the two fronts of each cardboard house. And an awning, with its strips, hangs over the windows and
+## the door and under the sign, not across them.
 func _cardboard(town: Node3D) -> void:
+    var fronts := 0
     var awnings := 0
+    var near := [INF,""]
     var across := PackedStringArray()
     for building: Node in town.get_children():
         var panels := building.get_node("Panels").get_children()
-        var awning: Array = panels.filter(func(panel: Node3D) -> bool: return panel.rotation.x!=0.0)
-        if awning.is_empty(): continue
-        awnings += 1
-        var front: Node3D = panels.filter(func(panel: Node3D) -> bool: return panel.rotation.is_zero_approx() and panel.position.z>0.0)[0]
-        var board: MeshInstance3D = awning[0].get_child(0)
-        var turn: Transform3D = front.transform.affine_inverse()*awning[0].transform
-        var under: float = (turn*(Vector3(0,-0.5,-0.5)*board.scale)).y # its edge at the wall
-        var over: float = (turn*(Vector3(0,0.5,-0.5)*board.scale)).y
-        for child: Node in front.get_children():
-            var box := child as MeshInstance3D
-            if box==null or box.scale.x<0.5 or box.scale.y<0.1: continue # labels, tape, bars
-            var low := box.position.y-box.scale.y*0.5
-            var high := box.position.y+box.scale.y*0.5
-            if box.scale.x<front.get_child(0).scale.x*0.9 and high>under and low<over:
-                across.append("%s %.2f..%.2f" % [building.name,low,high])
+        for front: Node3D in panels.filter(func(panel: Node3D) -> bool: return panel.get_children().any(_is_frame)):
+            fronts += 1
+            var board: MeshInstance3D = front.get_child(0)
+            var frames: Array[Rect2] = []
+            var sign_low := INF
+            for child: Node in front.get_children():
+                if child is Label3D: sign_low = child.position.y-0.285 # half of the plate behind it
+                elif _is_frame(child): frames.append(_rect(child))
+            for i in frames.size():
+                var a := frames[i]
+                var air := minf(board.scale.x*0.5-maxf(-a.position.x,a.end.x),sign_low-a.end.y)
+                for j in range(i+1,frames.size()):
+                    var b := frames[j]
+                    air = minf(air,maxf(maxf(a.position.x,b.position.x)-minf(a.end.x,b.end.x),maxf(a.position.y,b.position.y)-minf(a.end.y,b.end.y)))
+                if air<near[0]: near = [air,building.name]
+            if frames.size()!=3: across.append("%s has %d frames" % [building.name,frames.size()])
+            for awning: Node3D in panels:
+                if awning.rotation.x==0.0 or front.position.z<0.0: continue
+                awnings += 1
+                var turn := front.transform.affine_inverse()*awning.transform
+                var under: float = (turn*(Vector3(0,-0.5,-0.5)*(awning.get_child(0) as Node3D).scale)).y # its edge at the wall
+                var over := -INF
+                for part: Node3D in awning.get_children(): over = maxf(over,(turn*(part.position+Vector3(0,0.5,-0.5)*part.scale)).y)
+                if over>sign_low or frames.any(func(frame: Rect2) -> bool: return frame.end.y>under):
+                    across.append("%s: awning %.2f..%.2f, sign from %.2f" % [building.name,under,over,sign_low])
+    check(fronts==24 and near[0]>=AIR,"doors, windows and signs of the cardboard houses stand %.2f m apart or more (%d fronts): %.3f at %s" % [AIR,fronts,near[0],near[1]])
     check(awnings==3 and across.is_empty(),"no awning of the cardboard town cuts a window, a door or a sign (%d awnings; %s)" % [awnings,across])
+
+func _is_frame(node: Node) -> bool:
+    var box := node as MeshInstance3D
+    return box!=null and box.scale.y>0.3 and box.scale.x>0.3 and (box.material_override as StandardMaterial3D).albedo_color==Cardboard.INK
+
+func _rect(box: Node3D) -> Rect2:
+    return Rect2(box.position.x-box.scale.x*0.5,box.position.y-box.scale.y*0.5,box.scale.x,box.scale.y)
 
 func _roofed(at: Transform3D, roofs: Array) -> bool:
     return roofs.any(func(roof: Array) -> bool:
