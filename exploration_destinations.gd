@@ -55,7 +55,7 @@ func _sign(x: float,z: float,label: String,yaw: float,c: Color,width: float=3.0)
     var side := Vector3.RIGHT.rotated(Vector3.UP,yaw)
     var normal := Vector3.BACK.rotated(Vector3.UP,yaw)
     for sx: float in [-0.38,0.38]:
-        _box(at+side*(sx*width)+Vector3.UP*0.91,Vector3(0.10,1.8,0.10),WOOD,yaw)
+        _box(at+side*(sx*width)+Vector3.UP*0.71,Vector3(0.10,2.2,0.10),WOOD,yaw) # 0.39 m into the ground
     _box(at+Vector3.UP*1.68,Vector3(width,0.56,0.13),DARK,yaw)
     _box(at+Vector3.UP*1.68,Vector3(width-0.09,0.46,0.149),c,yaw)
     for sign_v: float in [-1,1]:
@@ -87,7 +87,7 @@ func _street(x: float,z: float,sx: float,sz: float) -> void:
 
 func _lamp(x: float,z: float,side: float=1.0) -> void:
     var p := _pos(x,z)
-    _box(p+Vector3.UP*1.58,Vector3(.095,3.14,.095),STEEL)
+    _box(p+Vector3.UP*1.525,Vector3(.095,3.25,.095),STEEL)
     _box(p+Vector3.UP*3.13+Vector3(side*.31,0,0),Vector3(.69,.09,.11),STEEL)
     _box(p+Vector3.UP*3.06+Vector3(side*.61,0,0),Vector3(.39,.15,.23),DARK)
     _box(p+Vector3.UP*2.99+Vector3(side*.61,0,0),Vector3(.27,.025,.17),Color("#e9d8a8"))
@@ -111,11 +111,11 @@ func _house(x: float,z: float,sx: float,sz: float,yaw: float,idx: int) -> void:
         for u: float in [-.33,-.105,DOOR,.36]:
             for row in (2 if h>4.0 else 1):
                 if z_side<0.0 and row==0 and u==DOOR: continue
-                var local := Vector3(sx*u,1.53+row*1.64,z_side*(sz*.5+.046))
+                var local := Vector3(sx*u,1.53+row*1.64,z_side*(sz*.5+.040))
                 _box(p+local.rotated(Vector3.UP,yaw),Vector3(1.05,1.08,.085),DARK,yaw)
                 _box(p+(local+Vector3(0,0,z_side*.053)).rotated(Vector3.UP,yaw),Vector3(.81,.87,.029),Color("#a6bac0") if (idx+row)%3 else CREAM,yaw)
-    var door := Vector3(sx*DOOR,1.0,-sz*.5-.085).rotated(Vector3.UP,yaw) # 3 cm before the plinth
-    _box(p+door,Vector3(.95,1.87,.18),WOOD,yaw)
+    var door := Vector3(sx*DOOR,.955,-sz*.5-.085).rotated(Vector3.UP,yaw) # 3 cm before the plinth, down to the ground
+    _box(p+door,Vector3(.95,1.96,.18),WOOD,yaw)
     _box(p+Vector3(sx*.16,h+.89,sz*.25).rotated(Vector3.UP,yaw),Vector3(.51,1.19,.47),RED,yaw)
     _mark()
 
@@ -141,7 +141,7 @@ func _garage(x: float,z: float) -> void:
     _box(p+Vector3(parking,3.09,-4.41),Vector3(4.16,.38,.20),MOSS)
     _box(p+Vector3(0,3.09,-4.41),Vector3(10.1,.38,.20),RED)
     for i in 4:
-        _box(p+Vector3(-3.3+i*2.15,0.024,-5.7),Vector3(.10,.024,2.0),CREAM)
+        _box(p+Vector3(-3.3+i*2.15,0.012,-5.7),Vector3(.10,.048,2.0),CREAM)
 
     _mark()
 
@@ -225,8 +225,8 @@ func _ramp(x: float,z0: float,width: float,profile: Array[Vector2],tilt: float,c
 func _big_gate(x: float,z: float,label: String,c: Color) -> void:
     var p := _pos(x,z)
     for sign_v: float in [-1,1]:
-        _box(p+Vector3(sign_v*3.55,1.73,0),Vector3(.25,3.46,.27),c)
-        _box(p+Vector3(sign_v*3.55,.18,0),Vector3(.6,.36,.55),DARK)
+        _box(p+Vector3(sign_v*3.55,1.48,0),Vector3(.25,3.96,.27),c)
+        _box(p+Vector3(sign_v*3.55,-.07,0),Vector3(.6,.86,.55),DARK) # half a metre into the ground
     _box(p+Vector3.UP*3.38,Vector3(7.36,.40,.22),DARK)
     var l := Label3D.new()
     l.text=label
@@ -258,7 +258,7 @@ func _obstacles() -> void:
     for i in 19:
         var z := 21.0+i*4.9
         for x: float in [144.22,151.78,158.6]:
-            _box(_pos(x,z,.29),Vector3(.16,.58,.16),AMBER if x<153 else CREAM)
+            _box(_pos(x,z,.14),Vector3(.16,.88,.16),AMBER if x<153 else CREAM)
             _box(_pos(x,z,.44),Vector3(.17,.074,.17),DARK)
 
 func _ford() -> void:
@@ -300,7 +300,7 @@ func _ford() -> void:
     for z: float in [50,55,61,68,74,79]:
         for x: float in [460.6,475.4]:
             var y := maxf(_height(x,z),Layout.WATER-0.27)
-            _box(Vector3(x,y+.61,z),Vector3(.14,1.22,.14),RED)
+            _box(Vector3(x,y+.51,z),Vector3(.14,1.42,.14),RED)
             _box(Vector3(x,y+.94,z),Vector3(.16,.23,.16),CREAM)
             _box(Vector3(x,y+.46,z),Vector3(.16,.17,.16),CREAM)
     for i in 38:
@@ -358,7 +358,7 @@ func _quarry() -> void:
     _sign(-400,498,"ВИД НА КАРЬЕР",0.0,WOOD,3.25)
     for i in 8:
         var x := -411.0+i*2.75
-        _box(_pos(x,496,.45),Vector3(.12,.90,.12),WOOD)
+        _box(_pos(x,496,.35),Vector3(.12,1.10,.12),WOOD)
         _box(_pos(x+1.38,496,.80),Vector3(2.76,.10,.10),WOOD)
 
 func _station() -> void:
@@ -389,7 +389,7 @@ func _station() -> void:
                 var loc := at+Vector3(-5.65+float(j)*1.37,1.62,side*1.408)
                 _box(loc,Vector3(.078,2.24,.050),shell.darkened(.24))
             for q: float in [-3.6,3.6]:
-                _box(at+Vector3(q,.39,side*1.15),Vector3(1.14,.44,.40),DARK)
+                _box(at+Vector3(q,.38,side*1.15),Vector3(1.14,.44,.40),DARK) # on the rails
         _mark()
     # Keep the southern stack; move the row beside the taxi bay behind the
     # warehouse end. Visual crates and colliders use the same coordinates.

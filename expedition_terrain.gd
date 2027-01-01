@@ -506,8 +506,9 @@ func _scenery() -> void:
                 _put("box",Vector3(x,y+h,z),Vector3(0.11,0.12,2.0),Color("#78604a"))
     _cabin(Vector3(-13.5,0.0,10.75),Vector3(6.0,3.0,5.6), 0.10, true) # looks over the western spur, between the stones of the scatter
     _woodpile(center_x(0.0)-8.0,6.0)
-    # The mill stands over its stream: a deeper plinth would stand in the water that tools/bake_fords.gd has baked.
-    _cabin(Vector3(center_x(238.0)+13.0,0.0,235.0),Vector3(6.9,3.6,5.2),-0.22,false,0.0)
+    # One corner of the mill stands over its stream: the plinth ends 3 mm above the water. A deeper one
+    # would be a thing in the water for tools/bake_fords.gd.
+    _cabin(Vector3(center_x(238.0)+13.0,0.0,235.0),Vector3(6.9,3.6,5.2),-0.22,false,0.225)
     _millwheel(center_x(238.0)+10.35,238.4)
     _cabin(Vector3(center_x(255.0)+12.0,0.0,256.0),Vector3(4.0,2.4,3.4),0.12,true)
     _woodpile(center_x(254.0)+8.0,254.0)
@@ -547,9 +548,11 @@ func _birch(p: Vector3,h: float, skip_placement := false) -> void:
         var crown: Vector3 = p+OldTrees.crown_offset(h,i)
         scatter_spots.append(Vector2(crown.x,crown.z))
 
+## Its foot goes 0.6 m into the ground: far from the track the triangles of the ground are wide, they lie up to
+## half a metre under sample().
 func _post(x: float,z: float,h: float,w: float) -> void:
     var y: float = sample(x,z)
-    _put("box",Vector3(x,y+h*0.5,z),Vector3(w,h,w),Color("#514236"))
+    _put("box",Vector3(x,y+(h-0.6)*0.5,z),Vector3(w,h+0.6,w),Color("#514236"))
 
 func _trail_stake(x: float,z: float,tall: bool) -> void:
     var h: float=0.90 if tall else 0.54
@@ -568,7 +571,7 @@ func _ford_posts() -> void:
 func _sign(x: float,z: float,caption: String) -> void:
     var y: float = sample(x,z)
     var p := Vector3(x,y+1.49,z)
-    _post(x,z,1.7,0.16)
+    _post(x,z+0.07,1.7,0.16) # behind the board: in the middle it would cover the letters
     _put("box",p,Vector3(1.8,0.42,0.10),Color("#514035"))
     _put("box",p-Vector3(0,0,0.053),Vector3(1.71,0.34,0.010),Color("#9a7145"))
     var l := Label3D.new()
@@ -628,30 +631,36 @@ func _millwheel(x: float,z: float) -> void:
         _put("box",p+radial*1.42,Vector3(0.71,0.13,0.72),c,0.0,t)
         if i%2==0: _put("box",p+radial*0.77,Vector3(0.055,1.51,0.10),c.lightened(0.18),0.0,t)
     _put("trunk",p,Vector3(0.26,1.54,0.26),c,angle,angle)
+    for side: float in [-1.0,1.0]: # two beams from the wall of the mill carry the axle
+        _put("box",p+Vector3(side*0.68,0.0,-0.73),Vector3(0.15,0.17,1.76),c)
     _block(p,Vector3(0.82,2.69,2.69),0.0)
 
 func _woodpile(x: float,z: float) -> void:
     var p:=Vector3(x,sample(x,z),z)
     var tint := Color("#766044")
+    # It lies on the slope, and thick ends over thin ones: so the logs touch along their whole length.
+    var along := atan((sample(x,z-0.63)-sample(x,z+0.63))/1.26)
+    var across: float = (sample(x+0.45,z)-sample(x-0.45,z))/0.9
     for layer: int in range(3):
         for i: int in range(4-layer):
-            _put("trunk",p+Vector3((i+0.5*layer-1.5)*0.30,0.16+layer*0.25,0.0),Vector3(0.295,1.26,0.295),tint.lightened(i*0.055),0.0,PI*0.5)
+            var off: float = (i+0.5*layer-1.5)*0.30
+            _put("trunk",p+Vector3(off,off*across+0.09+layer*0.20,0.0),Vector3(0.33,1.26,0.33),tint.lightened(i*0.055),0.0,PI*(0.5 if layer%2==0 else -0.5)+along)
 
 func _lookout(x: float,z: float) -> void:
     var p:=Vector3(x,sample(x,z)-0.15,z)
     var tint:=Color("#675146")
     for ax: float in [-1.1,1.1]:
         for az: float in [-1.1,1.1]:
-            _put("box",p+Vector3(ax,3.06,az),Vector3(0.17,6.12,0.17),tint)
+            _put("box",p+Vector3(ax,2.86,az),Vector3(0.17,6.52,0.17),tint) # 0.55 m into the ground: it slopes
             _block(p+Vector3(ax,2.8,az),Vector3(0.19,5.8,0.19),0.0)
         _put("box",p+Vector3(ax,2.7,0),Vector3(0.16,0.16,3.0),tint,0.0,0.64)
         _put("box",p+Vector3(ax,2.7,0),Vector3(0.16,0.16,3.0),tint,0.0,-0.64)
     _put("box",p+Vector3(0,4.64,0),Vector3(2.75,0.20,2.72),tint)
     _put("roof",p+Vector3(0,6.0,0),Vector3(3.2,0.85,3.1),Color("#57534a"))
     for i: int in range(11):
-        _put("box", p+Vector3(0.0,0.3+i*0.38,-1.30),Vector3(0.58,0.10,0.12),tint)
+        _put("box", p+Vector3(0.0,0.3+i*0.38,-1.30),Vector3(0.62,0.10,0.12),tint)
     for side: float in [-1.0,1.0]:
-        _put("box",p+Vector3(side*0.35,2.28,-1.32),Vector3(0.10,4.57,0.14),tint)
+        _put("box",p+Vector3(side*0.35,2.08,-1.32),Vector3(0.10,4.97,0.14),tint)
 
 func _block(p: Vector3,s: Vector3,yaw: float) -> void:
     var body:=StaticBody3D.new()
