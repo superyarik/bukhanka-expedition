@@ -6,7 +6,7 @@ const Terrain = preload("res://expedition_terrain.gd")
 const L = preload("res://summit_layout.gd")
 const Hangar = preload("res://mountain_hangar_layout.gd")
 const MOST_FACES := 12000
-const MOST_DRAWS := 10
+const MOST_DRAWS := 10         # the rock, its signs and the two boards with letters
 
 var course: Terrain
 var space: PhysicsDirectSpaceState3D
@@ -35,6 +35,7 @@ func _run() -> void:
     probe_road()
     probe_surface()
     probe_faces()
+    probe_signs()
     print("SUMMIT failures=",errors)
     quit(int(errors>0))
 
@@ -199,4 +200,48 @@ func probe_faces() -> void:
     var drawn := 0
     var parts := course.get_node("SummitRoad").find_children("*","MeshInstance3D",false,false)
     for part: MeshInstance3D in parts: drawn += part.mesh.get_faces().size()/3
-    check(drawn<=MOST_FACES and parts.size()<=MOST_DRAWS,"%d triangles in %d parts, %d and %d are allowed" % [drawn,parts.size(),MOST_FACES,MOST_DRAWS])
+    var signs: MeshInstance3D = course.get_node("Summit/SummitSigns")
+    drawn += signs.mesh.get_faces().size()/3
+    var draws := parts.size()+1+course.get_node("Summit").find_children("*","Label3D",true,false).size()
+    check(drawn<=MOST_FACES and draws<=MOST_DRAWS,"%d triangles in %d draw calls, %d and %d are allowed" % [drawn,draws,MOST_FACES,MOST_DRAWS])
+
+## Before every hairpin a warning for both ways, in it arrows; all of it stands off the gravel and can be read.
+func probe_signs() -> void:
+    var turns := L.turns()
+    var bends := turns.map(func(turn: Dictionary) -> float: return turn.side)
+    check(turns.size()==4 and bends==[-1.0,1.0,-1.0,1.0],"the hairpins go left and right in turn: %s" % [bends])
+    var faces: PackedVector3Array = course.get_node("Summit/SummitSigns").mesh.get_faces()
+    var on_road := 0
+    var poles := 0
+    for v in faces:
+        var gap := L.road_gap(Vector2(v.x,v.z))
+        if gap.y<0.0 or v.y>L.ROCK.road[int(gap.y)].y+2.2: continue
+        poles += 1
+        # The boards stand across the line of the edge stones, which reach 0.7 m onto the road.
+        on_road += int(gap.x<-1.0)
+    check(poles>200 and on_road==0,"the signs leave the road its width: %d of %d corners are on it" % [on_road,poles])
+    for turn: Dictionary in turns:
+        for from: Array in [[turn.first-40,1.0],[turn.last+40,-1.0]]: # seen from a driver 27 m before it
+            var i: int = from[0]
+            if i<0 or i>=L.ROCK.road.size(): continue
+            var eye := L.ROCK.road[i]+Vector3.UP*2.0
+            var seen := false
+            for t in range(0,faces.size(),3):
+                var middle := (faces[t]+faces[t+1]+faces[t+2])/3.0
+                if (faces[t+2]-faces[t]).cross(faces[t+1]-faces[t]).dot(eye-middle)<=0.0 or middle.distance_to(eye)>36.0: continue
+                if L.heading(i).dot(Vector2(middle.x-eye.x,middle.z-eye.z).normalized())*from[1]<0.9: continue
+                if space.intersect_ray(PhysicsRayQueryParameters3D.create(eye,middle+(eye-middle).normalized()*0.1,1)).is_empty(): seen = true
+            check(seen,"a sign is in sight 27 m before the hairpin at metre %d, on the way %s" % [turn.first,"up" if from[1]>0.0 else "down"])
+    for text: Label3D in course.get_node("Summit").find_children("*","Label3D",true,false):
+        var at := text.global_transform
+        var box := text.get_aabb()
+        var eye := at*(box.get_center()+Vector3(0,0,9))
+        var free := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye,at.origin+at.basis.z*.1,1)).is_empty()
+        var board := 0
+        for c: Vector3 in [box.position,box.end,Vector3(box.position.x,box.end.y,0),Vector3(box.end.x,box.position.y,0)]:
+            var p := at*Vector3(c.x*.96,c.y*.72,0) # without the room over and under the letters
+            for t in range(0,faces.size(),3):
+                if Geometry3D.segment_intersects_triangle(p,p-at.basis.z*.3,faces[t],faces[t+1],faces[t+2])!=null:
+                    board += 1
+                    break
+        check(free and board==4,"«%s» lies on its board and can be read from 9 m: %d of 4 corners" % [text.text.replace("\n"," "),board])

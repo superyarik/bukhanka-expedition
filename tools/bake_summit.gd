@@ -729,7 +729,7 @@ func _put(faces: PackedVector3Array,paint: Callable,rock: float) -> void:
             part[3].append(Vector2(0,rock))
 
 func _part(mid: Vector3) -> Array:
-    var key := Vector2i(clampi(int((mid.x-452.0)/80.0),0,2),clampi(int((mid.z-246.0)/97.0),0,2))
+    var key := Vector2i(clampi(int((mid.x-452.0)/104.0),0,1),clampi(int((mid.z-246.0)/97.0),0,2))
     if not parts.has(key): parts[key] = [PackedVector3Array(),PackedVector3Array(),PackedColorArray(),PackedVector2Array()]
     return parts[key]
 
