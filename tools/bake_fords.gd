@@ -106,12 +106,24 @@ func _bake(id: StringName,water: MeshInstance3D,length_m: float) -> void:
     for y in size.y:
         for x in size.x:
             var i := y*size.x+x
+            if not _shown(mean,size,x,y): # under the bank: nothing to see, and nothing to pack
+                map.set_pixel(x,y,Color((mean[i]+Fords.DRY)/(deep+Fords.DRY),0.0,0.0))
+                current.set_pixel(x,y,Color(0.5,0.5,0.0))
+                continue
             var fast := smoothstep(1.15,1.9,flow[i].length())*(1.0-smoothstep(0.5,0.9,mean[i]))
             map.set_pixel(x,y,Color((mean[i]+Fords.DRY)/(deep+Fords.DRY),maxf(white[i],0.35*fast),edge[i]/Fords.EDGE))
             current.set_pixel(x,y,Color(0.5+0.25*flow[i].x,0.5+0.25*flow[i].y,0.0))
     map.save_png(out.path_join("%s.png" % id))
     current.save_png(out.path_join("%s_flow.png" % id))
     print("BAKED %s: depth %.2f..%.2f m, %d things in the water" % [id,Array(mean).min(),Array(mean).max(),things.size()])
+
+## Whether a texel can be seen: there is water on it or beside it, where the filter still takes some of it.
+func _shown(mean: PackedFloat32Array,size: Vector2i,x: int,y: int) -> bool:
+    for v in range(maxi(0,y-1),mini(size.y,y+2)):
+        for u in range(maxi(0,x-1),mini(size.x,x+2)):
+            if mean[v*size.x+u]>0.0:
+                return true
+    return false
 
 ## The height of the drawn ground: its collision has the same triangles. Buildings are looked through.
 func _ground(p: Vector3) -> float:

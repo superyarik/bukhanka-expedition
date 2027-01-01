@@ -12,6 +12,9 @@ const QUARRY := Vector2(-418,430)
 const STATION := Vector2(245,627)
 const CARDBOARD := Vector2(218,-55)
 const WATER := 2.85
+const FLOOD_REACH := 56.0 # metres from the middle of the stone ford to both ends of its water
+const FLOOD_STEP := 4.0   # metres between the cross sections of the strip
+const FLOOD_HALF := 10.6  # half the width of the strip at the crossing
 const PLACES := [
  {"id":"town","name":"Посёлок Северный","map_name":"Северный","x":-375.0,"z":-91.0,"radius":74.0,"color":Color("#ead09c"),"hint":"Улицы, площадь и открытый гараж"},
  {"id":"obstacles","name":"Полоса испытаний","map_name":"Полигон","x":148.0,"z":52.0,"radius":56.0,"color":Color("#ecc47e"),"hint":"Пять секций, объезд сбоку, без таймера"},
@@ -79,14 +82,29 @@ static func route_distance(p: Vector2, include_tow_yard := true) -> float:
 static func flood_axis(x: float) -> float:
     return FORD.y + 2.1*sin((x-FORD.x)*0.041)
 
+## Half the width of the strip of water at the stone ford. Nothing is cut off at its edge: it lies inside the banks
+## of `ford_bed` all along, and both ends under the ground (tests/gfx_water.gd).
 static func flood_width(x: float) -> float:
-    return 7.3*lerpf(0.25,1.0,smoothstep(0.0,17.0,72.0-absf(x-FORD.x)))
+    var dx := absf(x-FORD.x)
+    return FLOOD_HALF*lerpf(1.0,0.8,smoothstep(15.0,25.0,dx))*lerpf(0.42,1.0,smoothstep(0.0,18.0,FLOOD_REACH-dx))
 
+## Metres from the axis of that water, counted as at the crossing: 8.7 is the shore there, and about the shore
+## where the strip is narrower too.
+static func from_flood(x: float,z: float) -> float:
+    return absf(z-flood_axis(x))*FLOOD_HALF/flood_width(x)
+
+## The crossing is wide and shallow. Beside it a deeper channel runs between closer banks and narrows to its ends,
+## where a low bank shuts it: the water comes out of stones and is lost in stones. The ground has a row only
+## every 5 m here: a steeper bank would have teeth.
 static func ford_bed(x: float,z: float) -> float:
     var dx := absf(x-FORD.x)
     var dz := absf(z-flood_axis(x))
-    var bed := lerpf(2.51,0.98,smoothstep(8.5,26.0,dx))
-    return lerpf(bed,3.54,smoothstep(4.2,16.0,dz))
+    var channel := smoothstep(10.0,30.0,dx) # 0 on the crossing
+    var closer := smoothstep(10.0,24.0,dx)  # the banks come in before it is deep, or the shore bulges beside the crossing
+    var narrow := 1.0-0.55*smoothstep(30.0,60.0,dx)
+    var bed := lerpf(lerpf(2.51,0.98,smoothstep(8.5,26.0,dx)),1.7,channel)
+    bed = lerpf(bed,3.54,smoothstep(42.0,60.0,dx))
+    return lerpf(bed,3.54,smoothstep(lerpf(4.2,1.0,closer)*narrow,lerpf(16.0,11.0,closer)*narrow,dz))
 
 static func shape_height(p: Vector2, height: float) -> float:
     var q := (p-TOWN).abs()
@@ -144,8 +162,8 @@ static func terrain_tint(p: Vector2, tint: Color) -> Color:
         tint=tint.lerp(Color("#83705a"),(1.0-smoothstep(13.0,25.0,q.x))*.67)
     q=(p-FORD).abs()
     if q.x<86.0 and q.y<25.0:
-        var dz := absf(p.y-flood_axis(p.x))
-        tint=tint.lerp(Color("#5a6965").lerp(Color("#958773"),smoothstep(3.5,13.8,dz)),(1.0-smoothstep(8.5,20.0,dz))*(1.0-smoothstep(64.0,86.0,q.x)))
+        var dz := from_flood(p.x,p.y)
+        tint=tint.lerp(Color("#5a6965").lerp(Color("#958773"),smoothstep(3.5,13.8,dz)),(1.0-smoothstep(8.5,20.0,dz))*(1.0-smoothstep(48.0,64.0,q.x)))
     var radius := p.distance_to(QUARRY)
     if radius<103.0:
         var layer := .53+.23*sin(p.x*.19+p.y*.07)

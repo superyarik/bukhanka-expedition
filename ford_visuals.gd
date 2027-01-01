@@ -17,8 +17,8 @@ const EDGE := 1.5 # metres from the edge of the water, the top of the edge scale
 ## deep: metres of water at the top of the depth scale. speed: metres a second of the stream.
 ## phase: seconds that one ford is ahead, so that they do not move in step.
 const FORDS := {
-    &"mill":{"deep":0.5,"half_m":3.4,"speed":0.75,"phase":0.0,"shallow":Color("#6f6a4e"),"deep_tint":Color("#2c4a48")},
-    &"stone":{"deep":2.0,"half_m":7.3,"speed":1.0,"phase":13.0,"shallow":Color("#8f8060"),"deep_tint":Color("#1f4450")},
+    &"mill":{"deep":0.5,"half_m":5.5,"speed":0.75,"phase":0.0,"shallow":Color("#6f6a4e"),"deep_tint":Color("#2c4a48")},
+    &"stone":{"deep":2.0,"half_m":8.7,"speed":1.0,"phase":13.0,"shallow":Color("#8f8060"),"deep_tint":Color("#1f4450")},
 }
 
 ## The waves of the wheels: rings at once on phones and in browsers, and on a PC. The oldest gives way.

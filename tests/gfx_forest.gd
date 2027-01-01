@@ -9,6 +9,7 @@ const Summary = preload("res://tests/gfx_forest_summary.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
 const Meshes = preload("res://tests/gfx_forest_meshes.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
+const ShaderWarmup = preload("res://shader_warmup.gd")
 const REACH := 2.0 # metres: how far a crown of a birch stands aside of its trunk, with room
 const STRIDE := 20 # floats of an instance: 3×4 transform by rows, white, tint and phase
 const CARDS := ["res://art/forest/trees_pc.glb","res://art/forest/foliage_1024.png","res://foliage_cards.gdshader"]
@@ -395,19 +396,23 @@ func in_the_game() -> void:
     check(left.is_empty() and cards_in_memory().is_empty(),"in the game: a phone profile after it leaves nothing of them %s %s" % [left,cards_in_memory()])
     game.queue_free()
 
-## The warm-up lets go of its samples, so the game is asked for its keys, and the forest for new samples.
+## The warm-up lets go of its samples and keys, so the game is asked which shaders it knows, and a warm-up of its own, with
+## new samples of the forest, for the formats.
 func the_warm_up_knows_the_trees(warmup: Node, forest: Node, count: int) -> void:
     var shaders := {}
     for level: Dictionary in forest.levels:
         if not shaders.has(level.material.shader): shaders[level.material.shader] = []
         shaders[level.material.shader].append_array([forest.models["fir_"+level.name],forest.models["birch_"+level.name]])
     var keys := {}
+    var own := ShaderWarmup.new()
     for shader: Shader in shaders: # instanced, with data of its own, no shadow
-        keys[[shader.get_instance_id(),(shaders[shader][0] as ArrayMesh).surface_get_format(0),true,true,false]] = true
-    var known: Array = warmup._keys.keys().filter(func(key: Array) -> bool: return key[0] is int and is_instance_id_valid(key[0]) and shaders.has(instance_from_id(key[0])))
-    check(shaders.size() == count and known.size() == count and keys.has_all(known),"every shader of the trees is warmed up once, with the format of its trees: %d" % known.size())
+        keys[[shader.get_instance_id(),own._format(shaders[shader][0]),true,true,false]] = true
+    check(forest.levels.all(func(level: Dictionary) -> bool: return warmup.has(level.material,true)),"the warm-up of the game was given every shader of the trees")
     # A sample is drawn metres from the camera: a tree of another distance would draw nothing there and compile nothing.
     var samples: Node3D = forest.warm_up_samples()
+    own.add_tree(samples)
+    check(shaders.size() == count and own._keys.size() == count and own._keys.has_all(keys.keys()),"every shader of the trees is warmed up once, with the format of its trees: %d" % own._keys.size())
+    own.free()
     var right := 0
     for node: MultiMeshInstance3D in samples.get_children():
         var material: ShaderMaterial = node.material_override
