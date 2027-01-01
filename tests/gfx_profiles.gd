@@ -54,6 +54,7 @@ func resolve_matrix() -> void:
             check([has.forest_detail,has.ground_detail,has.glow,has.beams,has.haze==GraphicsProfile.HAZE_LAYERS]==[pc,pc,pc,pc,pc],"resolve_matrix: trees of cards, the full ground, halos, beams and haze in layers for %s on a PC only, not on %s" % [id,device])
             check(has.water_detail==not web and has.van_shade==not handheld,"resolve_matrix: %s on %s: full water %s, van shade %s" % [id,device,has.water_detail,has.van_shade])
             check(is_equal_approx(has.scale_3d,1.0) and has.shadow_m==(55.0 if id==&"balanced" else 90.0),"resolve_matrix: %s on %s: full resolution, the sun's shadow to %.0f m" % [id,device,has.shadow_m])
+            check(has.in_post==handheld,"resolve_matrix: %s on %s: the tone curve stays out of the shaders, as with «mobile»: %s" % [id,device,has.in_post])
             var grass := [0.25,25.0] if web else [0.6,45.0] if id==&"balanced" else [1.0,60.0]
             check([has.grass_ratio,has.grass_to_m]==grass and has.dust_cap==(24 if web else 96),"resolve_matrix: %s on %s: grass %s, %d puffs of dust" % [id,device,[has.grass_ratio,has.grass_to_m],has.dust_cap])
 
@@ -133,7 +134,7 @@ func looks() -> Dictionary:
         seen[light.get_instance_id()] = [light.shadow_enabled,light.get("spot_range")]
     var sun: DirectionalLight3D = game.day_night.sun
     seen["sun"] = [sun.directional_shadow_mode,sun.directional_shadow_split_1,sun.directional_shadow_max_distance]
-    seen["view"] = [root.scaling_3d_mode,root.scaling_3d_scale,Engine.max_fps,game.flight_far]
+    seen["view"] = [root.scaling_3d_mode,root.scaling_3d_scale,Engine.max_fps,game.flight_far,game.day_night.env.adjustment_enabled]
     seen["lamps"] = [game.lamps.running_tail_pool,game.lamps.beam_energy,game.course.ground_material().specular_mode]
     return seen
 
@@ -168,6 +169,9 @@ func stock() -> Array:
 ## Without the few shaders that are kept on purpose, so that they are made once.
 func resources() -> int:
     return int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))-game.graphics._made.size()
+
+func in_force(settings: Array) -> bool:
+    return settings.size()>4 and settings.all(func(s: Array) -> bool: return s[0].get(s[1])==s[2])
 
 ## Does the game look as its profile says: trees, grass, ground, water, halos, beams, haze, dust, shade of the van?
 func wears(want: Dictionary) -> Array:
@@ -211,6 +215,7 @@ func wears(want: Dictionary) -> Array:
                 if glass!=null and glass.resource_name.begins_with("Clear glazing"):
                     panes[glass] = glass.disable_receive_shadows
     say.call(panes.size()>=6 and panes.values().all(func(unshaded: bool) -> bool: return unshaded==phone),"shadow on the glass of the vans, %d panes" % panes.size())
+    say.call(game.day_night.env.adjustment_enabled==(phone and want.id!=&"mobile"),"tone curve")
     say.call(MobileQuality.light==(want.id==&"mobile") and game.flight_far==(300.0 if want.id==&"mobile" else 560.0),"props")
     say.call(Engine.max_fps==(60 if phone else 0),"frame cap %d" % Engine.max_fps)
     return wrong
@@ -219,7 +224,12 @@ func restore_original_ranges() -> void:
     await change(&"balanced")
     var before := lasting()
     var without: Array = before.keys().filter(func(key: Variant) -> bool: return key is int and before[key][0] is int and before[key][0]==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+    # What the hidden pictures before a switch are drawn with (graphics_rehearsal.gd) is what comes after it.
+    var coming := MobileQuality.shader_settings(game,true)
+    check(not in_force(coming),"rehearsal: «mobile» has other shaders")
     await change(&"mobile")
+    check(in_force(coming),"rehearsal: and it is drawn beforehand with what it has then")
+    coming = MobileQuality.shader_settings(game,false)
     var spare := lasting()
     var limited := 0
     var cut := 0
@@ -242,6 +252,7 @@ func restore_original_ranges() -> void:
         "restore_original_ranges: the kit of a parked van is drawn as far as its van, %.0f m %s" % [of_van,kit.find_children("*","MeshInstance3D",true,false).map(func(part: MeshInstance3D) -> Array: return [part.visibility_range_end,part.cast_shadow])])
     check(late.visibility_range_end>0.0 and late.cast_shadow==0,"restore_original_ranges: a prop that appears later is limited too")
     await change(&"balanced")
+    check(in_force(coming),"rehearsal: the way back too")
     var after := lasting()
     after.erase(late.get_instance_id())
     var wrong := differing(before,after)
@@ -296,7 +307,9 @@ func settle_in(place: String) -> void:
 func switch_twenty_times() -> void:
     await change(&"auto")
     var bare := [0]
+    var torn := [0]
     var watch := func() -> void:
+        torn[0] += int(phone and is_equal_approx(root.scaling_3d_scale,1.0) and not game.day_night.env.adjustment_enabled)
         bare[0] += int(game.course.get_node("Forest").get_child_count()==0 or game.course.get_node("Undergrowth").get_child_count()==0)
     process_frame.connect(watch)
     var auto: Dictionary = GraphicsProfile.resolve(&"auto",phone,false)
@@ -324,6 +337,7 @@ func switch_twenty_times() -> void:
         var now := ride()
         check(was==now,"switch_twenty_times: %s: the ride goes on as it was %s" % [place,"" if was==now else "%s -> %s" % [was,now]])
     process_frame.disconnect(watch)
+    check(torn[0]==0,"switch_twenty_times: no frame in which a phone makes all its shaders anew (%d)" % torn[0])
     check(bare[0]==0,"switch_twenty_times: no frame without trees or grass (%d)" % bare[0])
     check(game.graphics._made.size()<=8 and game.graphics._made.all(func(r: Resource) -> bool: return r is Shader),"switch_twenty_times: only shaders are kept, %d" % game.graphics._made.size())
     check(game.graphics.profile==auto and not game.graphics.is_processing() and not game.graphics.is_physics_processing(),"switch_twenty_times: back in Auto, and nothing of it runs in a frame")

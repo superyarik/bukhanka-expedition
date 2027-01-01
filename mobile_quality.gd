@@ -77,6 +77,16 @@ static func apply(game: Node3D) -> int:
                 _no_shadow(g)
     return limit_far_props(game,kept_nodes(game))
 
+## What of all this makes another shader of everything in sight, as [object, property, value]: of «Экономный», or
+## of the graphics that come after it. With it goes the 3D scale.
+static func shader_settings(game: Node3D, economical: bool) -> Array:
+    var list := []
+    for sun: DirectionalLight3D in game.find_children("*","DirectionalLight3D",true,false):
+        list.append([sun,&"directional_shadow_mode",DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if economical else _before(sun,&"directional_shadow_mode")])
+    for beam: SpotLight3D in game.lamps.beams+game.lamps.fog_beams:
+        list.append([beam,&"shadow_enabled",false if economical else _before(beam,&"shadow_enabled")])
+    return list
+
 ## Gives everything back as it was before the first `apply`. Who had no shadow then gets none.
 static func restore() -> void:
     light = false

@@ -19,6 +19,7 @@ const VehicleFx = preload("res://vehicle_fx.gd")
 const LampHalos = preload("res://lamp_halos.gd")
 const LightBeams = preload("res://light_beams.gd")
 const ShaderWarmup = preload("res://shader_warmup.gd")
+const Rehearsal = preload("res://graphics_rehearsal.gd")
 const SLICE := 4000 # microseconds of a frame that the long steps may take
 
 var settings: Settings
@@ -26,7 +27,7 @@ var choice := &"auto"   # of the player or of the command line: one of Settings.
 var profile: Dictionary # in force, of graphics_profile.gd
 var busy := false
 ## Each takes the new profile and the former one, and returns an Error. To take it back it is called the other way round.
-var steps: Array[Callable] = [_props,_ground,_van,_water,_air,_halos,_beams,_dust,_grass,_trees]
+var steps: Array[Callable] = [_shaders,_props,_ground,_van,_water,_air,_halos,_beams,_dust,_grass,_trees]
 var _game: Node3D # lab.gd
 var _env: Environment
 var _sun: DirectionalLight3D
@@ -145,7 +146,14 @@ func _pause() -> void:
 
 # ---------------------------------------------------------------------------- the steps
 
-## Props, lamps and shadows of «Экономный», or all of them back.
+## Between «Экономный» and the others, on a PC. On a phone none of this changes: see spare_lights and "in_post".
+func _shaders(to: Dictionary, from: Dictionary) -> Error:
+    if (to.id == &"mobile") != (from.id == &"mobile") and not MobileQuality.wanted():
+        await Rehearsal.run(get_viewport().get_camera_3d(),MobileQuality.shader_settings(_game,to.id == &"mobile"),to.scale_3d)
+    return OK
+
+## Props, lamps and shadows of «Экономный», or all of them back. The 3D scale and "in_post" change in one frame:
+## a picture between them would make all shaders anew.
 func _props(to: Dictionary, _from: Dictionary) -> Error:
     if to.id == &"mobile":
         MobileQuality.apply(_game)

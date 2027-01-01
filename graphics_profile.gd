@@ -55,7 +55,7 @@ static func resolve(requested: StringName, handheld: bool, web: bool) -> Diction
     # A browser has the trees, the water and the haze of a phone, for the same reasons.
     var pc := not handheld and not web
     return {"id":id,"ssao":false,"glow":pc,"beams":pc,"van_shade":not handheld,"ground_detail":pc,"water_detail":not web,
-        "haze":HAZE_LAYERS if pc else HAZE_FOG,"shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0}.merged(_forest(pc)).merged(_grass(id,web)).merged(_puffs(not web))
+        "haze":HAZE_LAYERS if pc else HAZE_FOG,"shadow_m":ULTRA_SHADOW_M if id == &"ultra" else BALANCED_SHADOW_M,"scale_3d":1.0,"in_post":handheld}.merged(_forest(pc)).merged(_grass(id,web)).merged(_puffs(not web))
 
 ## "forest_detail" is the trees of cards near the camera. Their meshes and atlas are not in the Android and
 ## web packages either: without it only the two opaque levels are there, handed over at "lod_near_m".
