@@ -76,6 +76,7 @@ var chase: Camera3D
 var mode := DEFAULT_TRANSFER_MODE
 var stage := 0
 var info: Label
+var hud_layer: CanvasLayer # the whole HUD, see _make_version_label()
 var message: Label
 var expires := 0.0
 var reverse := false
@@ -2156,8 +2157,9 @@ func _panel(parent_node: Node, at: Vector2, dimensions: Vector2, color: Color) -
     return p
 
 func _make_ui() -> void:
-    var canvas := CanvasLayer.new()
-    add_child(canvas)
+    hud_layer = CanvasLayer.new()
+    add_child(hud_layer)
+    var canvas := hud_layer
     var top := _panel(canvas,Vector2(16,12),Vector2(345,71),Color(0.06,0.13,0.13,0.91))
     var title := _label("БУХАНКА   /   ЛЕСНАЯ ЭКСПЕДИЦИЯ",Vector2(12,6),17)
     title.modulate = Color("#e6bc7e")
@@ -2589,14 +2591,12 @@ func _notification(what: int) -> void:
         _cancel_orbit_pointer()
         _let_go(HELD+BRAKE_KEYS)
 
-## Build version in the corner on phones, so a report names the installed APK.
+## Build version in the corner on phones, so a report names the installed APK. In the layer of the rest: after each
+## layer the engine cuts the work of the graphics chip, and a weak phone pays 4 ms to take the whole screen up again.
 func _make_version_label() -> void:
-    var canvas := CanvasLayer.new()
-    canvas.layer = 8
-    add_child(canvas)
     var version := _label("Игра %s" % ProjectSettings.get_setting("application/config/version","?"),Vector2(12,65),12)
     version.name = "VersionLabel"
-    canvas.add_child(version)
+    hud_layer.add_child(version) # the last: over everything
 
 func _label(words: String, at: Vector2, fontsize: int) -> Label:
     var l := Label.new()
