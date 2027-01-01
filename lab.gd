@@ -2065,6 +2065,7 @@ func _camera(dt: float) -> void:
 
 func _announce_finish() -> void:
     _show_map(false)
+    _show_graphics(false)
     var current: float = run.total()
     var new_best := best <= 0.0 or current < best
     if new_best:

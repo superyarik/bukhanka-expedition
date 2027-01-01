@@ -564,7 +564,9 @@ func menu_opens() -> void:
     check(game.graphics_menu==null and game.find_children("*","Control",true,false).all(func(c: Control) -> bool: return c.get_script()!=Menu),"menu_opens: nothing of it exists before the first opening")
     await key_is(KEY_W,true)
     await key_is(KEY_D,true)
-    await ticks(20)
+    for i in 600: # until it rolls: a standing van is braked by the menu
+        await physics_frame
+        if i>20 and car.linear_velocity.length()>2.0: break
     check(car.throttle_input>0.5 and car.steering_input<-0.1,"menu_opens: the van drives and steers before (%.2f, %.2f)" % [car.throttle_input,car.steering_input])
     var nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
     await key(KEY_COMMA)
@@ -575,7 +577,7 @@ func menu_opens() -> void:
     check(car.throttle_input==0.0 and not Input.is_action_pressed("Throttle") and not Input.is_action_pressed("Steer Right"),"menu_opens: the pedals and the wheel are let go (%.2f)" % car.throttle_input)
     await key_is(KEY_W,true,true)
     await ticks(40)
-    check(car.throttle_input==0.0 and absf(car.steering_input)<0.01,"menu_opens: and stay so with the keys held down (%.2f, %.2f)" % [car.throttle_input,car.steering_input])
+    check(car.throttle_input==0.0 and absf(car.steering_input)<0.01 and car.brake_input==0.0 and car.linear_velocity.length()>1.0,"menu_opens: and stay so with the keys held down, the van rolls on (%.2f, %.2f, %.1f m/s)" % [car.throttle_input,car.steering_input,car.linear_velocity.length()])
     check(shown.picked==&"balanced" and not shown.is_processing() and not shown.is_physics_processing(),"menu_opens: the choice in force is marked, and nothing runs in a frame")
     await key(KEY_COMMA)
     await ticks(20)
@@ -595,6 +597,18 @@ func menu_opens() -> void:
     for i in 3:
         await key(KEY_K)
     check(not game.full_map,"menu_opens: the map is closed")
+    # The finish of a run is not hidden behind the menu.
+    var passed: float = game.run.elapsed
+    game.run.elapsed = 9999.0 # no record
+    await key(KEY_COMMA)
+    var was_open := open()
+    game._announce_finish()
+    await ticks(3)
+    check(was_open and not open() and game.finish_panel.visible,"menu_opens: the finish of a run closes it")
+    game.finish_panel.hide()
+    game.run.elapsed = passed
+    if open():
+        await key(KEY_COMMA)
 
 func menu_keys() -> void:
     await change(&"balanced")
@@ -789,7 +803,9 @@ func labels_fit() -> void:
         game._process(0.0)
         seen[timer.text] = timer.get_theme_font("font").get_string_size(timer.text,HORIZONTAL_ALIGNMENT_LEFT,-1,timer.get_theme_font_size("font_size")).x
     var variant: int = car.eight_by_eight_variant
-    for window: Vector2i in [Vector2i(960,540),Vector2i(1200,540),Vector2i(1024,768)]: # 16:9, 20:9, 4:3
+    # 16:9, 20:9, 4:3. Today the stretch keeps 960x540 for all three and the numbers are the same: it would bite
+    # if the HUD ever followed the shape of the screen.
+    for window: Vector2i in [Vector2i(960,540),Vector2i(1200,540),Vector2i(1024,768)]:
         root.size = window
         await process_frame
         for i: int in [-1,0,1]:
