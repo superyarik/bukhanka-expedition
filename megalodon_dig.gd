@@ -426,6 +426,9 @@ func _shark(host: Node3D, title: String, at: Vector3, yaw: float, size: float, h
     shark.position = b.origin+at
     shark.rotation.y = yaw
     host.add_child(shark)
+    for part: MeshInstance3D in shark.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count():
+            (part.mesh.surface_get_material(i) as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_BACK # closed all round
     var helmet := MeshInstance3D.new()
     helmet.name = "Helmet"
     var dome := SphereMesh.new()

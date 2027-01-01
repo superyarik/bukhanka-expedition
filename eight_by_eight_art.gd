@@ -102,26 +102,33 @@ static func _piece(skin: Node3D, label: String, mesh: Mesh, material: StandardMa
     node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     skin.add_child(node,true)
 
-static var _fluting: ImageTexture
+static var _fluting := {}
 
 ## Glow pattern of a round headlamp: bright centre, darker vertical flutes and rim, so a lit
 ## lens still reads as glass and not as a flat white disc. fluted() of art/tools/build_van.py has the same rule for the
-## lenses of the parked vans.
-static func fluting() -> ImageTexture:
-    if _fluting==null:
-        var size := 96
-        var image := Image.create_empty(size,size,true,Image.FORMAT_RGB8)
-        for y in size:
-            for x in size:
-                var p := Vector2(x+0.5,y+0.5)/size*2.0-Vector2.ONE
+## lenses of the parked vans. `tint`: the colour of the glow, which a lens then needs no colour of its own for.
+static func fluting(tint := Color.WHITE) -> ImageTexture:
+    if not _fluting.has(tint):
+        var half := 48
+        var corner := Image.create_empty(half,half,false,Image.FORMAT_RGB8)
+        for y in half:
+            for x in half:
+                var p := Vector2(x+0.5,y+0.5)/half-Vector2.ONE
                 var core := 1.0-smoothstep(0.10,0.95,p.length())
                 var flute := 0.72+0.28*cos(p.x*PI*7.0)
                 var bar := 0.72 if absf(absf(p.y)-0.42)<0.03 else 1.0
                 var v := (0.13+0.87*core)*flute*bar
-                image.set_pixel(x,y,Color(v,v,v))
+                corner.set_pixel(x,y,Color(v,v,v)*tint) # as the renderer multiplies them, before it decodes
+        var image := Image.create_empty(half*2,half*2,false,Image.FORMAT_RGB8) # the four corners are alike
+        for at: Vector2i in [Vector2i(0,0),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1)]:
+            image.blit_rect(corner,Rect2i(0,0,half,half),at*half)
+            if at.x==at.y:
+                corner.flip_x()
+            else:
+                corner.flip_y()
         image.generate_mipmaps()
-        _fluting = ImageTexture.create_from_image(image)
-    return _fluting
+        _fluting[tint] = ImageTexture.create_from_image(image)
+    return _fluting[tint]
 
 ## Flat round glass in the x-y plane, facing -Z, with 0..1 UVs for `fluting()`.
 static func round_glass(radius: float) -> ArrayMesh:
@@ -200,8 +207,12 @@ static func fog_rear_case() -> Node3D:
 static func _flute(glass: StandardMaterial3D) -> void:
     glass.albedo_color = Color("#c9d0d2")
     glass.albedo_texture = fluting()
-    glass.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-    glass.emission_texture = fluting()
+    flute_glow(glass)
+
+## The colour goes into the picture, which is added to black. To multiply the two would be another shader.
+static func flute_glow(glass: StandardMaterial3D) -> void:
+    glass.emission_texture = fluting(glass.emission)
+    glass.emission = Color.BLACK
 
 ## The stock van's model has glass of its own for every lamp, and places for the picture on its headlamps.
 ## `VehicleLamps.setup` calls it, after it has given each lamp the material that lights up: that one takes the picture.
@@ -211,7 +222,6 @@ static func flute_headlamps(skin: Node3D) -> void:
             var glass := part.get_surface_override_material(i) as StandardMaterial3D
             if glass==null or glass.resource_name!="vanlamp_head":
                 continue
-            glass.cull_mode = BaseMaterial3D.CULL_BACK # as the glass of the 8×8: one shader for all headlamps
             _flute(glass)
 
 ## Lamps the GLBs of the 8×8 lack, as separate meshes with their own materials: fluted glass over the

@@ -8,7 +8,7 @@ func _ready() -> void:
     var material := StandardMaterial3D.new()
     material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
     material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+    material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES # these puffs do not turn: one shader with the smoke of the train
     # A billboard drops the particle scale, and unborn particles (scale 0, colour black) then show
     # as a black disc at the wheel for the first lifetime of every smoke start. Keep the scale.
     material.billboard_keep_scale = true

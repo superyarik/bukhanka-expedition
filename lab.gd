@@ -422,6 +422,8 @@ func _ready() -> void:
     mountain_fleet.name = "MountainFleet"
     add_child(mountain_fleet)
     mountain_fleet.setup()
+    for parked: Node in [garage,mountain_fleet]:
+        _share_glass(parked)
     _make_eight_hull()
     if is_instance_valid(body_art):
         axles = AxleArt.new()
@@ -641,6 +643,15 @@ func _apply_cabin_glass(graphic: Node3D) -> void:
             glass.cull_mode = BaseMaterial3D.CULL_DISABLED
             glass.render_priority = 2
             mesh_node.set_surface_override_material(i,glass)
+
+## The glass of the parked vans with the flags of the driven one, or it would be a shader of its own. It looks the
+## same: nothing of it is solid enough for the depth prepass it was imported with.
+func _share_glass(vans: Node) -> void:
+    for part: MeshInstance3D in vans.find_children("*","MeshInstance3D",true,false):
+        for i in part.mesh.get_surface_count() if part.mesh!=null else 0:
+            var glass := part.get_active_material(i) as StandardMaterial3D
+            if glass!=null and glass.resource_name.begins_with("Clear glazing"):
+                glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 func _take_cabin_paint(graphic: Node3D) -> void:
     for part: MeshInstance3D in graphic.find_children("*","MeshInstance3D",true,false):
