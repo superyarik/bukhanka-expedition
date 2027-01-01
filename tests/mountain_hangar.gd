@@ -138,6 +138,80 @@ func probe_shell_and_walls() -> void:
     check(inverted.is_empty(),"no_floating_slabs: no rock face is inside out; %d inverted, first: %s" % [inverted.size(),inverted.slice(0,3)])
     check(floating.is_empty(),"no_floating_slabs: every rock piece reaches the ground; %s" % [floating])
 
+# Triangles in the hangar's own axes that a viewer at `eye` may see: front faces are clockwise.
+func faces_seen(eye: Vector3,names: Array,ahead_of: float) -> PackedVector3Array:
+    var out:=PackedVector3Array()
+    var hangar: Node3D=lab.course.get_node("MountainHangar")
+    for mesh_node: MeshInstance3D in hangar_meshes(names):
+        var tr:=hangar.global_transform.affine_inverse()*mesh_node.global_transform
+        var faces:=mesh_node.mesh.get_faces()
+        for t: int in range(0,faces.size(),3):
+            var a:=tr*faces[t]
+            var b:=tr*faces[t+1]
+            var c:=tr*faces[t+2]
+            if maxf(a.z,maxf(b.z,c.z))>ahead_of and (c-a).cross(b-a).dot(a-eye)<0.0: out.append_array([a,b,c])
+    return out
+
+func meets(from: Vector3,to: Vector3,faces: PackedVector3Array) -> bool:
+    for t: int in range(0,faces.size(),3):
+        if Geometry3D.segment_intersects_triangle(from,to,faces[t],faces[t+1],faces[t+2])!=null: return true
+    return false
+
+# From the road nobody looks past the portal into the hollow behind the rock: the whole face of the hill round
+# the opening is stone or concrete, for the eye and for a body, and only the opening leads in, to the vault.
+func probe_front() -> void:
+    const FACE:=-0.36 # where the rock begins
+    const STEP:=0.15
+    var tr: Transform3D=lab.course.get_node("MountainHangar").global_transform
+    var space:=lab.get_world_3d().direct_space_state
+    var outline: Array[Vector2]=[] # the front edge of the rock
+    for v: Vector3 in hangar_meshes(["RockOverburden"])[0].mesh.get_faces():
+        if absf(v.z-FACE)<.003: outline.append(Vector2(v.x,v.y))
+    outline.sort_custom(func(a: Vector2,b: Vector2) -> bool: return a.x<b.x)
+    var targets: Array[Vector2]=[]
+    var inside: Array[Vector2]=[]
+    var k:=0
+    var x:=outline[0].x+.05
+    while x<outline[-1].x-.05:
+        while outline[k+1].x<x: k+=1
+        var top:=lerpf(outline[k].y,outline[k+1].y,inverse_lerp(outline[k].x,outline[k+1].x,x))-.05
+        var at:=tr*Vector3(x,0,FACE)
+        var y: float=lab.course.sample(at.x,at.z)-tr.origin.y+.05
+        while y<top:
+            var clear:=Vector2(x/(L.CLEAR_HALF_WIDTH-.04),maxf(y-1.54,0.0)/5.34).length()<1.0
+            (inside if clear else targets).append(Vector2(x,y))
+            y+=STEP
+        x+=STEP
+    var eyes: Array[Vector3]=[Vector3(0,2.2,15),Vector3(0,.35,9),Vector3(-4,1.7,4.5),Vector3(4,1.7,4.5),Vector3(-13,2.5,8),Vector3(13,2.5,8)]
+    var open: Array[Vector2]=[]
+    var soft: Array[Vector2]=[]
+    var lost: Array[Vector2]=[]
+    for eye: Vector3 in eyes:
+        var front:=faces_seen(eye,["RockOverburden","Mouth","GatePlinth"],FACE-.1)
+        for p: Vector2 in targets:
+            var to:=Vector3(p.x,p.y,FACE)
+            to+=(to-eye).normalized()*.25
+            if not meets(eye,to,front): open.append(p)
+            elif space.intersect_ray(PhysicsRayQueryParameters3D.create(tr*eye,tr*to,1)).is_empty(): soft.append(p)
+        if absf(eye.x)>5.0: continue
+        var vault:=faces_seen(eye,["VaultInside","Mouth","ClosedBack","Slab","SlabThreshold","Sills"],-INF)
+        for i: int in range(0,inside.size(),7):
+            var to:=Vector3(inside[i].x,inside[i].y,FACE)
+            if not meets(eye,eye+(to-eye).normalized()*60.0,vault): lost.append(inside[i])
+    var size:=func(holes: Array[Vector2]) -> String:
+        if holes.is_empty(): return "none"
+        var left:=holes.filter(func(p: Vector2) -> bool: return p.x<0.0)
+        var out:=""
+        for half: Array in [left,holes.filter(func(p: Vector2) -> bool: return p.x>=0.0)]:
+            if half.is_empty(): continue
+            var box:=Rect2(half[0],Vector2.ZERO)
+            for p: Vector2 in half: box=box.expand(p)
+            out+="%d at x %.1f..%.1f y %.1f..%.1f; " % [half.size(),box.position.x,box.end.x,box.position.y,box.end.y]
+        return out
+    check(targets.size()>1000 and open.is_empty(),"no holes beside the gate: %d points of the face from %d eyes, open: %s" % [targets.size(),eyes.size(),size.call(open)])
+    check(soft.is_empty(),"the face stops a body where it stops the eye; not at: %s" % size.call(soft))
+    check(inside.size()>2000 and lost.is_empty(),"through the opening one sees only the vault; past it: %s" % size.call(lost))
+
 func _probe() -> void:
     lab=load("res://lab.tscn").instantiate()
     root.add_child(lab);current_scene=lab
@@ -150,6 +224,7 @@ func _probe() -> void:
         check(is_finite(floor) and absf(floor-pose.origin.y)<.085, "floor agrees with transform %d: %.3f" % [i,floor])
         check(clearance(pose.origin,pose.basis),"7.6 m van has clearance at transform %d" % i)
     probe_shell_and_walls()
+    probe_front()
     var previous := NAN
     var grade := 0.0
     var support_found := true
