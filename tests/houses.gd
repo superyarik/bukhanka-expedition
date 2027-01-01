@@ -6,6 +6,7 @@ extends SceneTree
 ## the houses, the garages, the station, the mill and its wheel, the towers, the log piles, every post of the world,
 ## the reeds at the stone ford. No stone lies before a door.
 const Cardboard = preload("res://cardboard_town.gd")
+const Destinations = preload("res://exploration_destinations.gd")
 const AIR := 0.10 # m between two openings, and from an opening to the edge of its wall
 const HOUSES := 22 # 13 in the settlement, 2 at the station, 7 log cabins
 const MILL := Vector2(6,235) # one corner stands over its stream: there the plinth ends on the water
@@ -186,7 +187,9 @@ func _least(best: Array, value: float, at: Transform3D) -> void:
 
 func _is_post(part: Array) -> bool:
     var size: Vector3 = part[1]
-    return _stands_up(part) and size.y>=0.5 and maxf(size.x,size.z)<=0.35 and minf(size.x,size.z)>=0.06 # not the ribs of a wagon, not reeds
+    # Not the ribs of a wagon, not reeds; what is over a rail is a wheel and stands on that, see tests/steam_engine.gd.
+    var on_rail: bool = absf(absf(part[0].origin.z-Destinations.TRACK_Z)-Destinations.RAIL_Z)<0.05
+    return _stands_up(part) and size.y>=0.5 and maxf(size.x,size.z)<=0.35 and minf(size.x,size.z)>=0.06 and not on_rail
 
 ## Everything in a rectangle round `at`: what touches the ground does so along its whole outline, apart from where
 ## another part is under it, and the rest touches what stands.

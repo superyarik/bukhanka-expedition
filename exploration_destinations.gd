@@ -423,7 +423,7 @@ func _wagon(at: Vector3, shell: Color) -> void:
         for bogie: float in [-3.6,3.6]:
             _box(at+Vector3(bogie,.72,side*.94),Vector3(2.45,.30,.14),DARK)
     for axle: float in [-4.525,-2.675,2.675,4.525]:
-        _box(at+Vector3(axle,SteamEngine.RAIL_TOP+.475,0),Vector3(.15,.15,1.5),DARK)
+        _box(at+Vector3(axle,SteamEngine.RAIL_TOP+.475,0),Vector3(.15,.15,1.78),DARK) # through the wheels into the frames of the bogies
 
 ## A wheel of ten sides out of five crossed slabs: it joins the batch of the boxes and costs no draw call. Every slab
 ## counts here, each shadow pass draws it again.
