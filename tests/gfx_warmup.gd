@@ -5,7 +5,7 @@ const ShaderWarmup = preload("res://shader_warmup.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const VanVariants = preload("res://van_variants.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
-const MOST_SHADERS := 21 # of a phone; before a new one look for a material with the same flags
+const MOST_SHADERS := 22 # of a phone; before a new one look for a material with the same flags. One is the unlit far rock
 var failures := 0
 
 func _initialize() -> void:
