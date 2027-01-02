@@ -325,9 +325,54 @@ func lowest(i: int,side: float) -> float:
         low = minf(low,game.course.sample(p.x,p.y))
     return low
 
+## Over the edge with the car transporter: a second later R brings both back onto the road, one behind the other.
+func fall_with_the_trailer(i: int) -> void:
+    var rig: Node = game.trailer_rig
+    var trailer: RigidBody3D = rig.trailers[CARRIER]
+    var way := L.heading(i)
+    game._teleport(L.ROCK.road[i]+Vector3.UP*0.66,atan2(-way.x,-way.y))
+    Input.action_press("Handbrake")
+    await ticks(90)
+    await couple(trailer,flat(L.ROCK.road[i]),way)
+    await ticks(360)
+    check(rig.attached==trailer and game.last_safe_towed==trailer and trailer.global_position.distance_to(game.last_safe_trailer.origin)<0.5,"at metre %d the place of the transporter is remembered with that of the van" % i)
+    var out := 1.0 if lowest(i,1.0)<lowest(i,-1.0) else -1.0
+    var aside := L.beside(i,out*(L.ROCK.half[i]+2.5))-L.beside(i,0.0)
+    for body: RigidBody3D in [car,trailer]:
+        body.global_position += Vector3(aside.x,1.2,aside.y)
+        PhysicsServer3D.body_set_state(body.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,body.global_transform)
+        body.linear_velocity = Vector3(aside.x,0,aside.y).normalized()*3.0
+    release()
+    await ticks(120)
+    await back_on_the_road("over the edge with the transporter at metre %d" % i,i)
+    var gap: Vector3 = rig.tongue(trailer)-rig.ball()
+    var at := trailer.global_position
+    print("TOWED metre %d: the transporter at %s, %.1f m from the edge, drawbar %.2f m from the ball" % [i,at,L.road_gap(flat(at)).x,gap.length()])
+    check(rig.attached==null and trailer.global_basis.y.y>0.95 and L.road_gap(flat(at)).x<0.0 and absf(at.y-game.course.sample(at.x,at.z))<1.0 and rig.can_hook(trailer),"the transporter stands behind the van on the road and can be coupled")
+    release()
+
+## A trailer that lies on the rock or hangs over its road goes home when the van has driven away; one on the road stays.
+func left_on_the_rock() -> void:
+    var rig: Node = game.trailer_rig
+    var trailer: RigidBody3D = rig.trailers[CARRIER]
+    var i := 300
+    var road: Vector3 = L.ROCK.road[i]
+    var out := 1.0 if lowest(i,1.0)<lowest(i,-1.0) else -1.0
+    var ledge := L.beside(i,out*(L.ROCK.half[i]+5.0))
+    for place: Array in [["on the road",road+Vector3.UP*0.58,false],["in the air over the road",road+Vector3.UP*3.0,true],["beside the road",Vector3(ledge.x,game.course.sample(ledge.x,ledge.y)+0.58,ledge.y),true]]:
+        for haul in game.hauls._hauls:
+            if haul.trailer==trailer: haul.state = game.hauls.State.ON_WAY
+        trailer.global_transform = Transform3D(Basis.IDENTITY,place[1])
+        PhysicsServer3D.body_set_state(trailer.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,trailer.global_transform)
+        game._teleport(Vector3(0,game.course.sample(0,200)+0.66,200),PI)
+        await ticks(60)
+        check(rig.at_home(trailer)==place[2],"a transporter left %s %s" % [place[0],"is brought home" if place[2] else "stays there"])
+
 func rescued() -> void:
     for i: int in metres(): await fall(i)
     await off_the_inner_side()
+    for i: int in [106,425]: await fall_with_the_trailer(i)
+    await left_on_the_rock()
     # Under the surface of the rock: back by itself.
     var last := car.global_position
     car.global_position -= Vector3.UP*12.0

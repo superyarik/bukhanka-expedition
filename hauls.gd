@@ -8,6 +8,7 @@ const Care = preload("res://cargo_care.gd")
 const Routes = preload("res://haul_routes.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const EightArt = preload("res://eight_by_eight_art.gd")
+const SummitLayout = preload("res://summit_layout.gd")
 const FLATBED := 1 # variant of the 8×8 that carries the gifts
 const HOLD := 1.5 # s of standing in the zone
 const STOP_SPEED := 0.3
@@ -223,17 +224,22 @@ func _step_towed(dt: float, haul: TrailerHaul) -> void:
     notices.push("Доставлено: %s  ·  груз %d %%  ·  звёзд: %d из 3" % [haul.route["title"],_percent(haul.care),stars])
 
 ## A trailer that is not coupled: whole again in its bay, and brought there once the player has left it behind, if it
-## is delivered or lies on its side. Nobody can tow it then: the coupling throws the vehicle over.
+## is delivered or nobody can tow it any more.
 func _step_parked(haul: TrailerHaul) -> void:
-    var tipped := haul.trailer.global_basis.y.y<Care.TIPPED_UP
-    if (haul.state==State.DELIVERED or haul.state==State.ON_WAY and tipped) and not rig.at_home(haul.trailer):
-        if haul.trailer.global_position.distance_to(car.global_position)<=RETURN_DISTANCE or not rig.home_free(haul.trailer):
-            return
+    if haul.state==State.HOME:
+        return
+    if not rig.at_home(haul.trailer) and haul.trailer.global_position.distance_to(car.global_position)>RETURN_DISTANCE and (haul.state==State.DELIVERED or _lost(haul.trailer)) and rig.home_free(haul.trailer):
         rig.park_home(haul.trailer)
         notices.push(haul.route["returned"])
-    if haul.state!=State.HOME and rig.at_home(haul.trailer):
+    if rig.at_home(haul.trailer):
         haul.state = State.HOME
         haul.care.reset()
+
+## On its side the coupling throws the vehicle over; on the big rock beside its road, or in the air over it, no vehicle
+## comes near.
+func _lost(trailer: RigidBody3D) -> bool:
+    var at := trailer.global_position
+    return trailer.global_basis.y.y<Care.TIPPED_UP or not SummitLayout.may_return(at,course.land(at.x,at.z)) or SummitLayout.BOUNDS.has_point(_flat(at)) and at.y-course.sample(at.x,at.z)>1.5
 
 func _gifts_under_way() -> bool:
     return not _gift_stops.is_empty()

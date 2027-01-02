@@ -125,6 +125,7 @@ func _probe() -> void:
     await _left_in_the_field()
     await _on_its_side()
     await _recovery(route)
+    await _recovery_under_way()
     await _brought_home()
     await _bay_taken(route)
     await _every_route()
@@ -348,6 +349,45 @@ func _on_its_side() -> void:
     game.message.text = ""
     await start()
     check(rig.attached==boat and hauls.hud().begins_with("ГРУЗ 100 %") and heard_of("Рейс: Лодка").size()==1,"a new haul starts with 100 %% (%s, %s)" % [hauls.hud(),said])
+
+## R on the move: the trailer had come to where the van is brought back, and the van stood in it. Now both stand as they
+## did there, and the van drives off or takes the trailer again at once.
+func _recovery_under_way() -> void:
+    for variant: int in [-1,0]:
+        var who := "the van" if variant<0 else "the 8x8"
+        if variant>=0:
+            game._set_eight_variant(variant)
+        for again: bool in [false,true]:
+            await home()
+            await couple(boat,FIELD,YAW)
+            Input.action_release("Brakes")
+            Input.action_press("Throttle")
+            var frames := 0
+            while frames<20*120 and (frames<360 or Vector2(car.global_position.x-game.last_safe.x,car.global_position.z-game.last_safe.z).length()<6.0):
+                await physics_frame
+                frames += 1
+            Input.action_release("Throttle")
+            check(rig.attached==boat and frames<20*120,"%s tows the boat and is 6 m past the place of R" % who)
+            await press("reset_car")
+            Input.action_press("Brakes")
+            await seconds(1.0)
+            var gap: Vector3 = rig.tongue(boat)-rig.ball()
+            check(rig.attached==null and boat.global_basis.y.y>0.95 and car.global_basis.y.y>0.95 and Vector2(gap.x,gap.z).length()<0.9,"%s: R puts the boat behind it, its drawbar %.2f m from the ball" % [who,Vector2(gap.x,gap.z).length()])
+            Input.action_release("Brakes")
+            if again:
+                await press("trailer_hitch")
+                await ticks(5)
+                check(rig.attached==boat,"%s takes it again without driving" % who)
+                rig.detach()
+                continue
+            var from := car.global_position
+            Input.action_press("Throttle")
+            await seconds(4.0)
+            Input.action_release("Throttle")
+            check(car.global_position.distance_to(from)>4.0,"%s drives off: %.1f m in 4 s" % [who,car.global_position.distance_to(from)])
+        if variant>=0:
+            game._set_eight_variant(-1)
+    Input.action_press("Brakes")
 
 func _recovery(route: Dictionary) -> void:
     await home()

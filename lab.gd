@@ -237,6 +237,8 @@ var free_map: Control
 var expanded_map: Control
 var last_safe := Vector3.ZERO
 var last_safe_yaw := PI
+var last_safe_towed: RigidBody3D # the trailer behind the van there, if any
+var last_safe_trailer := Transform3D() # and how it stood
 var safe_timer := 0.0
 var world_bounds := Rect2(-720,-550,1440,1400)
 var gear_forward := 1
@@ -904,8 +906,7 @@ func _open_world() -> void:
     set_mode(DrivingAssist.START_MODES[assist.level],false)
     # The free ride starts on the concrete ramp beside the road; a timed run starts on the road.
     _teleport(course.get_node("StartRamp").spawn + Vector3.UP*0.63, PI)
-    last_safe = car.position
-    last_safe_yaw = PI
+    _remember_place(car.position,PI)
     safe_timer = 0.0
     finish_panel.hide()
     _sync_gates()
@@ -936,11 +937,23 @@ func _train(section: int) -> void:
     _sync_gates()
     _notify("Тренировка: " + STAGES[stage]["name"])
 
+## Where R brings the van back to, and the trailer that is behind it there.
+func _remember_place(pos: Vector3,yaw: float) -> void:
+    last_safe = pos
+    last_safe_yaw = yaw
+    last_safe_towed = trailer_rig.attached
+    if last_safe_towed!=null:
+        last_safe_trailer = last_safe_towed.global_transform
+
 func _recover() -> void:
+    var towed: RigidBody3D = trailer_rig.attached
     hauls.rescued()
     bus.rescued()
     if free_mode:
         _teleport(last_safe,last_safe_yaw)
+        # Left where it was, the trailer could hang in the air, or stand just where the van comes back.
+        if towed!=null and towed==last_safe_towed:
+            trailer_rig.stand(towed,last_safe_trailer)
         _notify("Возврат к ближайшему безопасному месту")
         return
     if not practice and not run.is_finished():
@@ -1036,6 +1049,8 @@ func _physics_process(dt: float) -> void:
     bus.step(dt,free_mode and not flight.active and car.eight_by_eight_variant<0 and not taxi.enabled,trailer_rig.attached!=null)
     if Input.is_action_just_pressed("trailer_hitch") and free_mode and not flight.active and not full_map:
         _notify("С пассажирами прицеп не цепляют" if bus.active() else trailer_rig.toggle())
+        if trailer_rig.attached!=null:
+            safe_timer = 3.0 # the place of the coupling is remembered at once, with the trailer
     if Input.is_action_just_pressed("toggle_flight"):
         if bus.active():
             _notify("Сойди с маршрута, чтобы взлететь  ·  "+("☰ → СОЙТИ" if touch_ui else "T"))
@@ -1113,10 +1128,9 @@ func _physics_process(dt: float) -> void:
         return
     if free_mode:
         safe_timer = safe_timer+dt if SummitLayout.calm(car) else 0.0
-        if safe_timer > 2.5 and car.get_wheel_contact_count() >= car.wheel_array.size()-int(car.eight_by_eight_variant>=0) and car.global_basis.y.dot(Vector3.UP) > 0.87 and SummitLayout.may_return(car.global_position,course.land(car.global_position.x,car.global_position.z)):
-            last_safe = car.global_position + Vector3.UP * 0.13
+        if safe_timer > 2.5 and car.get_wheel_contact_count() >= car.wheel_array.size()-int(car.eight_by_eight_variant>=0) and car.global_basis.y.dot(Vector3.UP) > 0.87 and SummitLayout.may_return(car.global_position,course.land(car.global_position.x,car.global_position.z)) and trailer_rig.upright():
             var flat_heading := -car.global_basis.z
-            last_safe_yaw = atan2(-flat_heading.x,-flat_heading.z)
+            _remember_place(car.global_position + Vector3.UP * 0.13,atan2(-flat_heading.x,-flat_heading.z))
             safe_timer = 0.0
     if Input.is_action_just_pressed("touch_reverse") or (manual_transmission and Input.is_action_just_pressed("reverse_car")):
         if car.linear_velocity.length() < YAW_LIMIT:
@@ -1355,8 +1369,7 @@ func _garage_swap() -> void:
         var departure := mountain_fleet.exit_transform(hangar_target)
         var yaw := departure.basis.get_euler().y
         _teleport(departure.origin,yaw)
-        last_safe=departure.origin+Vector3.UP*0.08
-        last_safe_yaw=yaw
+        _remember_place(departure.origin+Vector3.UP*0.08,yaw)
         safe_timer=0.0
         _notify("Твоя машина: "+mountain_fleet.target_name(hangar_target))
         return
@@ -1378,8 +1391,7 @@ func _garage_swap() -> void:
     var next_pos := garage.swap_at(target)
     bus.set_route(BusRoutes.VAN_ROUTE[garage.active_id])
     _teleport(next_pos,0.0)
-    last_safe = next_pos+Vector3.UP*0.08
-    last_safe_yaw = 0.0
+    _remember_place(next_pos+Vector3.UP*0.08,0.0)
     _notify("Твоя Буханка: "+GarageFleet.TRIM_NAMES[garage.active_id])
 
 func _ground_pedals() -> Vector2:

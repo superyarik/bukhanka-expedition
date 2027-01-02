@@ -264,6 +264,19 @@ func home_free(trailer: RigidBody3D) -> bool:
     others.append_array(trailers)
     return others.all(func(body: Node3D) -> bool: return body==trailer or _from_home(trailer,body.global_position)>HOME_ROOM)
 
+## Whether nothing is coupled or it stands on its wheels.
+func upright() -> bool:
+    return attached==null or attached.global_basis.y.y>0.87
+
+## Puts an uncoupled trailer where it stood behind the vehicle, a little further back: on a slope the vehicle comes back
+## level, and its bumper would reach into the drawbar.
+func stand(trailer: RigidBody3D, pose: Transform3D) -> void:
+    if trailer == attached:
+        return
+    trailer.global_transform = Transform3D(pose.basis,pose.origin-pose.basis.z*0.3)
+    PhysicsServer3D.body_set_state(trailer.get_rid(),PhysicsServer3D.BODY_STATE_TRANSFORM,trailer.global_transform)
+    _settle(trailer)
+
 ## Puts an uncoupled trailer back where the game started it: drawbar to +Z, on its leg.
 func park_home(trailer: RigidBody3D) -> void:
     if trailer == attached:
