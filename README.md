@@ -10,7 +10,7 @@
 
 | Где играть | Что скачать | Как запустить |
 | --- | --- | --- |
-| macOS, Windows, Linux | [Автономный HTML](https://github.com/superyarik/bukhanka-expedition/releases/latest/download/Bukhanka-Expedition.html) · около 50 МБ | Открой файл в современном браузере |
+| macOS, Windows, Linux | [Автономный HTML](https://github.com/superyarik/bukhanka-expedition/releases/latest/download/Bukhanka-Expedition.html) · около 47 МБ | Открой файл в современном браузере |
 | Windows 10 и 11, x64 | [Игра для Windows](https://github.com/superyarik/bukhanka-expedition/releases/latest/download/Bukhanka-Expedition-Win64.exe) · около 134 МБ | Дважды щёлкни по EXE. Установщик и Godot не нужны |
 | Android, ARM64 | [APK из последнего релиза](https://github.com/superyarik/bukhanka-expedition/releases/latest) | Скачай файл с окончанием `-Android-arm64.apk` и установи |
 | Разработка и запускатели | [ZIP проекта](https://github.com/superyarik/bukhanka-expedition/releases/latest) | Выбери файл с окончанием `-Godot.zip` для Godot 4.8 |
@@ -27,7 +27,7 @@
 
 ### На сайте и с домашнего экрана
 
-Открой [superyarik.github.io/bukhanka-expedition](https://superyarik.github.io/bukhanka-expedition/): ставить ничего не нужно, первая загрузка — около 35 МБ. На телефоне и планшете появляются экранные педали и кнопки, как в Android-версии, подходит и iPhone. Бортжурнал хранится в браузере и пропадёт, если очистить данные сайта. Для игры на слабом ПК попробуй версию для Windows или запуск через Godot. Ещё помогает графика «Экономный»: [меню «Графика»](#управление).
+Открой [superyarik.github.io/bukhanka-expedition](https://superyarik.github.io/bukhanka-expedition/): ставить ничего не нужно, первая загрузка — около 35 МБ. На телефоне и планшете появляются экранные педали и кнопки, как в Android-версии, подходит и iPhone. На телефоне с Android лучше поставить [APK](#android): в браузере телефона первый газ, взлёт и первая ночь останавливают картинку на секунды. Бортжурнал хранится в браузере и пропадёт, если очистить данные сайта. Для игры на слабом ПК попробуй версию для Windows или запуск через Godot. Ещё помогает графика «Экономный»: [меню «Графика»](#управление).
 
 **Во весь экран.** На компьютере нажми **Enter** или **F11**, на телефоне — «☰» → «ЭКРАН». Браузер iPhone не даёт страницам занять весь экран: там «ЭКРАН» подскажет поставить игру на экран «Домой».
 
