@@ -5,6 +5,7 @@ const ShaderWarmup = preload("res://shader_warmup.gd")
 const MobileQuality = preload("res://mobile_quality.gd")
 const VanVariants = preload("res://van_variants.gd")
 const GraphicsProfile = preload("res://graphics_profile.gd")
+const WebShaders = preload("res://web_shaders.gd")
 const MOST_SHADERS := 22 # of a phone; before a new one look for a material with the same flags. One is the unlit far rock
 var failures := 0
 
@@ -170,7 +171,15 @@ func _stuck_warm_up_lets_go(game: Node3D) -> void:
 
 func _run() -> void:
     var game: Node3D = load("res://lab.tscn").instantiate()
+    var asked_page := []
+    var page := WebShaders.page
+    WebShaders.page = func(question: String) -> Variant:
+        asked_page.append([question.get_slice("(",0),game.course!=null])
+        return 0
     root.add_child(game)
+    WebShaders.page = page
+    # A phone builds the shaders while the game builds its world: it must know which ones before that, and not later.
+    check(asked_page==[["remember",false],["choose",false],["hand",false]],"the page hears of the graphics and then that the world comes: %s" % [asked_page])
     current_scene = game
     await ticks(20)
     var warmup: Node = game.warmup
@@ -395,12 +404,17 @@ func _run() -> void:
             await process_frame
             return answer
         var shown := 0
+        var panels := []
+        for i in 2:
+            asked.panels.append(func() -> void: panels.append([i,Engine.get_process_frames(),paused and asked.get_child_count()==1]))
         asked.run(game.chase)
         check(asked.running and paused and asked.get_child_count()==1,"the cover is there while the page is asked")
         while asked.running:
             shown = maxi(shown,game.chase.get_children().filter(func(node: Node) -> bool: return node is GeometryInstance3D and node.material_override==material).size())
             await process_frame
         check(shown==int(answer) and not paused and asked.done and asked.get_child_count()==0,"the list helps: %s, samples drawn: %d" % [answer,shown])
+        check(panels.is_empty() if not answer else panels.size()==2 and panels[0][0]==0 and panels[1][0]==1 and panels[1][1]>panels[0][1] and panels[0][2] and panels[1][2],
+            "and the panels open under the cover, one in a frame: %s" % [panels])
         asked.queue_free()
     await process_frame
     quit(int(failures!=0))

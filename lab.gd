@@ -303,6 +303,7 @@ func _ready() -> void:
     graphics = GraphicsSwitch.new()
     graphics.name = "Graphics"
     graphics.begin(_graphics_path())
+    WebShaders.hand()
     add_child(graphics)
     course = Course.new()
     course.profile = _graphics_profile() # the forest is batched once, by the size of this profile
@@ -526,11 +527,15 @@ func _warm_shaders() -> void:
             warmup.add_kinds(part)
         if OS.has_feature("web"):
             warmup.helped = WebShaders.help.bind(get_tree())
+            if MobileQuality.wanted(): # the first look at each page of the map was 0.1-0.2 s long
+                warmup.panels.assign([0,1,2].map(func(page: int) -> Callable: return _show_map.bind(true,page)))
         # From the chase position, not from where the camera still is before the first frame.
         var at := chase.global_transform
         _camera(1.0)
         await warmup.run(chase)
         chase.global_transform = at
+        if full_map:
+            _show_map(false)
         WebShaders.stop()
     else:
         warmup.let_go()

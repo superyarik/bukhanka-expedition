@@ -107,14 +107,15 @@ static func files(profile: Dictionary) -> PackedStringArray:
     return list
 
 ## Gives the water its material. Call it again with another profile to change the look: nothing of the
-## former one stays.
-func bind_ford(id: StringName,mesh: MeshInstance3D,length_m: float,profile: Dictionary) -> void:
+## former one stays. `shore`: the points of the mesh. Who builds the mesh gives them along: asking the graphics card for
+## them waits, in a browser for all shaders that are being built.
+func bind_ford(id: StringName,mesh: MeshInstance3D,length_m: float,profile: Dictionary,shore := PackedVector3Array()) -> void:
     var bound := Ford.new()
     bound.mesh = mesh
     bound.length_m = length_m
     bound.full = profile.get("water_detail",false)
     bound.box = mesh.get_aabb()
-    bound.banks = _banks_of(mesh.mesh)
+    bound.banks = _banks_of(shore if shore else mesh.mesh.get_faces())
     _bound[id] = bound
     var ford: Dictionary = FORDS[id]
     bound.speed = ford.speed
@@ -304,9 +305,9 @@ func _river_at(p: Vector3) -> Basis:
     return Basis(Vector3(0.0,p.z-here.x,here.y-p.z)*way.x,Vector3.ZERO,Vector3(way.x,way.y,ford.speed))
 
 ## z of both banks at every cross section of the drawn water: each lies on one x, at equal steps.
-static func _banks_of(mesh: Mesh) -> PackedVector2Array:
+static func _banks_of(shore: PackedVector3Array) -> PackedVector2Array:
     var sections := {}
-    for p in mesh.get_faces():
+    for p in shore:
         var section: Vector2 = sections.get(p.x,Vector2(INF,-INF))
         sections[p.x] = Vector2(minf(section.x,p.z),maxf(section.y,p.z))
     sections.sort()

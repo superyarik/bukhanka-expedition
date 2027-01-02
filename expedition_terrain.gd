@@ -436,14 +436,28 @@ func _ground_strip(lo: int,hi: int,offsets: PackedFloat32Array,group: String) ->
     geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     body.add_child(geometry)
     var contact := CollisionShape3D.new()
-    contact.shape=mesh.create_trimesh_shape()
+    contact.shape=_ground_shape(vertices,idx)
     body.add_child(contact)
+
+## What `create_trimesh_shape` of the mesh gives, to the last bit: it rounds to a tenth of a millimetre too. But that one
+## asks the graphics card for the mesh, 292 times, and in a browser each answer waits for the shaders that are being built.
+static func _ground_shape(vertices: PackedVector3Array,corners: PackedInt32Array) -> ConcavePolygonShape3D:
+    var rounded := PackedVector3Array()
+    rounded.resize(vertices.size())
+    for i in vertices.size(): rounded[i] = vertices[i].snappedf(0.0001)
+    var faces := PackedVector3Array()
+    faces.resize(corners.size())
+    for i in corners.size(): faces[i] = rounded[corners[i]]
+    var shape := ConcavePolygonShape3D.new()
+    shape.set_faces(faces)
+    return shape
 
 func _water() -> void:
     var axis := PackedVector2Array()
     for i: int in range(STREAM.x,STREAM.y+1,2):
         axis.append(Vector2(i,_stream_z(float(i))))
     var along := Fords.along(axis)
+    var shore := PackedVector3Array()
     var tool := SurfaceTool.new()
     tool.begin(Mesh.PRIMITIVE_TRIANGLES)
     for i: int in range(STREAM.x,STREAM.y,2):
@@ -457,6 +471,7 @@ func _water() -> void:
             tool.set_color(Color("#5f8888").lerp(Color("#91aaa0"),0.21+0.20*sin(v.x*0.58+v.z*1.72)))
             tool.set_uv(Vector2(along[section+int(v.x>x)]/along[-1],float(v==c or v==d)))
             tool.add_vertex(v)
+            shore.append(v)
     tool.generate_normals()
     var water := MeshInstance3D.new()
     water.name="ShallowFord"
@@ -466,7 +481,7 @@ func _water() -> void:
     if fords == null:
         water.material_override=_ground_mat
     else:
-        fords.bind_ford(&"mill",water,along[-1],profile)
+        fords.bind_ford(&"mill",water,along[-1],profile,shore)
     for i: int in range(72):
         var x: float = _rng.randf_range(-67.0,67.0)
         var z: float = _stream_z(x)+_rng.randf_range(-2.35,2.35)
@@ -955,7 +970,7 @@ func _outer_body(vertices: PackedVector3Array,tri: PackedInt32Array,width := 0) 
     mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     body.add_child(mesh)
     var col:=CollisionShape3D.new()
-    col.shape=m.create_trimesh_shape()
+    col.shape=_ground_shape(vertices,tri)
     body.add_child(col)
 
 func _open_scenery() -> void:

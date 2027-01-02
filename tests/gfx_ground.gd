@@ -30,6 +30,7 @@ func _run() -> void:
     root.add_child(course)
     await process_frame
     height_and_surface_unchanged()
+    wheels_roll_on_the_mesh()
     masks_are_continuous()
     masks_follow_the_ground()
     course.free()
@@ -68,6 +69,21 @@ func height_and_surface_unchanged() -> void:
                 break
     for kind: String in wrong:
         check(wrong[kind].is_empty(),"height_and_surface_unchanged: %s at %d points %s" % [kind,points.size(),", ".join(wrong[kind].slice(0,4))])
+
+## The wheels roll on what is drawn: the terrain makes the shapes itself, to the last bit as `create_trimesh_shape` would.
+func wheels_roll_on_the_mesh() -> void:
+    var bodies := 0
+    var faces := 0
+    var other: PackedStringArray = []
+    for body: Node in course.get_children():
+        if not (body is StaticBody3D and body.has_meta("winter_ground")) or body.name=="SummitRoad": continue # the rock brings its faces along (tests/summit.gd)
+        for part: MeshInstance3D in body.find_children("*","MeshInstance3D",false,false):
+            var contact: CollisionShape3D = body.get_child(part.get_index()+1)
+            var held: PackedVector3Array = contact.shape.get_faces()
+            bodies += 1
+            faces += held.size()/3
+            if held!=part.mesh.create_trimesh_shape().get_faces(): other.append(body.name)
+    check(bodies>250 and other.is_empty(),"wheels_roll_on_the_mesh: %d ground shapes, %d triangles, others: %s" % [bodies,faces,other.slice(0,4)])
 
 ## Vertices at the same place in two ground meshes must carry the same masks.
 func masks_are_continuous() -> void:

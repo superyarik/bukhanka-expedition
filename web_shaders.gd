@@ -17,6 +17,11 @@ static func choose(profile: StringName) -> void:
 static func remember(profile: StringName) -> void:
     _ask("remember('%s')" % profile)
 
+## Before the world is built, and once the graphics are known. On a phone whose browser builds no shaders in a worker the
+## page hands them over now: they are built beside the world.
+static func hand() -> void:
+    _ask("hand()")
+
 static func ready(tree: SceneTree) -> void:
     await _answer(tree,"prepared()",SWITCH_S)
 

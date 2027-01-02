@@ -22,6 +22,9 @@ var brief := OS.has_feature("web")
 ## Asked after the first picture, in a browser: whether its list helps. Without that each shader drawn here would take as
 ## long as at its first sight, and all of them together much longer than the start: then none is drawn.
 var helped := Callable()
+## Each opens a panel of the game, which is drawn under the cover once, one a frame: its letters nobody has drawn yet.
+## Who runs this closes the last one.
+var panels: Array[Callable] = []
 var running := false # the cover is up and the tree is paused
 var done := false
 var draws := DisplayServer.get_name()!="headless" # no renderer: there is no frame to wait for
@@ -194,6 +197,7 @@ func _draw(camera: Camera3D) -> void:
         if not helps:
             _samples.clear()
             _lamps.clear()
+            panels.clear()
     var lamps: Array[Light3D] = []
     for source in _lamps:
         var lamp := source.duplicate() as Light3D
@@ -236,6 +240,12 @@ func _draw(camera: Camera3D) -> void:
                 _idle = 0.0
             for node in some:
                 node.visible = false
+    for panel in panels:
+        panel.call()
+        if draws:
+            await frame_drawn
+            if not running:
+                return
 
 func _make_cover() -> CanvasLayer:
     var layer := CanvasLayer.new()

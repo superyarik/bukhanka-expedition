@@ -296,7 +296,7 @@ func _ford() -> void:
     n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(n)
     if terrain.fords != null:
-        terrain.fords.bind_ford(&"stone",n,along[-1],terrain.profile)
+        terrain.fords.bind_ford(&"stone",n,along[-1],terrain.profile,verts)
     else:
         n.material_override=_old_water()
     _sign(479,42,"БРОД  •  МАЛЫЙ ХОД",PI,Color("#4f8586"),3.4)

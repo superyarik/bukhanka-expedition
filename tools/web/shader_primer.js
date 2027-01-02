@@ -11,6 +11,10 @@
 // that waits holds up the game as well, and the first visit took 37 s instead of 24. Where one of them fails, where
 // there is no worker and after any error `helps` says no, the game draws nothing beforehand (web_shaders.gd) and loads
 // as it would without this file. What was found out is kept for the next visit, until the next version of the game.
+//
+// Chrome on Android lacks the first too, and keeps nothing for the next visit. There the page itself hands all shaders
+// over, in the context of the game, and asks for none: the browser builds them one by one beside the processor, which
+// builds the world meanwhile. When the engine wants a program it gets the one that is there (`handOver`).
 (() => {
     const tag = document.getElementById('shader-list');
     if (!tag) return;
@@ -34,6 +38,8 @@
     const pageOf = (choice) => touch ? (/^(balanced|ultra)$/.test(choice) ? 'touch-balanced' : 'touch') : choice === 'mobile' ? 'desktop-mobile' : 'desktop';
 
     let page = pageOf(read(CHOICE)), worker = null;
+    let all = null, handed = null; // for `hand`: the unpacked list, and what `handOver` gives back
+    if (touch) unpack(list).then((unpacked) => { all = unpacked; }).catch(() => { /* an old browser, or a broken list */ });
     let now = {page, done: 0, under: 1, over: true}; // what the worker has told
 
     const had = () => Number(notes.done[page]) || 0;
@@ -41,7 +47,7 @@
         now = {page, done: 0, under: 1, over: true};
         if (notes.useless) return;
         try {
-            const code = `const work = ${prime};\nconst job = {};\nlet tell;\nonmessage = ({data}) => { Object.assign(job, data); if (!tell) { tell = (words) => postMessage(words); work(job, tell).catch(() => {}).then(() => { tell({over: true}); close(); }); } };`;
+            const code = `const unpack = ${unpack};\nconst work = ${prime};\nconst job = {};\nlet tell;\nonmessage = ({data}) => { Object.assign(job, data); if (!tell) { tell = (words) => postMessage(words); work(job, tell).catch(() => {}).then(() => { tell({over: true}); close(); }); } };`;
             const ours = new Worker(URL.createObjectURL(new Blob([code], {type: 'text/javascript'})));
             ours.onmessage = ({data}) => {
                 if (ours !== worker || !data || Array.isArray(data)) return;
@@ -56,8 +62,9 @@
             ours.onerror = () => { if (ours === worker) now.over = true; };
             worker = ours;
             now.over = false;
-            // A touch screen: two at once, until phones have been measured. Elsewhere the browser builds as many at once as
-            // there are cores: some stay free, or a shader that the game itself asks for would wait behind all of these.
+            // A touch screen: two at once, an iPhone has not been measured (Chrome on Android builds nothing here). Elsewhere
+            // the browser builds as many at once as there are cores: some stay free, or a shader that the game itself asks
+            // for would wait behind all of these.
             const room = touch ? 2 : Math.max(2, Math.round((navigator.hardwareConcurrency || 4) * 2 / 3));
             // Without notes nobody knows which programs the browser has: then all or none.
             worker.postMessage({list, page, room, cold: Number(notes.cold), had: Object.keys(notes.done).length ? had() : undefined});
@@ -79,8 +86,19 @@
         },
         /** Are the shaders of the graphics that were chosen last there, as far as they will be? */
         prepared: () => now.over ? 1 : -1,
+        /** Before the game builds its world: from now on the page stands still, and the browser has nothing to do but this. */
+        hand() {
+            if (!all || handed || !/Chrome\//.test(navigator.userAgent)) return 0; // Firefox loads twice as long this way
+            try {
+                const gl = document.querySelector('canvas').getContext('webgl2');
+                if (!notes.useless && gl.getExtension('KHR_parallel_shader_compile')) return 0; // the worker does it
+                handed = handOver(gl, all.pages[page], (index) => all.textsOf(index, gl));
+                return 1;
+            } catch (error) { return 0; /* as without this file */ }
+        },
         /** Once the start view is drawn: does the game itself get from the browser what the worker has built? */
         helps() {
+            if (handed) return handed.finish(), 1;
             if (notes.useless) return 0;
             if (now.page !== page || now.done < now.under) return now.over ? 0 : -1;
             if (!notes.helps) {
@@ -93,6 +111,8 @@
         /** The cover goes: from now on all cores are for the drive. */
         stop() {
             if (!now.over) worker.postMessage({stop: true});
+            if (handed) handed.forget();
+            all = null;
             keep();
         }
     };
@@ -119,7 +139,130 @@
         return sample.some(([known, fresh]) => time(known) < time(fresh) / 2); // twice: the first may meet a busy moment
     }
 
-    // Runs in the worker, so it can use nothing from above. `job` may change meanwhile: another page, or stop.
+    /**
+     * Links the programs of `order` in the context of the game without asking for an answer. Then the engine gets them: it
+     * makes a program of its own as always, and when it links one with the texts of a program that is there, every call
+     * for its own goes to that one. What is not in the list it builds itself. `finish` hands over all that is left, `forget` lets go of the texts (30 MB)
+     * that are not needed any more.
+     */
+    function handOver(gl, order, textsOf) {
+        const OF_A_PROGRAM = ['useProgram', 'getProgramParameter', 'getProgramInfoLog', 'getUniformLocation', 'getActiveUniform', 'getActiveUniforms',
+            'getActiveAttrib', 'getAttribLocation', 'getUniformBlockIndex', 'getActiveUniformBlockName', 'getActiveUniformBlockParameter', 'uniformBlockBinding'];
+        const plain = {};
+        for (const name of ['bufferData', 'shaderSource', 'compileShader', 'getShaderParameter', 'deleteShader', 'attachShader', 'linkProgram', 'deleteProgram', ...OF_A_PROGRAM])
+            plain[name] = gl[name].bind(gl);
+        const there = new Map(), known = new Set(), keyOf = (texts) => texts.join('\0');
+        const link = (texts) => {
+            const program = gl.createProgram();
+            texts.forEach((text, i) => {
+                const shader = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
+                plain.shaderSource(shader, text);
+                plain.compileShader(shader);
+                plain.attachShader(program, shader);
+                plain.deleteShader(shader); // it stays as long as its program
+                known.add(text);
+            });
+            plain.linkProgram(program);
+            there.set(keyOf(texts), [program, texts]);
+            return program;
+        };
+        // The browser takes some 16 MB of texts, a good hundred programs; who gives it more waits until it has built them
+        // all. So fifty go at once, and the others one by one, a little faster than it builds them: with the meshes of the
+        // world, which the engine hands over all the time while it builds that. How fast is that? Five of them tell.
+        const AT_ONCE = 50, SOME = 5, rest = order.slice();
+        gl.finish(); // what the game has asked for up to now
+        let start = performance.now();
+        for (let i = 0; i < SOME; i++) {
+            const [one] = rest.splice(Math.floor(rest.length * (i + 0.5) / SOME), 1);
+            if (!plain.getProgramParameter(link(textsOf(one)), gl.LINK_STATUS)) throw new Error('the browser refuses a shader of the list');
+        }
+        const each = (performance.now() - start) / SOME * 0.9;
+        start = performance.now();
+        const handOut = (many) => {
+            rest.splice(0, many).forEach((index) => link(textsOf(index)));
+            gl.flush();
+            if (!rest.length) delete gl.bufferData;
+        };
+        let given = 0;
+        gl.bufferData = (...data) => {
+            plain.bufferData(...data);
+            const due = Math.floor((performance.now() - start) / each) - given;
+            if (due > 0) handOut(due);
+            given += due;
+        };
+        handOut(AT_ONCE);
+
+        const text = new Map(), parts = new Map(), waiting = new Set(); // shaders of the engine that are not compiled yet
+        const instead = new Map(); // the program of the engine -> the one that was there
+        const compile = (shader) => {
+            if (!waiting.delete(shader)) return;
+            plain.shaderSource(shader, text.get(shader));
+            plain.compileShader(shader);
+        };
+        Object.assign(gl, {
+            shaderSource: (shader, source) => { text.set(shader, source); },
+            compileShader(shader) {
+                waiting.add(shader);
+                if (!known.has(text.get(shader))) compile(shader);
+            },
+            getShaderParameter: (shader, name) => name === gl.COMPILE_STATUS && waiting.has(shader) || plain.getShaderParameter(shader, name),
+            deleteShader(shader) {
+                text.delete(shader);
+                waiting.delete(shader);
+                plain.deleteShader(shader);
+            },
+            attachShader(program, shader) {
+                parts.set(program, [...parts.get(program) || [], shader]);
+                plain.attachShader(program, shader);
+            },
+            linkProgram(program) {
+                const own = parts.get(program), isVertex = (shader) => plain.getShaderParameter(shader, gl.SHADER_TYPE) === gl.VERTEX_SHADER;
+                const key = keyOf([own.find(isVertex), own.find((shader) => !isVertex(shader))].map((shader) => text.get(shader)));
+                const [ready] = there.get(key) || [];
+                there.delete(key); // for one program only: each has its own numbers
+                if (ready && plain.getProgramParameter(ready, gl.LINK_STATUS)) instead.set(program, ready);
+                else {
+                    own.forEach(compile);
+                    plain.linkProgram(program);
+                }
+                own.forEach((shader) => text.delete(shader));
+                parts.delete(program);
+            },
+            deleteProgram(program) {
+                if (instead.has(program)) plain.deleteProgram(instead.get(program));
+                instead.delete(program);
+                plain.deleteProgram(program);
+            },
+            ...Object.fromEntries(OF_A_PROGRAM.map((name) => [name, (program, ...more) => plain[name](instead.get(program) || program, ...more)]))
+        });
+        return {
+            finish: () => handOut(rest.length),
+            forget() {
+                known.clear();
+                for (const [, texts] of there.values()) texts.forEach((one) => known.add(one));
+            }
+        };
+    }
+
+    // Runs in the page and in the worker.
+    async function unpack(list) {
+        const packed = Uint8Array.from(atob(list), (letter) => letter.charCodeAt(0));
+        // Not by way of a Blob: in a page from the disk WebKit does not let a worker read one.
+        const gzip = new DecompressionStream('gzip'), into = gzip.writable.getWriter();
+        for (const step of [into.write(packed), into.close()]) step.catch(() => {}); // a broken list: the next line says so
+        const {lines, texts, programs, pages, under} = await new Response(gzip.readable).json();
+        let words = null;
+        const textsOf = (index, gl) => {
+            if (!words) { // the one line that the engine writes by the limits of the graphics card
+                const lights = gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) < 65536 ? 64 : 256;
+                words = lines.map((line) => line.replace(/^#define MAX_LIGHTS \d+$/, `#define MAX_LIGHTS ${lights}`));
+            }
+            return programs[index].map((text) => texts[text].map((line) => words[line]).join('\n'));
+        };
+        return {pages, under, textsOf};
+    }
+
+    // Runs in the worker, so it can use nothing from above but `unpack`. `job` may change meanwhile: another page, or stop.
     async function prime(job, tell) {
         const LIMIT = 60000; // ms. On slow cores all of it took 42 s, and the first picture of the game 89
         const from = performance.now(), contexts = [];
@@ -136,15 +279,7 @@
             const first = open();
             if (!first.parallel) return;
             const second = open(), third = open(), {gl} = first;
-            const packed = Uint8Array.from(atob(job.list), (letter) => letter.charCodeAt(0));
-            // Not by way of a Blob: in a page from the disk WebKit does not let a worker read one.
-            const gzip = new DecompressionStream('gzip'), into = gzip.writable.getWriter();
-            for (const step of [into.write(packed), into.close()]) step.catch(() => {}); // a broken list: the next line says so
-            const {lines, texts, programs, pages, under} = await new Response(gzip.readable).json();
-            // The one line that the engine writes by the limits of the graphics card.
-            const lights = gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) < 65536 ? 64 : 256;
-            const words = lines.map((line) => line.replace(/^#define MAX_LIGHTS \d+$/, `#define MAX_LIGHTS ${lights}`));
-            const textsOf = (index) => programs[index].map((text) => texts[text].map((line) => words[line]).join('\n'));
+            const {pages, under, textsOf: both} = await unpack(job.list), textsOf = (index) => both(index, gl);
             // The same program for the eye, a new one for every cache. Live code that never does anything: a comment is not enough.
             const fresh = ([vertex, fragment]) => {
                 const at = fragment.indexOf('{', fragment.lastIndexOf('void main()')) + 1;
