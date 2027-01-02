@@ -3,9 +3,10 @@ extends Node
 ## meet it. It gets into an exported game through override.cfg in the memory of the page; no package holds it.
 ## A step that has not done its work is an error, and an error stops the recording.
 const Temple = preload("res://lost_temple_layout.gd")
+const Summit = preload("res://summit_layout.gd")
 var places := {"start":Vector2(2,60),"mill":Vector2(-372,17),"quarry":Vector2(-418,495),"town":Vector2(-81,-289),
     "road":Vector2(0,226),"stone ford":Vector2(468,50),"hangar":Vector2(440,341),"garage":Vector2(-369,-95),"station":Vector2(262,604),
-    "temple":Vector2(Temple.origin().x,Temple.origin().z+Temple.HALF+2.0)}
+    "top":Summit.TOP,"temple":Vector2(Temple.origin().x,Temple.origin().z+Temple.HALF+2.0)}
 
 var game: Node3D
 
@@ -38,6 +39,10 @@ func _run() -> void:
             await _wait(0.5)
             if place=="station" and turn==2:
                 _expect(_engine_in_sight() and not _engine().glow.visible,"the steam engine is in sight by day")
+            if place=="top" and turn==0:
+                _expect(_top_in_sight(),"the top of the rock is in sight by day")
+            if place=="road" and turn==3:
+                _expect(_far_rock_in_sight(),"the rock is in sight from afar")
             await _all_kinds()
     await _switch("toggle_night",game.day_night)
     for place: String in places:
@@ -46,6 +51,8 @@ func _run() -> void:
             await _wait(0.8)
             if place=="station" and turn==2:
                 _expect(_engine_in_sight() and _engine().glow.visible,"the steam engine is in sight with its lamps at night")
+            if place=="top" and turn==0:
+                _expect(_top_in_sight(),"the top of the rock is in sight at night")
     await _switch("toggle_night",game.day_night)
     _put(places.start,0.0)
     await _graphics()
@@ -65,14 +72,29 @@ func _run() -> void:
 func _engine() -> Node3D:
     return game.course.get_node("Destinations/SteamEngine")
 
-## Its fine model: in the picture, near enough, and nothing solid before its boiler.
+## The fine model of the steam engine, not the one from afar.
 func _engine_in_sight() -> bool:
-    var camera := get_viewport().get_camera_3d()
-    var boiler := _engine().to_global(Vector3(-5.0,3.6,0.0))
-    var line := PhysicsRayQueryParameters3D.create(camera.global_position,boiler)
+    return _in_sight(_engine().to_global(Vector3(-5.0,3.6,0.0)),0.0,_engine().CHANGE_M)
+
+## On the top of the rock: its board, and behind it all of the rock and not only what one sees from before the gate.
+func _top_in_sight() -> bool:
+    return game.chase.global_position.y>Summit.TOP_Y and not Summit.before_gate(game.chase.global_position) and _in_sight(Vector3(Summit.SIGN.x,Summit.TOP_Y+2.1,Summit.SIGN.y),0.0,40.0)
+
+## The rock farther away than the camera sees: only its coarse body is drawn there, with a shader of its own.
+func _far_rock_in_sight() -> bool:
+    var hit := _first_hit(Summit.FAR_MIDDLE+Vector3.UP*40.0)
+    return not hit.is_empty() and String(hit.collider.name).begins_with("Summit") and _in_sight(hit.position,game.chase.far+1.0,INF)
+
+## In the picture, so many metres away and with nothing solid before it.
+func _in_sight(what: Vector3, least: float, most: float) -> bool:
+    var hit := _first_hit(what)
+    var away: float = game.chase.global_position.distance_to(what)
+    return game.chase.current and not game.chase.is_position_behind(what) and get_viewport().get_visible_rect().has_point(game.chase.unproject_position(what)) and away>=least and away<=most and (hit.is_empty() or hit.position.distance_to(what)<1.5)
+
+func _first_hit(what: Vector3) -> Dictionary:
+    var line := PhysicsRayQueryParameters3D.create(game.chase.global_position,what)
     line.exclude = [game.car.get_rid()]
-    var hit := game.get_world_3d().direct_space_state.intersect_ray(line)
-    return camera.is_position_in_frustum(boiler) and camera.global_position.distance_to(boiler)<_engine().CHANGE_M and not hit.is_empty() and hit.position.distance_to(boiler)<1.5
+    return game.get_world_3d().direct_space_state.intersect_ray(line)
 
 ## The whole world as the warm-up of an app draws it: what this drive passes by. What is in sight here is drawn with it,
 ## by day and with both headlamps and each of them alone.
