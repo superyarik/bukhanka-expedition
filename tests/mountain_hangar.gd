@@ -1,5 +1,6 @@
 extends SceneTree
 const L = preload("res://mountain_hangar_layout.gd")
+const Summit = preload("res://summit_layout.gd")
 const TUNNEL_BACK_LOCAL := -26.0
 
 # The same hangar once more, out of the world, with its small boxes still at hand: no window, no MultiMesh data.
@@ -49,40 +50,55 @@ func hangar_meshes(names: Array=[]) -> Array[MeshInstance3D]:
             out.append(mesh_node)
     return out
 
+# The rock as it is drawn, in world coordinates.
+func rock() -> PackedVector3Array:
+    var out:=PackedVector3Array()
+    for part: Node in lab.course.get_node("SummitRoad").find_children("*","MeshInstance3D",false,false):
+        out.append_array((part as MeshInstance3D).mesh.get_faces())
+    return out
+
+func world_faces(names: Array=[]) -> PackedVector3Array:
+    var out:=PackedVector3Array()
+    for mesh_node: MeshInstance3D in hangar_meshes(names):
+        out.append_array(mesh_node.global_transform*mesh_node.mesh.get_faces())
+    return out
+
 # Closest triangle a player could see along the segment: Godot front faces are clockwise,
 # so a triangle whose front normal faces away from the viewer is culled and does not count.
-func first_visible_hit(from: Vector3,to: Vector3,meshes: Array[MeshInstance3D]) -> float:
+func first_visible_hit(from: Vector3,to: Vector3,faces: PackedVector3Array) -> float:
     var best:=INF
     var dir:=to-from
-    for mesh_node: MeshInstance3D in meshes:
-        var faces:=mesh_node.mesh.get_faces()
-        var tr:=mesh_node.global_transform
-        for t: int in range(0,faces.size(),3):
-            var a:=tr*faces[t]
-            var b:=tr*faces[t+1]
-            var c:=tr*faces[t+2]
-            if (c-a).cross(b-a).dot(dir)>=0.0: continue
-            var hit: Variant=Geometry3D.segment_intersects_triangle(from,to,a,b,c)
-            if hit!=null: best=minf(best,from.distance_to(hit))
+    for t: int in range(0,faces.size(),3):
+        var a:=faces[t]
+        var b:=faces[t+1]
+        var c:=faces[t+2]
+        if (c-a).cross(b-a).dot(dir)>=0.0: continue
+        var hit: Variant=Geometry3D.segment_intersects_triangle(from,to,a,b,c)
+        if hit!=null: best=minf(best,from.distance_to(hit))
     return best
 
 func probe_shell_and_walls() -> void:
     var hangar: Node3D=lab.course.get_node("MountainHangar")
     var tr:=hangar.global_transform
-    var shell:=hangar_meshes(["RockOverburden","ClosedBack","Mouth"])
+    var stone:=rock()
+    var shell:=stone+world_faces(["ClosedBack","Mouth"])
     var holes: Array[String]=[]
     var rays:=0
     for k: int in range(16):
         var a:=TAU*float(k)/16.0
         if absf(wrapf(a,-PI,PI))<deg_to_rad(25.0): continue
-        for h: float in [2.0,5.0,8.0]:
-            var local:=Vector3(sin(a)*30.0,h,-13.0+cos(a)*30.0)
+        for h: float in [14.0,40.0,75.0]:
+            var local:=Vector3(sin(a)*200.0,h,-13.0+cos(a)*200.0) # outside of the whole rock
+            if h<20.0: local=Vector3(sin(a)*30.0,3.0,-13.0+cos(a)*30.0) # and close to the gate
+            if h<20.0 and local.z<2.0: continue
             var target:=Vector3(0.0,2.0,clampf(local.z,-25.0,-5.0))
+            var gate:=local.lerp(target,local.z/(local.z-target.z)) # where it crosses the plane of the gate
+            if local.z>0.0 and absf(gate.x)<L.CLEAR_HALF_WIDTH and gate.y<7.0: continue
             rays+=1
             if first_visible_hit(tr*local,tr*target,shell)==INF: holes.append("a=%d h=%.0f" % [roundi(rad_to_deg(a)),h])
-    check(holes.is_empty(),"shell_closes_tunnel: %d outside rays all meet a visible shell face; open: %s" % [rays,holes])
+    check(rays>20 and holes.is_empty(),"shell_closes_tunnel: %d outside rays all meet a visible face of the rock; open: %s" % [rays,holes])
     var gaps: Array[String]=[]
-    var all:=hangar_meshes()
+    var all:=world_faces()
     var z:=0.0
     while z>=TUNNEL_BACK_LOCAL:
         for side: float in [-1.0,1.0]:
@@ -91,60 +107,45 @@ func probe_shell_and_walls() -> void:
             if first_visible_hit(from,to,all)==INF: gaps.append("z=%.0f side=%d" % [z,int(side)])
         z-=3.0
     check(gaps.is_empty(),"tunnel_walls_closed: side wall is a visible face from the axis; gaps: %s" % [gaps])
-    var floating: Array[String]=[]
-    var meshes:=hangar_meshes(["RockOverburden"])
-    for mesh_node: MeshInstance3D in meshes:
-        # Per connected piece: split the mesh into triangle islands that share vertices.
-        var faces:=mesh_node.mesh.get_faces()
-        var tris:=faces.size()/3
-        var owner_of: Dictionary={}
-        var parent: Array[int]=[]
-        for t: int in tris: parent.append(t)
-        for t: int in tris:
-            for v: int in range(3):
-                var key:=Vector3i((faces[t*3+v]*100.0).round())
-                if owner_of.has(key):
-                    var r1:=t
-                    while parent[r1]!=r1: r1=parent[r1]
-                    var r2: int=owner_of[key]
-                    while parent[r2]!=r2: r2=parent[r2]
-                    parent[r1]=r2
-                else:
-                    owner_of[key]=t
-        var lowest: Dictionary={}
-        for t: int in tris:
-            var r:=t
-            while parent[r]!=r: r=parent[r]
-            for v: int in range(3):
-                var w:=mesh_node.global_transform*faces[t*3+v]
-                lowest[r]=minf(float(lowest.get(r,INF)),w.y)
-        for r: int in lowest:
-            var wanted:=INF
-            for t: int in tris:
-                var rr:=t
-                while parent[rr]!=rr: rr=parent[rr]
-                if rr!=r: continue
-                var w:=mesh_node.global_transform*faces[t*3]
-                wanted=minf(wanted,lab.course.sample(w.x,w.z))
-            if float(lowest[r])>wanted+3.0: floating.append("island %d low=%.1f ground=%.1f" % [r,lowest[r],wanted])
-    # An inside-out rock quad is culled from outside: it opens a breach and shows the tube and the
-    # far slabs through it. Every shell face must look away from the tunnel axis.
+    # Per connected piece: split the rock into triangle islands that share vertices. None hangs in the air.
+    var tris:=stone.size()/3
+    var owner_of: Dictionary={}
+    var parent:=PackedInt32Array(range(tris))
+    for t: int in tris:
+        for v: int in range(3):
+            var key:=Vector3i((stone[t*3+v]*100.0).round())
+            if not owner_of.has(key):
+                owner_of[key]=t
+                continue
+            var r1:=t
+            while parent[r1]!=r1: r1=parent[r1]
+            var r2: int=owner_of[key]
+            while parent[r2]!=r2: r2=parent[r2]
+            parent[maxi(r1,r2)]=mini(r1,r2)
+    var over: Dictionary={}
+    for t: int in tris:
+        var r:=t
+        while parent[r]!=r: r=parent[r]
+        for v: int in range(3):
+            var w:=stone[t*3+v]
+            if over.get(r,INF)>0.0: over[r]=minf(float(over.get(r,INF)),w.y-lab.course.sample(w.x,w.z))
+    var floating:=over.keys().filter(func(r: int) -> bool: return over[r]>.6) # the upper stone of the cairn lies on the others
+    check(over.size()>100 and floating.is_empty(),"no_floating_slabs: every one of %d pieces of rock reaches the ground; %s" % [over.size(),floating.map(func(r: int) -> String: return "%s %.2f m over it" % [stone[r*3],over[r]]).slice(0,3)])
+    # An inside-out face is culled from outside: it opens a breach. The faces of the ground look up, the wall over the gate out of the hill.
     var inverted: Array[String]=[]
-    for mesh_node: MeshInstance3D in meshes:
-        var faces:=mesh_node.mesh.get_faces()
-        for t: int in range(0,faces.size(),3):
-            var a:=faces[t]
-            var b:=faces[t+1]
-            var c:=faces[t+2]
-            var cen:=(a+b+c)/3.0
-            if cen.z>-0.5: continue
-            var world:=mesh_node.global_transform*cen
-            var axis:=Vector3(0.0,lab.course.sample(world.x,world.z)-mesh_node.global_position.y,cen.z)
-            if cen.y<axis.y-.3: continue # buried under the terrain, nobody sees it
-            if cen.z<-34.0: continue # the low tail is covered by the ray check above
-            if (c-a).cross(b-a).dot(cen-axis)<0.0: inverted.append("x=%.1f y=%.1f z=%.1f" % [cen.x,cen.y,cen.z])
+    var faces: PackedVector3Array=Summit.ROCK.faces
+    for t: int in range(0,faces.size(),3):
+        var n:=(faces[t+2]-faces[t]).cross(faces[t+1]-faces[t]).normalized()
+        # Only the broken wall over the gate hangs over here and there, and there every face looks out of it.
+        var wall:=faces[t].x<488.0 and absf(faces[t].z-341.0)<26.0
+        if n.y<0.0 and (not wall or n.x>-.05): inverted.append(str(faces[t]))
     check(inverted.is_empty(),"no_floating_slabs: no rock face is inside out; %d inverted, first: %s" % [inverted.size(),inverted.slice(0,3)])
-    check(floating.is_empty(),"no_floating_slabs: every rock piece reaches the ground; %s" % [floating])
+    # Nothing of it hangs into the vault.
+    var inside: Array[String]=[]
+    for v: Vector3 in faces:
+        var q:=tr.affine_inverse()*v
+        if q.z>-27.0 and q.z<-.5 and Vector2(q.x/8.05,maxf(q.y-1.54,0.0)/6.43).length()<1.0 and q.y>-.3: inside.append(str(q))
+    check(inside.is_empty(),"the rock stays outside of the lining of the vault: %s" % [inside.slice(0,3)])
 
 # Triangles in the hangar's own axes that a viewer at `eye` may see: front faces are clockwise.
 func faces_seen(eye: Vector3,names: Array,ahead_of: float) -> PackedVector3Array:
@@ -158,6 +159,11 @@ func faces_seen(eye: Vector3,names: Array,ahead_of: float) -> PackedVector3Array
             var b:=tr*faces[t+1]
             var c:=tr*faces[t+2]
             if maxf(a.z,maxf(b.z,c.z))>ahead_of and (c-a).cross(b-a).dot(a-eye)<0.0: out.append_array([a,b,c])
+    if not "rock" in names: return out
+    var near:=AABB(Vector3(-75,-15,-60),Vector3(150,70,80))
+    var stone: PackedVector3Array=hangar.global_transform.affine_inverse()*rock()
+    for t: int in range(0,stone.size(),3):
+        if (stone[t+2]-stone[t]).cross(stone[t+1]-stone[t]).dot(stone[t]-eye)<0.0 and near.has_point(stone[t]) and near.has_point(stone[t+1]) and near.has_point(stone[t+2]): out.append_array([stone[t],stone[t+1],stone[t+2]])
     return out
 
 func meets(from: Vector3,to: Vector3,faces: PackedVector3Array) -> bool:
@@ -165,40 +171,37 @@ func meets(from: Vector3,to: Vector3,faces: PackedVector3Array) -> bool:
         if Geometry3D.segment_intersects_triangle(from,to,faces[t],faces[t+1],faces[t+2])!=null: return true
     return false
 
-# From the road nobody looks past the portal into the hollow behind the rock: the whole face of the hill round
-# the opening is stone or concrete, for the eye and for a body, and only the opening leads in, to the vault.
+# From the road nobody looks past the portal into the hollow behind the rock: the whole wall round the opening
+# is stone or concrete, for the eye and for a body, and only the opening leads in, to the vault.
 func probe_front() -> void:
     const FACE:=-0.36 # where the rock begins
-    const STEP:=0.15
+    const DEEP:=9.0   # the wall leans back: so far behind the eye has met it
+    const TOP:=13.0   # the wall goes on higher, but from below one looks over its edge there
     var tr: Transform3D=lab.course.get_node("MountainHangar").global_transform
     var space:=lab.get_world_3d().direct_space_state
-    var outline: Array[Vector2]=[] # the front edge of the rock
-    for v: Vector3 in hangar_meshes(["RockOverburden"])[0].mesh.get_faces():
-        if absf(v.z-FACE)<.003: outline.append(Vector2(v.x,v.y))
-    outline.sort_custom(func(a: Vector2,b: Vector2) -> bool: return a.x<b.x)
     var targets: Array[Vector2]=[]
     var inside: Array[Vector2]=[]
-    var k:=0
-    var x:=outline[0].x+.05
-    while x<outline[-1].x-.05:
-        while outline[k+1].x<x: k+=1
-        var top:=lerpf(outline[k].y,outline[k+1].y,inverse_lerp(outline[k].x,outline[k+1].x,x))-.05
+    var x:=-18.0
+    while x<18.0:
         var at:=tr*Vector3(x,0,FACE)
-        var y: float=lab.course.sample(at.x,at.z)-tr.origin.y+.05
-        while y<top:
+        var y: float=lab.course.land(at.x,at.z)-tr.origin.y+.05
+        var near:=absf(x)<11.0
+        while y<TOP:
             var clear:=Vector2(x/(L.CLEAR_HALF_WIDTH-.04),maxf(y-1.54,0.0)/5.34).length()<1.0
             (inside if clear else targets).append(Vector2(x,y))
-            y+=STEP
-        x+=STEP
+            y+=.15 if near and y<9.5 else .5
+        x+=.15 if near else .5
     var eyes: Array[Vector3]=[Vector3(0,2.2,15),Vector3(0,.35,9),Vector3(-4,1.7,4.5),Vector3(4,1.7,4.5),Vector3(-13,2.5,8),Vector3(13,2.5,8)]
     var open: Array[Vector2]=[]
     var soft: Array[Vector2]=[]
     var lost: Array[Vector2]=[]
     for eye: Vector3 in eyes:
-        var front:=faces_seen(eye,["RockOverburden","Mouth","GatePlinth"],FACE-.1)
+        var front:=faces_seen(eye,["rock","Mouth","GatePlinth"],FACE-.1)
         for p: Vector2 in targets:
             var to:=Vector3(p.x,p.y,FACE)
-            to+=(to-eye).normalized()*.25
+            to+=(to-eye)*DEEP/(eye.z-FACE)
+            var behind:=tr*to
+            if behind.y>lab.course.sample(behind.x,behind.z): continue # past the end of the wall, over the flank
             if not meets(eye,to,front): open.append(p)
             elif space.intersect_ray(PhysicsRayQueryParameters3D.create(tr*eye,tr*to,1)).is_empty(): soft.append(p)
         if absf(eye.x)>5.0: continue
@@ -219,33 +222,6 @@ func probe_front() -> void:
     check(targets.size()>1000 and open.is_empty(),"no holes beside the gate: %d points of the face from %d eyes, open: %s" % [targets.size(),eyes.size(),size.call(open)])
     check(soft.is_empty(),"the face stops a body where it stops the eye; not at: %s" % size.call(soft))
     check(inside.size()>2000 and lost.is_empty(),"through the opening one sees only the vault; past it: %s" % size.call(lost))
-
-# From behind and from above the rock is a closed hill that goes down into the ground: no look meets the inner side
-# of a face, which is not drawn, before it meets an outer side or the land.
-func probe_back() -> void:
-    var tr: Transform3D=lab.course.get_node("MountainHangar").global_transform
-    var faces:=hangar_meshes(["RockOverburden"])[0].mesh.get_faces()
-    var skip: Array[RID]=[]
-    for body: CollisionObject3D in get_nodes_in_group("SceneryCollision"): skip.append(body.get_rid())
-    var space:=lab.get_world_3d().direct_space_state
-    var open: Array[String]=[]
-    var rays:=0
-    for eye: Vector3 in [Vector3(0,4,-75),Vector3(-22,1,-62),Vector3(22,1,-62),Vector3(-26,2,-36),Vector3(26,2,-36),Vector3(0,35,-62)]:
-        for z: float in range(-50,-30,2):
-            for x: float in range(-15,16,3):
-                var at:=tr*Vector3(x,0,z)
-                var to:=Vector3(x,lab.course.sample(at.x,at.z)-tr.origin.y-.5,z)
-                var land:=space.intersect_ray(PhysicsRayQueryParameters3D.create(tr*eye,tr*to,1,skip))
-                var best:=eye.distance_to(tr.affine_inverse()*land.position) if land else INF
-                var inner:=false
-                rays+=1
-                for t: int in range(0,faces.size(),3):
-                    var hit: Variant=Geometry3D.segment_intersects_triangle(eye,to,faces[t],faces[t+1],faces[t+2])
-                    if hit==null or eye.distance_to(hit)>=best: continue
-                    best=eye.distance_to(hit)
-                    inner=(faces[t+2]-faces[t]).cross(faces[t+1]-faces[t]).dot(to-eye)>=0.0
-                if inner: open.append("%.0v to x=%.0f z=%.0f" % [eye,x,z])
-    check(open.is_empty(),"the rock has no hole behind: %d looks from behind and above, %d into it, first: %s" % [rays,open.size(),open.slice(0,4)])
 
 func on_plate(text: AABB,plate: Array) -> bool:
     var middle: Vector3=text.get_center()-plate[0]
@@ -297,7 +273,6 @@ func _probe() -> void:
         check(clearance(pose.origin,pose.basis),"7.6 m van has clearance at transform %d" % i)
     probe_shell_and_walls()
     probe_front()
-    probe_back()
     probe_signs()
     var previous := NAN
     var grade := 0.0

@@ -70,6 +70,8 @@ func run(run_options: Dictionary) -> void:
     var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(VIEWS_PATH))
     var wanted: String = options.get("views","all")
     var views: Array = data.views.filter(func(v: Dictionary) -> bool: return wanted=="all" or v.id in wanted.split(","))
+    # A view of what an older world has not got yet is left out there.
+    views = views.filter(func(v: Dictionary) -> bool: return not v.has("needs") or ResourceLoader.exists(v.needs))
     for id in wanted.split(","):
         if id.begins_with("R") and id.substr(1).is_valid_int():
             views.append({"id":id,"route":id.to_int(),"camera":"chase"})

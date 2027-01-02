@@ -7,8 +7,8 @@ func check(ok: bool, label: String) -> void:
 func ticks(n: int) -> void:
     for i in n:
         await physics_frame
-func rock_ray(x: float,z: float) -> Dictionary:
-    var q := PhysicsRayQueryParameters3D.create(Vector3(x,110,z),Vector3(x,-140,z),1)
+func rock_ray(x: float,z: float,from := 170.0) -> Dictionary:
+    var q := PhysicsRayQueryParameters3D.create(Vector3(x,from,z),Vector3(x,-140,z),1)
     return lab.get_world_3d().direct_space_state.intersect_ray(q)
 func _initialize() -> void:
     call_deferred("_probe")
@@ -27,7 +27,8 @@ func _probe() -> void:
     var points: Dictionary = {}
     for site: Dictionary in locations:
         points[site["id"]] = Vector2(site["x"],site["z"])
-        var ray := rock_ray(site["x"],site["z"])
+        # From the height of a car's roof: the mountain hangar lies under its own portal, and that is no ground.
+        var ray := rock_ray(site["x"],site["z"],course.sample(site["x"],site["z"])+5.0)
         check(not ray.is_empty() and absf(ray["position"].y-course.sample(site["x"],site["z"]))<2.1,"ground at "+site["name"])
     var sites := course.get_node("Destinations")
     check(sites.count_category("town") >= 10,"town has individual buildings and streets")

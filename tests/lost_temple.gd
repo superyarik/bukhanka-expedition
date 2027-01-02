@@ -116,7 +116,7 @@ func _probe() -> void:
         return
     var c: Vector2 = Site.CENTER
     var ids: Array = course.exploration_places().map(func(site: Dictionary) -> String: return site["id"])
-    check(ids.has("temple") and ids.has("megalodon") and ids.size() == 15,"the temple and the dig are two new places on the map: %d places" % ids.size())
+    check(ids.has("temple") and ids.has("megalodon") and ids.size() == 16,"the temple and the dig are two new places on the map: %d places" % ids.size())
     var roads: Array = course.map_paths()
     check(roads.any(func(road: PackedVector2Array) -> bool: return road[0] == Vector2(95,-286)),"the map shows the branch from the ring road")
     check(absf(course.sample(c.x,c.y)-Site.LEVEL) < 0.01 and absf(course.sample(Site.DIG.x,Site.DIG.y)-Site.LEVEL) < 0.01

@@ -68,7 +68,7 @@ func scatter_is_stable() -> void:
         var course := await build(id)
         var got: Dictionary = Summary.scatter_summary(course.scatter_spots)
         var label := "scatter_is_stable (%s)" % ("no profile" if id == &"" else id)
-        check(same(got,reference.scatter),"%s: %d spots, as in 0.39.0" % [label,got.count])
+        check(same(got,reference.scatter),"%s: %d spots, as in 0.39.0 without the site of the rock" % [label,got.count])
         if not same(got,reference.scatter):
             for point: Array in reference.scatter.sample:
                 var i := int(point[0])

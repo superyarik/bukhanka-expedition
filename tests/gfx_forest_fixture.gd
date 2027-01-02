@@ -3,6 +3,9 @@ extends SceneTree
 ## on a copy of the commit whose scatter is the reference (the first one: 1f77cbb, 0.39.0), with this file
 ## and tests/gfx_forest_summary.gd copied there. It needs a terrain whose trees go through `_put`, so it
 ## refuses a tree that batches them in forest_visuals.gd.
+## Since 0.48 the reference is 1f77cbb without the trees and stones where the big rock stands: written on that
+## copy with summit_layout.gd and its data beside it, and `SummitLayout.keep_clear` in its two lists of sites
+## to keep clear. The colliders are counted by hand: one body less, the old ridge, and two more, road and rock.
 ## An existing reference is replaced only with -- --overwrite.
 const Summary = preload("res://tests/gfx_forest_summary.gd")
 

@@ -79,7 +79,7 @@ func masks_are_continuous() -> void:
     var step := 0.0
     var where := Vector2.ZERO
     for body: Node in course.get_children():
-        if not (body is StaticBody3D and body.has_meta("winter_ground")): continue
+        if not (body is StaticBody3D and body.has_meta("winter_ground")) or body.name=="SummitRoad": continue # the rock has masks of its own (tests/summit.gd)
         for part: MeshInstance3D in body.find_children("*","MeshInstance3D",false,false):
             meshes += 1
             var arrays := part.mesh.surface_get_arrays(0)
@@ -144,7 +144,7 @@ func masks_follow_the_ground() -> void:
     var off := 0
     var steep := 0
     for body: Node in course.get_children():
-        if not (body is StaticBody3D and body.has_meta("winter_ground")): continue
+        if not (body is StaticBody3D and body.has_meta("winter_ground")) or body.name=="SummitRoad": continue # the rock has masks of its own (tests/summit.gd)
         for part: MeshInstance3D in body.find_children("*","MeshInstance3D",false,false):
             var arrays := part.mesh.surface_get_arrays(0)
             if arrays[Mesh.ARRAY_TEX_UV2]==null: continue

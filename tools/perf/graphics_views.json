@@ -27,6 +27,9 @@
     {"id": "E_wade_night", "x": 468.0, "z": 63.0, "yaw": 180, "camera": "chase", "sway": [4.0, 5.0], "variant": 0, "night": true},
     {"id": "I_dust", "x": -418.0, "z": 488.0, "yaw": 180, "camera": "chase", "sway": [8.3, 12.0]},
     {"id": "L_spin", "x": 1.5, "z": 57.0, "yaw": 160, "camera": "chase", "gas": true},
-    {"id": "L_spin8", "x": 1.5, "z": 57.0, "yaw": 160, "camera": "chase", "gas": true, "variant": 0}
+    {"id": "L_spin8", "x": 1.5, "z": 57.0, "yaw": 160, "camera": "chase", "gas": true, "variant": 0},
+    {"id": "M_foot", "x": 428.0, "z": 340.0, "yaw": -90, "camera": "chase"},
+    {"id": "M_turn", "x": 506.1, "z": 372.2, "yaw": -90, "camera": "chase", "needs": "res://summit_layout.gd"},
+    {"id": "M_top", "x": 592.0, "z": 412.0, "yaw": 90, "camera": "chase", "needs": "res://summit_layout.gd"}
   ]
 }

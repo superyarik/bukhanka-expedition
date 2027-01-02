@@ -18,6 +18,7 @@ var ground_visuals: GroundVisuals
 var forest: Node3D # its trees show the snow in their own material
 var undergrowth: Node3D # the same, until the snow lies over it
 var fords: Node3D # their water hides the snow on the bed
+var summit: Node3D # its far body has a material of its own
 var phase := 0.0
 var sweep := 0.0
 var surface_active := false
@@ -27,6 +28,7 @@ func setup(course: Node3D, car: Vehicle, body: Node3D, camera: Camera3D, visuals
     forest = course.get_node_or_null("Forest")
     undergrowth = course.get_node_or_null("Undergrowth")
     fords = course.get_node_or_null("Fords")
+    summit = course.get_node_or_null("Summit")
     snow_mat = ShaderMaterial.new()
     snow_mat.shader = GROUND
     for part in course.get_children():
@@ -145,6 +147,8 @@ func advance(dt: float, airborne: bool) -> void:
             undergrowth.set_snow(cover)
         if fords != null:
             fords.set_snow(cover)
+        if summit != null:
+            summit.set_snow(cover)
         tracks.snow_cover = cover
         tracks.mat.albedo_color.a = smoothstep(0.12,0.37,cover)
         if not enabled and cover == 0.0:

@@ -1,5 +1,6 @@
 // What both ground shaders share: the colour of the vertex stays the base, the maps vary it around 1.
-// UV2.x is the wetness and UV2.y the rock of the ground mesh (expedition_terrain.gd).
+// UV2.x is the wetness and UV2.y the rock of the ground mesh (expedition_terrain.gd). Less than 0 wet: dry rock whose
+// walls hold no snow (tools/bake_summit.gd).
 // Each shader declares the sampler of the maps itself: their filters differ.
 #include "res://snow_tone.gdshaderinc"
 

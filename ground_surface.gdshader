@@ -38,6 +38,7 @@ void vertex() {
     tones = vec4(patch_tone(patches.r, UV2.y), fine_gains(UV2.y), soaked_tone(COLOR.rgb));
     upward = clamp((MODEL_NORMAL_MATRIX * NORMAL).y, 0.0, 1.0);
     VERTEX.y += SNOW_RISE * snow_cover * upward;
+    upward = UV2.x < 0.0 ? snow_held(upward) : upward;
     sunk = ((MODEL_MATRIX * vec4(VERTEX, 1.0)).y - fog_low.x) * fog_low.y;
 }
 
