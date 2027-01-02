@@ -107,8 +107,8 @@ async function visit(context, url, out, seed, {choice, foreign, single, change})
     await hold('turn', ['w', 'a'], 2000);
     await hold('brake', ['s'], 1500);
     await shot('drive');
-    await press('map', 'k', 1000);
-    await press('map', 'k', 300);
+    await press('map', 'k', 1000); // the map, the logbook, the bus routes, closed
+    for (let i = 0; i < 3; i++) await press('map', 'k', 300);
     for (let i = 0; i < 5; i++) await press('camera', 'c', 700);
     await press('take-off', 'h', 3500);
     await hold('fly', ['w'], 2000);

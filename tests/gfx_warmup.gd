@@ -181,7 +181,11 @@ func _run() -> void:
     # A phone builds the shaders while the game builds its world: it must know which ones before that, and not later.
     check(asked_page==[["remember",false],["choose",false],["hand",false]],"the page hears of the graphics and then that the world comes: %s" % [asked_page])
     current_scene = game
+    # A phone's browser opens the pages of the map under the cover, here the test does it: the drive starts without them.
+    if ShaderWarmup.wanted():
+        game._show_map(true,2)
     await ticks(20)
+    check(not game.full_map and not game.map_popup.visible,"the drive starts with the map closed")
     var warmup: Node = game.warmup
     check(warmup.count>=4,"the game warms its materials at the start: %d samples" % warmup.count)
     check(warmup.done==MobileQuality.wanted(),"a phone profile draws the warm-up, a PC does not: its start is not delayed")
