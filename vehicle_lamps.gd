@@ -34,6 +34,7 @@ func setup(body: Node3D) -> void:
         beam.spot_attenuation = 0.94
         beam.spot_angle_attenuation = 1.6
         beam.shadow_enabled = side<0.0
+        beam.shadow_bias = 4.0 # it reaches far: with less, walls and rocks a few metres away shade themselves in stripes
         beams.append(beam)
     reverse_pool = _spot("ReverseGroundLight",m.reverse,Vector3(-0.21,PI,0),14.5,50.0,Color("#eaf3ff"))
     tail_pool = _spot("TailGroundLight",Vector3(0,m.tail[0].y,m.tail_z),Vector3(-0.38,PI,0),5.6,58.0,Color("#ff2418"))
